@@ -38,7 +38,7 @@ A DI/fractal agreement earns a larger bonus when the DI spread is meaningfully s
 | 80–89 | EXCELLENT |
 | 90–100 | DEVIL TRIGGER |
 
-The score label describes technical confluence, not a win probability. **DI is the sole directional authority:** +DI leading −DI means CALL direction; −DI leading +DI means PUT direction. Supporting indicators can add strength points only to their own direction, but they cannot flip the signal direction. A CALL/PUT still requires the existing strong-signal gates: DI direction, score at least 80 on the DI-led side, 4 of 5 primary directional votes agreeing with DI, minimum DI spread and ADX, and no strong opposing momentum/rejection.
+The score label describes technical confluence, not a win probability. **DI is the sole directional authority:** +DI leading −DI means CALL direction; −DI leading +DI means PUT direction. Supporting indicators can add strength points only to their own direction, but they cannot flip the signal direction. A CALL/PUT still requires the existing strong-signal gates: DI direction, score at least 80 on the DI-led side, DI direction confirmed (the DI vote itself is mandatory), minimum DI spread and ADX, and no strong opposing momentum/rejection.
 ## DI authority and crossover projection
 
 The current DI leader always controls the proposed direction. Aroon, OsMA, Alligator, EMA, MACD, RSI, Fractal, and candle quality cannot reverse that direction. Their points count toward the DI-led score only when they support that side; opposing indicators cannot create an opposite signal.
@@ -55,14 +55,14 @@ A downward fractal arrow confirms the user's bullish/CALL momentum-change mappin
 A CALL/PUT is emitted only when ALL conditions pass:
 
 - Score is at least 80/100.
-- At least 4 of the 5 primary directional indicators agree.
+- DI direction is the only directional authority; other indicators contribute strength points, not direction votes.
 - DI is mandatory and must agree with the proposed direction.
 - DI spread must be at least 5 points in magnitude.
 - ADX must be at least 12.
-- No strong opposing OsMA momentum, material DI-velocity reversal, or strong candle rejection wick.
+- No material DI-velocity reversal or strong candle rejection wick. Opposing Aroon/OsMA/Alligator/EMA/MACD/RSI readings reduce the DI-aligned score; they do not flip or veto direction by themselves.
 - Fractal period remains 3. A fresh confirmed fractal is strongly preferred; the engine does not count provisional early arrows as confirmation.
 
-If any gate fails, the result is WAIT, while the dashboard still displays the leading score and each indicator's points.
+If DI strength, the DI-aligned score, or the DI/candle safety checks fail, the result is WAIT, while the dashboard still displays the DI leader, crossover projection, and each indicator's points.
 
 ## Direction mapping
 
