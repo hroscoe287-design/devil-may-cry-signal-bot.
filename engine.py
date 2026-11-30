@@ -179,17 +179,33 @@ class DMCSignalEngine:
 
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
         alligator_side = "WAIT"
+        price = v.get("price")
+        alligator_full_stack = False
         if None not in (jaw, teeth, lips):
             if lips > teeth > jaw:
-                alligator_side = "CALL"
+                alligator_side, alligator_full_stack = "CALL", True
             elif lips < teeth < jaw:
+                alligator_side, alligator_full_stack = "PUT", True
+            # Developing alignment: use price relative to the lips and the
+            # direction of the jaw/lips structure, even before a full stack.
+            elif price is not None and lips > jaw and price > lips:
+                alligator_side = "CALL"
+            elif price is not None and lips < jaw and price < lips:
                 alligator_side = "PUT"
         mouth = abs(lips - jaw) if alligator_side != "WAIT" else 0
         previous_mouth = v.get("alligator_mouth_prev")
         expanding = previous_mouth is not None and mouth > previous_mouth
-        alligator_points = (6 + (4 if expanding else 0)) if alligator_side != "WAIT" else 0
+        candle_agrees = (
+            alligator_side != "WAIT" and candle_side == alligator_side and price is not None and
+            ((alligator_side == "CALL" and price > lips) or (alligator_side == "PUT" and price < lips))
+        )
+        alligator_points = (
+            (6 if alligator_full_stack else 4) +
+            (2 if expanding else 0) +
+            (2 if candle_agrees else 0)
+        ) if alligator_side != "WAIT" else 0
         award("Williams Alligator", alligator_side, alligator_points,
-              f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | expanding {expanding}")
+              f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | full stack {alligator_full_stack} | expanding {expanding} | candle agrees {candle_agrees}")
 
         ema9, ema21 = v.get("ema9"), v.get("ema21")
         ema_side = "CALL" if ema9 is not None and ema21 is not None and ema9 > ema21 else (
@@ -229,12 +245,12 @@ class DMCSignalEngine:
             "OsMA": osma_side,
             "Williams Alligator": alligator_side,
         }
-        # DI is the sole directional authority. Supporting indicators may
-        # add points to or subtract from the DI-aligned setup, but can never
-        # flip the proposed direction.
-        side = di_side
+        # Weighted confluence selects the leading side. DI + Fractal has
+        # the largest combined allocation (52/100), Aroon + OsMA is the
+        # second team (23/100), and Alligator tracks candle/trend direction
+        # (10/100). A signal is still blocked unless DI agrees with the lead.
+        side = "CALL" if call > put else "PUT" if put > call else "WAIT"
         aligned = sum(1 for direction in directional.values() if direction == side) if side != "WAIT" else 0
-        opposing_osma = osma_side not in ("WAIT", side) if side != "WAIT" else False
         strong_di_reversal = (
             side != "WAIT" and velocity_side not in ("WAIT", side) and abs(velocity or 0.0) >= 0.75
         )
@@ -244,7 +260,10 @@ class DMCSignalEngine:
         )
         strong_opposition = strong_di_reversal or candle_rejection
         score = call if side == "CALL" else put if side == "PUT" else 0.0
-        di_is_strong = side != "WAIT" and abs(spread or 0.0) >= self.MIN_DI_SPREAD and adx >= self.MIN_ADX
+        di_is_strong = (
+            side != "WAIT" and di_side == side and
+            abs(spread or 0.0) >= self.MIN_DI_SPREAD and adx >= self.MIN_ADX
+        )
         passes = (
             side != "WAIT" and score >= self.MIN_SCORE and
             aligned >= self.MIN_DIRECTIONAL_AGREEMENT and di_is_strong and not strong_opposition
@@ -302,8 +321,12 @@ class DMCSignalEngine:
             "score_threshold": self.MIN_SCORE, "directional_margin": round(abs(call - put), 1),
             "aligned_components": aligned, "required_components": self.MIN_DIRECTIONAL_AGREEMENT,
             "directional_votes": directional, "fractal_confirmed": fractal_side != "WAIT",
-            "directional_authority": "DI",
-            "di_leader": di_side, "di_momentum_direction": velocity_side,
+            "directional_authority": "WEIGHTED_CONFLUENCE_WITH_DI_LEAD",
+            "weighted_leader": side, "di_leader": di_side,
+            "di_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("DI direction / ADX strength", "DI separation", "DI velocity", "DI acceleration", "Fractal", "DI + Fractal agreement")), 1),
+            "aroon_osma_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("Aroon directional dominance", "Aroon strength / movement", "OsMA momentum direction", "OsMA histogram expansion", "Aroon + OsMA agreement")), 1),
+            "alligator_group_score": round(sum(x["points"] for x in votes if x["indicator"] == "Williams Alligator"), 1),
+            "di_momentum_direction": velocity_side,
             "di_projection": di_projection,
             "di_spread_widening": di_spread_widening,
             "projected_crossing_candles": projected_crossing_candles,
