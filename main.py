@@ -303,9 +303,10 @@ function renderSignal(s){
  document.getElementById('momentumState').textContent=(s.momentum_state||'—').replaceAll('_',' ');
  document.getElementById('fakeoutRisk').textContent=s.fakeout_risk||'—';
  document.getElementById('fakeoutWarning').textContent=s.fakeout_warning||'Monitoring DI movement';
- const leader=s.di_leader||'WAIT';const auth=document.getElementById('diAuthority');
- auth.textContent=leader==='CALL'?'+DI LEADS • BUY DIRECTION':leader==='PUT'?'−DI LEADS • SELL DIRECTION':'DI NOT CLEAR';
+ const leader=s.weighted_leader||'WAIT';const di=s.di_leader||'WAIT';const auth=document.getElementById('diAuthority');
+ auth.textContent=leader==='CALL'?'WEIGHTED LEADER • BUY':leader==='PUT'?'WEIGHTED LEADER • SELL':'NO CLEAR LEADER';
  auth.style.color=leader==='CALL'?'#4fe08b':leader==='PUT'?'#ff5964':'#ffd36a';
+ if(leader!=='WAIT'&&di!==leader)auth.textContent+=' • DI DISAGREES — WAIT';
  const projection=(s.di_projection||'DI_UNCLEAR').replaceAll('_',' ');
  const cross=s.projected_crossing_candles==null?'':' • estimated cross in '+s.projected_crossing_candles+' candles if current DI velocity persists';
  document.getElementById('diProjection').textContent=projection+cross+' • DI + Fractal leads weighted votes';
