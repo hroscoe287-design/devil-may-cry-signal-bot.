@@ -60,7 +60,7 @@ A CALL/PUT is emitted only when ALL conditions pass:
 - No material DI-velocity reversal or strong candle rejection wick. Opposing weighted indicator teams affect the CALL/PUT totals; DI disagreement blocks a signal rather than allowing a signal against DI.
 - Fractal period remains 3. A fresh confirmed fractal is strongly preferred; the engine does not count provisional early arrows as confirmation.
 
-If DI strength, the DI-aligned score, or the DI/candle safety checks fail, the result is WAIT, while the dashboard still displays the DI leader, crossover projection, and each indicator's points.
+If DI strength, the weighted score, or the DI/candle safety checks fail, the result is WAIT, while the dashboard still displays the DI leader, crossover projection, and each indicator's points.
 
 ## Direction mapping
 
