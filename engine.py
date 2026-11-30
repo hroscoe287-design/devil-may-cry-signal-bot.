@@ -9,16 +9,16 @@ class DMCSignalEngine:
         "DI acceleration": 5,
         "Fractal": 10,
         "DI + Fractal agreement": 5,
-        "Aroon directional dominance": 8,
-        "Aroon strength / movement": 3,
-        "OsMA momentum direction": 8,
-        "OsMA histogram expansion": 4,
-        "Aroon + OsMA agreement": 7,
-        "Williams Alligator": 15,
-        "EMA alignment": 3,
-        "MACD": 2,
-        "RSI": 1,
-        "Candle quality / fakeout protection": 4,
+        "Aroon directional dominance": 7,
+        "Aroon strength / movement": 2,
+        "OsMA momentum direction": 7,
+        "OsMA histogram expansion": 3,
+        "Aroon + OsMA agreement": 6,
+        "Williams Alligator": 10,
+        "EMA alignment": 5,
+        "MACD": 4,
+        "RSI": 3,
+        "Candle quality / fakeout protection": 8,
     }
     DIRECTIONAL_GROUP = (
         "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
@@ -156,8 +156,8 @@ class DMCSignalEngine:
         previous_spread = v.get("aroon_spread_prev")
         aroon_side = "CALL" if aroon_spread is not None and aroon_spread > 0 else "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT"
         widening = aroon_spread is not None and previous_spread is not None and abs(aroon_spread) > abs(previous_spread)
-        aroon_direction_points = 8 * self._clamp(abs(aroon_spread) / 50.0) if aroon_side != "WAIT" else 0
-        aroon_movement_points = 3 if aroon_side != "WAIT" and widening else 0
+        aroon_direction_points = 7 * self._clamp(abs(aroon_spread) / 50.0) if aroon_side != "WAIT" else 0
+        aroon_movement_points = 2 if aroon_side != "WAIT" and widening else 0
         award("Aroon directional dominance", aroon_side, aroon_direction_points,
               f"Up {au} | Down {ad} | spread {aroon_spread}")
         award("Aroon strength / movement", aroon_side, aroon_movement_points,
@@ -168,14 +168,14 @@ class DMCSignalEngine:
         strengthening = hist is not None and previous_hist is not None and (
             (hist > 0 and hist > previous_hist) or (hist < 0 and hist < previous_hist)
         )
-        award("OsMA momentum direction", osma_side, 8 if osma_side != "WAIT" else 0,
+        award("OsMA momentum direction", osma_side, 7 if osma_side != "WAIT" else 0,
               f"Histogram direction {hist}")
         award("OsMA histogram expansion", osma_side,
-              4 if osma_side != "WAIT" and strengthening else 0,
+              3 if osma_side != "WAIT" and strengthening else 0,
               f"Histogram {hist} | previous {previous_hist} | strengthening {strengthening}")
         aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
-        aroon_osma_bonus = 7 if aroon_osma_agree and widening and strengthening else (
-            5 if aroon_osma_agree else 0
+        aroon_osma_bonus = 6 if aroon_osma_agree and widening and strengthening else (
+            4 if aroon_osma_agree else 0
         )
         award("Aroon + OsMA agreement", aroon_side if aroon_osma_agree else "WAIT",
               aroon_osma_bonus,
@@ -205,9 +205,9 @@ class DMCSignalEngine:
             ((alligator_side == "CALL" and price > lips) or (alligator_side == "PUT" and price < lips))
         )
         alligator_points = (
-            (9 if alligator_full_stack else 6) +
-            (3 if expanding else 0) +
-            (3 if candle_agrees else 0)
+            (6 if alligator_full_stack else 4) +
+            (2 if expanding else 0) +
+            (2 if candle_agrees else 0)
         ) if alligator_side != "WAIT" else 0
         award("Williams Alligator", alligator_side, alligator_points,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | full stack {alligator_full_stack} | expanding {expanding} | candle agrees {candle_agrees}")
@@ -216,18 +216,18 @@ class DMCSignalEngine:
         ema_side = "CALL" if ema9 is not None and ema21 is not None and ema9 > ema21 else (
             "PUT" if ema9 is not None and ema21 is not None and ema9 < ema21 else "WAIT"
         )
-        award("EMA alignment", ema_side, 3 if ema_side != "WAIT" else 0, f"EMA9 {ema9} | EMA21 {ema21}")
+        award("EMA alignment", ema_side, 5 if ema_side != "WAIT" else 0, f"EMA9 {ema9} | EMA21 {ema21}")
 
         macd_hist, previous_macd = v.get("macd_hist"), v.get("macd_hist_prev")
         macd_side = "CALL" if macd_hist is not None and macd_hist > 0 else "PUT" if macd_hist is not None and macd_hist < 0 else "WAIT"
-        macd_points = (2 if macd_side != "WAIT" else 0)
+        macd_points = (4 if macd_side != "WAIT" else 0)
         award("MACD", macd_side, macd_points, f"Histogram {macd_hist} | previous {previous_macd}")
 
         rsi_value = v.get("rsi5")
         rsi_side = "CALL" if rsi_value is not None and 50 < rsi_value < 70 else (
             "PUT" if rsi_value is not None and 30 < rsi_value < 50 else "WAIT"
         )
-        award("RSI", rsi_side, 1 if rsi_side != "WAIT" else 0, f"RSI(5) {rsi_value}; neutral outside 30-70")
+        award("RSI", rsi_side, 3 if rsi_side != "WAIT" else 0, f"RSI(5) {rsi_value}; neutral outside 30-70")
 
         # Supporting candle-quality points: useful confirmation, not a hard signal gate.
         candle_side = v.get("candle_direction", "WAIT")
@@ -237,7 +237,7 @@ class DMCSignalEngine:
             di_side != "WAIT" and candle_side == di_side and body_ratio >= 0.35 and
             wick_ratio is not None and wick_ratio <= 0.55 and abs(spread or 0.0) >= self.MIN_DI_SPREAD
         )
-        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 4 if fakeout_ok else 0,
+        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 8 if fakeout_ok else 0,
               f"body ratio {body_ratio:.2f} | opposing wick {wick_ratio} | clean candle {fakeout_ok}")
 
         # Count only the five primary directional families, not the extra
@@ -249,8 +249,8 @@ class DMCSignalEngine:
             "OsMA": osma_side,
             "Williams Alligator": alligator_side,
         }
-        # Four strategy teams: DI + Fractal (45), Aroon + OsMA (30),
-        # Alligator (15), and supporting confirmation (10). DI direction
+        # Four strategy teams: DI + Fractal (45), Aroon + OsMA (25),
+        # Alligator (10), and supporting confirmation (20). DI direction
         # remains the directional safety check, but fractal is never required.
         side = "CALL" if call > put else "PUT" if put > call else "WAIT"
         aligned = sum(1 for direction in directional.values() if direction == side) if side != "WAIT" else 0
