@@ -294,9 +294,9 @@ async function generate(){
 function renderSignal(s){
  const raw=s.signal||"WAIT";const sig=raw==="CALL"?"UP":raw==="PUT"?"DOWN":raw;const el=document.getElementById("sig");el.textContent=sig;el.className="signal "+(sig==="UP"?"up":sig==="DOWN"?"down":"wait");
  const c=s.confidence||0;document.getElementById('confidence').textContent=c+' / 100 • '+(s.asset||'')+' • '+(s.timeframe||'');
- const rank=s.score_label||(c>=90?'DEVIL TRIGGER':c>=80?'EXCELLENT':c>=70?'GREAT':'NOT STRONG');
+ const rank=s.score_label||(c>=90?'DEVIL TRIGGER':c>=80?'EXCELLENT':c>=75?'GREAT':c>=70?'GOOD':c>=60?'SHAKEY':'WEAK');
  const rankEl=document.getElementById('scoreLabel');rankEl.textContent=rank;
- rankEl.style.color=rank==='DEVIL TRIGGER'?'#ff303d':rank==='EXCELLENT'?'#ff8a45':rank==='GREAT'?'#f4d35e':'#ff5964';
+ rankEl.style.color=rank==='DEVIL TRIGGER'?'#ff303d':rank==='EXCELLENT'?'#22c55e':rank==='GREAT'?'#eab308':rank==='GOOD'?'#60a5fa':rank==='SHAKEY'?'#f97316':'#ff5964';
  const p=Number.isFinite(Number(s.win_probability))?Number(s.win_probability):null;document.getElementById('winProbability').textContent=p===null?'—%':p+'%';document.getElementById('probMeter').style.width=(p===null?0:p)+'%';document.getElementById('probLabel').textContent=s.probability_label||'Model estimate — not historically calibrated';
  document.getElementById('meter').style.width=c+'%';
  document.getElementById('duration').textContent=s.recommended_duration_seconds==null?'WAIT':s.recommended_duration_seconds+' sec';
@@ -315,7 +315,7 @@ function renderSignal(s){
 async function poll(){
  const [s,h]=await Promise.all([fetch('/api/state').then(r=>r.json()),fetch('/api/health').then(r=>r.json())]);
  renderSignal({...s.signal,asset:s.asset,timeframe:s.timeframe});
- const votes=(s.signal&&s.signal.votes)||[];document.getElementById('scoreBreakdown').innerHTML='<b class="muted">LIVE SCORE BREAKDOWN • 100-POINT CONFLUENCE</b>'+votes.map(x=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #343540"><span>'+x.indicator+' <small>'+x.direction+'</small></span><b>'+x.points+' / '+(x.max_points??0)+'</b></div>').join('');
+ const z=s.signal||{};document.getElementById('scoreBreakdown').innerHTML='<b class="muted">FOUR STRATEGY SCORES • 100 POINTS</b>'+[['ADX + DI + FRACTAL',z.di_group_score,45],['AROON + OSMA',z.aroon_osma_group_score,30],['WILLIAMS ALLIGATOR',z.alligator_group_score,15],['SUPPORTING CONFIRMATION',z.support_group_score,10]].map(x=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #343540"><span>'+x[0]+'</span><b>'+(x[1]??0)+' / '+x[2]+'</b></div>').join('');
  const v=s.indicators||{};document.getElementById('indicators').innerHTML=['jaw','teeth','lips','adx','plus_di','minus_di','di_spread','di_velocity','di_acceleration','di_spread_prev','ema9','ema21','macd_hist','rsi5','aroon_up','aroon_down','osma_hist','fractal_up_arrow','fractal_down_arrow','fractal_early_up_arrow','fractal_early_down_arrow','fractal_period','aroon_period','osma_fast','osma_slow','osma_signal_period','selected_timeframe_seconds','reference_timeframe_seconds','indicator_scale_factor','reference_trade_duration_seconds'].map(k=>'<div><span class="muted">'+(k==='fractal_up_arrow'?'FRACTAL UP = BEARISH':k==='fractal_down_arrow'?'FRACTAL DOWN = BULLISH':k==='fractal_period'?'FRACTAL SETTING':k.replaceAll('_',' ').toUpperCase())+'</span><br><b>'+(v[k]??'—')+'</b></div>').join('');
  document.getElementById("status").textContent="Feed: "+(h.feed_connected?"CONNECTED":"DISCONNECTED")+" • Auth: "+(h.authenticated?"OK":"NOT VERIFIED")+" • Auth configured: "+h.auth_configured+" • Live price: "+(s.price??"—")+" • Auto-trading: OFF"+(h.last_feed_error?" • "+h.last_feed_error:"");
 }
