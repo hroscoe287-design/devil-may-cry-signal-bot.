@@ -179,6 +179,7 @@ class DMCSignalEngine:
 
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
         alligator_side = "WAIT"
+        candle_side = v.get("candle_direction", "WAIT")
         price = v.get("price")
         alligator_full_stack = False
         if None not in (jaw, teeth, lips):
