@@ -2,26 +2,43 @@
 
 Independent Pocket Option signal-only service. It never places trades; automatic execution is hard-disabled.
 
-## Strong-signal scoring: 100 points
+## Combined partnership scoring: 100 points
 
-| Component | Maximum |
+| Partnership / component | Maximum |
 |---|---:|
 | DI direction / ADX strength | 10 |
-| DI separation | 10 |
-| DI velocity | 8 |
-| DI acceleration | 7 |
+| DI separation / wide X | 8 |
+| DI crossover velocity | 7 |
+| DI acceleration | 5 |
 | Confirmed Fractal (setting 3) | 15 |
-| Aroon Up / Down | 15 |
-| OsMA | 12 |
-| Williams Alligator | 10 |
-| EMA alignment | 5 |
-| MACD | 4 |
-| RSI | 2 |
-| Fakeout protection quality bonus | 2 |
+| DI + Fractal agreement bonus | 10 |
+| Aroon directional dominance | 7 |
+| Aroon strength / movement | 3 |
+| OsMA momentum direction | 6 |
+| OsMA histogram expansion | 4 |
+| Aroon + OsMA agreement bonus | 5 |
+| Williams Alligator alignment | 6 |
+| Williams Alligator mouth expansion | 4 |
+| EMA alignment | 3 |
+| MACD confirmation | 2 |
+| RSI confirmation | 1 |
+| Candle quality / fakeout protection | 4 |
 | **Total** | **100** |
 
-The four DI sub-scores combine into one primary directional vote. The five primary votes are DI Engine, Fractal, Aroon, OsMA, and Williams Alligator.
+The two primary partnerships are DI + Fractal (55 points) and Aroon + OsMA (25 points). Williams Alligator has its own 10-point score. EMA, MACD, RSI, and candle quality provide the remaining 10 points.
 
+A DI/fractal agreement earns a larger bonus when the DI spread is meaningfully separated and widening or DI velocity supports the same direction. Aroon/OsMA earns its full agreement bonus when both agree and Aroon dominance and OsMA momentum are strengthening.
+
+## Score labels
+
+| Score | Dashboard label |
+|---|---|
+| 0–69 | NOT STRONG |
+| 70–79 | GREAT |
+| 80–89 | EXCELLENT |
+| 90–100 | DEVIL TRIGGER |
+
+The score label describes technical confluence, not a win probability. A CALL/PUT still requires the existing strong-signal gates: score at least 80, 4 of 5 primary directional votes, DI agreement, minimum DI spread and ADX, and no strong opposing momentum/rejection.
 ## Signal gates
 
 A CALL/PUT is emitted only when ALL conditions pass:
