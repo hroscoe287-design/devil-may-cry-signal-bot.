@@ -89,7 +89,7 @@ class DMCSignalEngine:
                 "score_label": "NOT STRONG",
                 "reason": result.get("reason", "Waiting for data"), "votes": [],
                 "automatic_execution": False, "mode": "SIGNAL_ONLY",
-                "aligned_components": 0, "required_components": 4,
+                "aligned_components": 0, "required_components": 1,
             }
 
         v = result["values"]
