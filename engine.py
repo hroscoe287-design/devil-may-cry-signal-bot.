@@ -3,21 +3,21 @@ class DMCSignalEngine:
 
     WEIGHTS = {
         "DI direction / ADX strength": 10,
-        "DI separation": 8,
-        "DI velocity": 7,
-        "DI acceleration": 5,
+        "DI separation": 7,
+        "DI velocity": 6,
+        "DI acceleration": 4,
         "Fractal": 15,
         "DI + Fractal agreement": 10,
         "Aroon directional dominance": 7,
-        "Aroon strength / movement": 3,
+        "Aroon strength / movement": 2,
         "OsMA momentum direction": 6,
         "OsMA histogram expansion": 4,
-        "Aroon + OsMA agreement": 5,
+        "Aroon + OsMA agreement": 4,
         "Williams Alligator": 10,
-        "EMA alignment": 3,
-        "MACD": 2,
+        "EMA alignment": 4,
+        "MACD": 3,
         "RSI": 1,
-        "Candle quality / fakeout protection": 4,
+        "Candle quality / fakeout protection": 7,
     }
     DIRECTIONAL_GROUP = (
         "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
@@ -114,10 +114,10 @@ class DMCSignalEngine:
         di_points = 10 * self._clamp(adx / 25.0) if di_side != "WAIT" else 0
         award("DI direction / ADX strength", di_side, di_points, f"+DI {plus_di} | -DI {minus_di} | ADX {adx}")
         award("DI separation", di_side,
-              8 * self._clamp(abs(spread or 0.0) / 20.0) if di_side != "WAIT" else 0,
+              7 * self._clamp(abs(spread or 0.0) / 20.0) if di_side != "WAIT" else 0,
               f"DI spread {spread}; minimum strong-signal spread {self.MIN_DI_SPREAD}")
-        velocity_points = 7 * self._clamp(abs(velocity or 0.0) / 2.5) if velocity_side == di_side and di_side != "WAIT" else 0
-        acceleration_points = 5 * self._clamp(abs(acceleration or 0.0) / 1.5) if acceleration_side == di_side and di_side != "WAIT" else 0
+        velocity_points = 6 * self._clamp(abs(velocity or 0.0) / 2.5) if velocity_side == di_side and di_side != "WAIT" else 0
+        acceleration_points = 4 * self._clamp(abs(acceleration or 0.0) / 1.5) if acceleration_side == di_side and di_side != "WAIT" else 0
         award("DI velocity", velocity_side, velocity_points, f"DI spread change per candle {velocity}")
         award("DI acceleration", acceleration_side, acceleration_points, f"Change in DI velocity {acceleration}")
 
@@ -147,7 +147,7 @@ class DMCSignalEngine:
         aroon_side = "CALL" if aroon_spread is not None and aroon_spread > 0 else "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT"
         widening = aroon_spread is not None and previous_spread is not None and abs(aroon_spread) > abs(previous_spread)
         aroon_direction_points = 7 * self._clamp(abs(aroon_spread) / 60.0) if aroon_side != "WAIT" else 0
-        aroon_movement_points = 3 if aroon_side != "WAIT" and widening else 0
+        aroon_movement_points = 2 if aroon_side != "WAIT" and widening else 0
         award("Aroon directional dominance", aroon_side, aroon_direction_points,
               f"Up {au} | Down {ad} | spread {aroon_spread}")
         award("Aroon strength / movement", aroon_side, aroon_movement_points,
@@ -164,8 +164,8 @@ class DMCSignalEngine:
               4 if osma_side != "WAIT" and strengthening else 0,
               f"Histogram {hist} | previous {previous_hist} | strengthening {strengthening}")
         aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
-        aroon_osma_bonus = 5 if aroon_osma_agree and widening and strengthening else (
-            3 if aroon_osma_agree else 0
+        aroon_osma_bonus = 4 if aroon_osma_agree and widening and strengthening else (
+            2 if aroon_osma_agree else 0
         )
         award("Aroon + OsMA agreement", aroon_side if aroon_osma_agree else "WAIT",
               aroon_osma_bonus,
@@ -189,11 +189,11 @@ class DMCSignalEngine:
         ema_side = "CALL" if ema9 is not None and ema21 is not None and ema9 > ema21 else (
             "PUT" if ema9 is not None and ema21 is not None and ema9 < ema21 else "WAIT"
         )
-        award("EMA alignment", ema_side, 3 if ema_side != "WAIT" else 0, f"EMA9 {ema9} | EMA21 {ema21}")
+        award("EMA alignment", ema_side, 4 if ema_side != "WAIT" else 0, f"EMA9 {ema9} | EMA21 {ema21}")
 
         macd_hist, previous_macd = v.get("macd_hist"), v.get("macd_hist_prev")
         macd_side = "CALL" if macd_hist is not None and macd_hist > 0 else "PUT" if macd_hist is not None and macd_hist < 0 else "WAIT"
-        macd_points = (2 if macd_side != "WAIT" else 0)
+        macd_points = (3 if macd_side != "WAIT" else 0)
         award("MACD", macd_side, macd_points, f"Histogram {macd_hist} | previous {previous_macd}")
 
         rsi_value = v.get("rsi5")
@@ -211,7 +211,7 @@ class DMCSignalEngine:
             di_side != "WAIT" and candle_side == di_side and body_ratio >= 0.35 and
             wick_ratio is not None and wick_ratio <= 0.45 and abs(spread or 0.0) >= self.MIN_DI_SPREAD
         )
-        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 4 if fakeout_ok else 0,
+        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 7 if fakeout_ok else 0,
               f"body ratio {body_ratio:.2f} | opposing wick {wick_ratio} | clean candle {fakeout_ok}")
 
         # Count only the five primary directional families, not the extra
