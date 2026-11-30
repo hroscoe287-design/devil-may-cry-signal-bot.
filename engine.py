@@ -24,11 +24,11 @@ class DMCSignalEngine:
         "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
     )
     MIN_SCORE = 70
-    MIN_DIRECTIONAL_AGREEMENT = 1
-    # Softer DI quality floor increases early opportunities without allowing
-    # a signal when DI direction itself is unclear or disagrees with the leader.
-    MIN_DI_SPREAD = 1.5
-    MIN_ADX = 8.0
+    MIN_DIRECTIONAL_AGREEMENT = 2
+    # DI must lead with a meaningful trend and separation; one additional
+    # strategy team (Aroon+OsMA together, or Alligator) must confirm it.
+    MIN_DI_SPREAD = 3.0
+    MIN_ADX = 12.0
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -216,18 +216,37 @@ class DMCSignalEngine:
         ema_side = "CALL" if ema9 is not None and ema21 is not None and ema9 > ema21 else (
             "PUT" if ema9 is not None and ema21 is not None and ema9 < ema21 else "WAIT"
         )
-        award("EMA alignment", ema_side, 5 if ema_side != "WAIT" else 0, f"EMA9 {ema9} | EMA21 {ema21}")
+        price_for_ema = v.get("price")
+        ema_quality = (
+            ema_side != "WAIT" and price_for_ema is not None and
+            ((ema_side == "CALL" and price_for_ema > ema9) or
+             (ema_side == "PUT" and price_for_ema < ema9))
+        )
+        award("EMA alignment", ema_side, 5 if ema_quality else 0,
+              f"EMA9 {ema9} | EMA21 {ema21} | price confirms {ema_quality}")
 
         macd_hist, previous_macd = v.get("macd_hist"), v.get("macd_hist_prev")
         macd_side = "CALL" if macd_hist is not None and macd_hist > 0 else "PUT" if macd_hist is not None and macd_hist < 0 else "WAIT"
-        macd_points = (4 if macd_side != "WAIT" else 0)
-        award("MACD", macd_side, macd_points, f"Histogram {macd_hist} | previous {previous_macd}")
+        macd_expanding = (
+            macd_hist is not None and previous_macd is not None and
+            ((macd_hist > 0 and macd_hist > previous_macd) or
+             (macd_hist < 0 and macd_hist < previous_macd))
+        )
+        macd_points = 4 if macd_side != "WAIT" and macd_expanding else 0
+        award("MACD", macd_side, macd_points,
+              f"Histogram {macd_hist} | previous {previous_macd} | expanding {macd_expanding}")
 
         rsi_value = v.get("rsi5")
         rsi_side = "CALL" if rsi_value is not None and 50 < rsi_value < 70 else (
             "PUT" if rsi_value is not None and 30 < rsi_value < 50 else "WAIT"
         )
-        award("RSI", rsi_side, 3 if rsi_side != "WAIT" else 0, f"RSI(5) {rsi_value}; neutral outside 30-70")
+        rsi_quality = (
+            rsi_side == "CALL" and rsi_value is not None and 52 <= rsi_value <= 65
+        ) or (
+            rsi_side == "PUT" and rsi_value is not None and 35 <= rsi_value <= 48
+        )
+        award("RSI", rsi_side, 3 if rsi_quality else 0,
+              f"RSI(5) {rsi_value}; quality band required for points")
 
         # Supporting candle-quality points: useful confirmation, not a hard signal gate.
         candle_side = v.get("candle_direction", "WAIT")
@@ -252,8 +271,19 @@ class DMCSignalEngine:
         # Four strategy teams: DI + Fractal (45), Aroon + OsMA (25),
         # Alligator (10), and supporting confirmation (20). DI direction
         # remains the directional safety check, but fractal is never required.
-        side = "CALL" if call > put else "PUT" if put > call else "WAIT"
+        # DI is the directional authority. Other strategies may confirm or
+        # veto, but cannot outvote DI and flip the signal direction.
+        side = di_side
         aligned = sum(1 for direction in directional.values() if direction == side) if side != "WAIT" else 0
+        aroon_osma_confirmed = (
+            side != "WAIT" and aroon_side == side and osma_side == side
+        )
+        alligator_confirmed = side != "WAIT" and alligator_side == side
+        secondary_confirmed = aroon_osma_confirmed or alligator_confirmed
+        alligator_strong_opposition = (
+            side != "WAIT" and alligator_side not in ("WAIT", side) and
+            alligator_full_stack and expanding
+        )
         strong_di_reversal = (
             side != "WAIT" and velocity_side not in ("WAIT", side) and abs(velocity or 0.0) >= 0.75
         )
@@ -269,7 +299,9 @@ class DMCSignalEngine:
         )
         passes = (
             side != "WAIT" and score >= self.MIN_SCORE and
-            aligned >= self.MIN_DIRECTIONAL_AGREEMENT and di_is_strong and not strong_opposition
+            aligned >= self.MIN_DIRECTIONAL_AGREEMENT and di_is_strong and
+            secondary_confirmed and not strong_opposition and
+            not alligator_strong_opposition
         )
         signal = side if passes else "WAIT"
         confidence = min(100, round(score))
@@ -312,9 +344,13 @@ class DMCSignalEngine:
             if aligned < self.MIN_DIRECTIONAL_AGREEMENT:
                 blockers.append(f"only {aligned}/5 directional confirmations")
             if not di_is_strong:
-                blockers.append("DI strength gate not met")
+                blockers.append(f"DI strength gate not met (ADX >= {self.MIN_ADX}, DI spread >= {self.MIN_DI_SPREAD})")
+            if not secondary_confirmed:
+                blockers.append("need Aroon+OsMA agreement or Alligator confirmation")
             if strong_opposition:
                 blockers.append("DI momentum reversal and/or strong candle rejection")
+            if alligator_strong_opposition:
+                blockers.append("strong opposing Alligator stack")
             reason = "WAIT: " + "; ".join(blockers or ["no clear direction"])
 
         return {
@@ -326,7 +362,11 @@ class DMCSignalEngine:
             "score_threshold": self.MIN_SCORE, "directional_margin": round(abs(call - put), 1),
             "aligned_components": aligned, "required_components": self.MIN_DIRECTIONAL_AGREEMENT,
             "directional_votes": directional, "fractal_confirmed": fractal_side != "WAIT",
-            "directional_authority": "WEIGHTED_CONFLUENCE_WITH_DI_LEAD",
+            "directional_authority": "DI_LEADS_SECONDARY_STRATEGY_CONFIRMATION", 
+            "secondary_strategy_confirmed": secondary_confirmed,
+            "aroon_osma_confirmed": aroon_osma_confirmed,
+            "alligator_confirmed": alligator_confirmed,
+            "alligator_strong_opposition": alligator_strong_opposition,
             "weighted_leader": side, "di_leader": di_side,
             "di_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("DI direction / ADX strength", "DI separation", "DI velocity", "DI acceleration", "Fractal", "DI + Fractal agreement") and x["direction"] == side), 1),
             "aroon_osma_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("Aroon directional dominance", "Aroon strength / movement", "OsMA momentum direction", "OsMA histogram expansion", "Aroon + OsMA agreement") and x["direction"] == side), 1),
