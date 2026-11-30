@@ -9,7 +9,7 @@ Independent Pocket Option signal-only service. It never places trades; automatic
 | **ADX + DI + Fractal** — DI scores independently; a matching fresh fractal adds a strong confirmation bonus | **45** |
 | **Aroon + OsMA** — directional dominance and momentum scored as one partnership | **30** |
 | **Williams Alligator** — candle direction and trend development | **15** |
-| **Supporting confirmation** — EMA, MACD, RSI, and candle quality | **10** |
+| **Supporting confirmation** — EMA (3), MACD (2), RSI (1), and candle quality/fakeout protection (4) | **10** |
 | **Total** | **100** |
 
 Internal indicator calculations are combined into these four strategy scores; they are not presented as separate strategies. Aroon and OsMA can contribute their full team score without waiting for a fractal. DI earns points as soon as it has a directional lead, with separation, velocity, and acceleration strengthening that score. A matching fresh period-3 fractal adds up to 10 points plus a partnership bonus of up to 5; no signal is held back solely because the fractal has not printed yet.
@@ -43,7 +43,7 @@ DI direction: +DI above -DI means CALL; -DI above +DI means PUT. A downward frac
 - MACD: positive histogram = CALL; negative = PUT.
 - RSI(5): above 50 and below 70 = CALL; below 50 and above 30 = PUT. Extreme/neutral readings do not add points.
 
-The 7-point candle-quality score is awarded only when the latest candle agrees with DI, has a body/range ratio of at least 0.35, has an opposing wick ratio no greater than 0.45, and DI spread is at least 5. The separate strong-rejection-wick veto remains active, so extra candle points cannot override the confirmation gates.
+The 4-point candle-quality/fakeout-protection score is awarded only when the latest candle agrees with DI, has a body/range ratio of at least 0.35, has an opposing wick ratio no greater than 0.45, and DI spread is at least 5. The separate strong-rejection-wick veto remains active, so extra candle points cannot override the confirmation gates.
 
 ## Timeframe adaptation
 
