@@ -14,11 +14,12 @@ class DMCSignalEngine:
         "OsMA momentum direction": 7,
         "OsMA histogram expansion": 3,
         "Aroon + OsMA agreement": 6,
-        "Williams Alligator": 10,
-        "EMA alignment": 5,
-        "MACD": 4,
-        "RSI": 3,
-        "Candle quality / fakeout protection": 8,
+        "Williams Alligator": 15,
+        "Supertrend": 5,
+        "EMA alignment": 2,
+        "MACD": 2,
+        "RSI": 2,
+        "Candle quality / fakeout protection": 4,
     }
     DIRECTIONAL_GROUP = (
         "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
@@ -205,12 +206,26 @@ class DMCSignalEngine:
             ((alligator_side == "CALL" and price > lips) or (alligator_side == "PUT" and price < lips))
         )
         alligator_points = (
-            (6 if alligator_full_stack else 4) +
-            (2 if expanding else 0) +
-            (2 if candle_agrees else 0)
+            (9 if alligator_full_stack else 6) +
+            (3 if expanding else 0) +
+            (3 if candle_agrees else 0)
         ) if alligator_side != "WAIT" else 0
         award("Williams Alligator", alligator_side, alligator_points,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | full stack {alligator_full_stack} | expanding {expanding} | candle agrees {candle_agrees}")
+
+        supertrend_side = "CALL" if v.get("supertrend_direction") == 1 else (
+            "PUT" if v.get("supertrend_direction") == -1 else "WAIT"
+        )
+        supertrend_price_confirm = (
+            supertrend_side == "CALL" and price is not None and
+            v.get("supertrend") is not None and price >= v.get("supertrend")
+        ) or (
+            supertrend_side == "PUT" and price is not None and
+            v.get("supertrend") is not None and price <= v.get("supertrend")
+        )
+        award("Supertrend", supertrend_side,
+              5 if supertrend_price_confirm else 0,
+              f"ATR(10) x 3.0 | direction {supertrend_side} | price confirms {supertrend_price_confirm} | line {v.get('supertrend')}")
 
         ema9, ema21 = v.get("ema9"), v.get("ema21")
         ema_side = "CALL" if ema9 is not None and ema21 is not None and ema9 > ema21 else (
@@ -222,7 +237,7 @@ class DMCSignalEngine:
             ((ema_side == "CALL" and price_for_ema > ema9) or
              (ema_side == "PUT" and price_for_ema < ema9))
         )
-        award("EMA alignment", ema_side, 5 if ema_quality else 0,
+        award("EMA alignment", ema_side, 2 if ema_quality else 0,
               f"EMA9 {ema9} | EMA21 {ema21} | price confirms {ema_quality}")
 
         macd_hist, previous_macd = v.get("macd_hist"), v.get("macd_hist_prev")
@@ -232,7 +247,7 @@ class DMCSignalEngine:
             ((macd_hist > 0 and macd_hist > previous_macd) or
              (macd_hist < 0 and macd_hist < previous_macd))
         )
-        macd_points = 4 if macd_side != "WAIT" and macd_expanding else 0
+        macd_points = 2 if macd_side != "WAIT" and macd_expanding else 0
         award("MACD", macd_side, macd_points,
               f"Histogram {macd_hist} | previous {previous_macd} | expanding {macd_expanding}")
 
@@ -245,7 +260,7 @@ class DMCSignalEngine:
         ) or (
             rsi_side == "PUT" and rsi_value is not None and 35 <= rsi_value <= 48
         )
-        award("RSI", rsi_side, 3 if rsi_quality else 0,
+        award("RSI", rsi_side, 2 if rsi_quality else 0,
               f"RSI(5) {rsi_value}; quality band required for points")
 
         # Supporting candle-quality points: useful confirmation, not a hard signal gate.
@@ -256,7 +271,7 @@ class DMCSignalEngine:
             di_side != "WAIT" and candle_side == di_side and body_ratio >= 0.35 and
             wick_ratio is not None and wick_ratio <= 0.55 and abs(spread or 0.0) >= self.MIN_DI_SPREAD
         )
-        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 8 if fakeout_ok else 0,
+        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 4 if fakeout_ok else 0,
               f"body ratio {body_ratio:.2f} | opposing wick {wick_ratio} | clean candle {fakeout_ok}")
 
         # Count only the five primary directional families, not the extra
@@ -371,6 +386,7 @@ class DMCSignalEngine:
             "di_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("DI direction / ADX strength", "DI separation", "DI velocity", "DI acceleration", "Fractal", "DI + Fractal agreement") and x["direction"] == side), 1),
             "aroon_osma_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("Aroon directional dominance", "Aroon strength / movement", "OsMA momentum direction", "OsMA histogram expansion", "Aroon + OsMA agreement") and x["direction"] == side), 1),
             "alligator_group_score": round(sum(x["points"] for x in votes if x["indicator"] == "Williams Alligator" and x["direction"] == side), 1),
+            "supertrend_group_score": round(sum(x["points"] for x in votes if x["indicator"] == "Supertrend" and x["direction"] == side), 1),
             "support_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("EMA alignment", "MACD", "RSI", "Candle quality / fakeout protection") and x["direction"] == side), 1),
             "di_momentum_direction": velocity_side,
             "di_projection": di_projection,
