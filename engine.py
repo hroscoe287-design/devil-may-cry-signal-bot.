@@ -23,7 +23,7 @@ class DMCSignalEngine:
         "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
     )
     MIN_SCORE = 80
-    MIN_DIRECTIONAL_AGREEMENT = 4
+    MIN_DIRECTIONAL_AGREEMENT = 1
     MIN_DI_SPREAD = 5.0
     MIN_ADX = 12.0
 
@@ -242,7 +242,7 @@ class DMCSignalEngine:
             side != "WAIT" and candle_side not in ("WAIT", side) and
             (v.get("opposing_wick_ratio") or 0.0) >= 0.65
         )
-        strong_opposition = opposing_osma or strong_di_reversal or candle_rejection
+        strong_opposition = strong_di_reversal or candle_rejection
         score = call if side == "CALL" else put if side == "PUT" else 0.0
         di_is_strong = side != "WAIT" and abs(spread or 0.0) >= self.MIN_DI_SPREAD and adx >= self.MIN_ADX
         passes = (
@@ -290,7 +290,7 @@ class DMCSignalEngine:
             if not di_is_strong:
                 blockers.append("DI strength gate not met")
             if strong_opposition:
-                blockers.append("strong opposing momentum / rejection")
+                blockers.append("DI momentum reversal and/or strong candle rejection")
             reason = "WAIT: " + "; ".join(blockers or ["no clear direction"])
 
         return {
