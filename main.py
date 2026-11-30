@@ -262,6 +262,7 @@ button{background:#a51f2a;font-weight:bold;margin-top:10px;cursor:pointer}.gener
 <button onclick="apply()">APPLY MARKET & TIMEFRAME</button><p class="muted" id="catalog">Loading Pocket Option catalog…</p></div>
 <div class="panel"><div class="status"><span class="chip">SIGNAL-ONLY MODE</span><span class="chip">AUTO-TRADING OFF</span></div>
 <div id="sig" class="signal wait">WAIT</div><div class="metrics"><div class="metric"><span class="muted">SIGNAL SCORE</span><strong id="confidence">0 / 100</strong><div id="scoreLabel" style="font-weight:900;letter-spacing:1.5px;color:#ff5964;margin-top:5px">NOT STRONG</div></div><div class="metric"><span class="muted">WIN PROBABILITY</span><strong id="winProbability">—%</strong><div class="probfill"><div id="probMeter"></div></div><span class="muted" id="probLabel">Awaiting analysis</span></div></div><div class="meter"><div id="meter" class="fill"></div></div><div class="metrics"><div class="metric"><span class="muted">RECOMMENDED DURATION</span><strong id="duration">—</strong><span class="muted" id="momentumState">Waiting for DI analysis</span></div><div class="metric"><span class="muted">FAKEOUT RISK</span><strong id="fakeoutRisk">—</strong><span class="muted" id="fakeoutWarning">Monitoring DI movement</span></div></div>
+<div class="metric" style="margin:10px 0;border-color:#2f8d66"><span class="muted">DI DIRECTION AUTHORITY • +DI / −DI</span><strong id="diAuthority" style="font-size:20px;color:#4fe08b">WAITING</strong><span class="muted" id="diProjection">Measuring crossover strength and continuation</span></div>
 <p id="reason" class="muted">Waiting for live market data.</p><button class="generate" id="generate" onclick="generate()">⚔ GENERATE SIGNAL</button>
 <p class="muted" id="result"></p></div>
 <div class="panel"><b>INDICATOR CONFLUENCE</b><div id="indicators" class="grid" style="margin-top:12px"></div><div id="scoreBreakdown" style="margin-top:14px"></div></div>
@@ -301,13 +302,20 @@ function renderSignal(s){
  document.getElementById('duration').textContent=s.recommended_duration_seconds==null?'WAIT':s.recommended_duration_seconds+' sec';
  document.getElementById('momentumState').textContent=(s.momentum_state||'—').replaceAll('_',' ');
  document.getElementById('fakeoutRisk').textContent=s.fakeout_risk||'—';
- document.getElementById('fakeoutWarning').textContent=s.fakeout_warning||'Monitoring DI movement';document.getElementById('reason').textContent=s.reason||'';
+ document.getElementById('fakeoutWarning').textContent=s.fakeout_warning||'Monitoring DI movement';
+ const leader=s.di_leader||'WAIT';const auth=document.getElementById('diAuthority');
+ auth.textContent=leader==='CALL'?'+DI LEADS • BUY DIRECTION':leader==='PUT'?'−DI LEADS • SELL DIRECTION':'DI NOT CLEAR';
+ auth.style.color=leader==='CALL'?'#4fe08b':leader==='PUT'?'#ff5964':'#ffd36a';
+ const projection=(s.di_projection||'DI_UNCLEAR').replaceAll('_',' ');
+ const cross=s.projected_crossing_candles==null?'':' • estimated cross in '+s.projected_crossing_candles+' candles if current DI velocity persists';
+ document.getElementById('diProjection').textContent=projection+cross+' • DI alone sets direction';
+ document.getElementById('reason').textContent=s.reason||'';
 }
 async function poll(){
  const [s,h]=await Promise.all([fetch('/api/state').then(r=>r.json()),fetch('/api/health').then(r=>r.json())]);
  renderSignal({...s.signal,asset:s.asset,timeframe:s.timeframe});
  const votes=(s.signal&&s.signal.votes)||[];document.getElementById('scoreBreakdown').innerHTML='<b class="muted">LIVE SCORE BREAKDOWN • 100-POINT CONFLUENCE</b>'+votes.map(x=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #343540"><span>'+x.indicator+' <small>'+x.direction+'</small></span><b>'+x.points+' / '+(x.max_points??0)+'</b></div>').join('');
- const v=s.indicators||{};document.getElementById('indicators').innerHTML=['jaw','teeth','lips','adx','plus_di','minus_di','di_spread','di_velocity','di_acceleration','ema9','ema21','macd_hist','rsi5','aroon_up','aroon_down','osma_hist','fractal_up_arrow','fractal_down_arrow','fractal_early_up_arrow','fractal_early_down_arrow','fractal_period','aroon_period','osma_fast','osma_slow','osma_signal_period','selected_timeframe_seconds','reference_timeframe_seconds','indicator_scale_factor','reference_trade_duration_seconds'].map(k=>'<div><span class="muted">'+(k==='fractal_up_arrow'?'FRACTAL UP = BEARISH':k==='fractal_down_arrow'?'FRACTAL DOWN = BULLISH':k==='fractal_period'?'FRACTAL SETTING':k.replaceAll('_',' ').toUpperCase())+'</span><br><b>'+(v[k]??'—')+'</b></div>').join('');
+ const v=s.indicators||{};document.getElementById('indicators').innerHTML=['jaw','teeth','lips','adx','plus_di','minus_di','di_spread','di_velocity','di_acceleration','di_spread_prev','ema9','ema21','macd_hist','rsi5','aroon_up','aroon_down','osma_hist','fractal_up_arrow','fractal_down_arrow','fractal_early_up_arrow','fractal_early_down_arrow','fractal_period','aroon_period','osma_fast','osma_slow','osma_signal_period','selected_timeframe_seconds','reference_timeframe_seconds','indicator_scale_factor','reference_trade_duration_seconds'].map(k=>'<div><span class="muted">'+(k==='fractal_up_arrow'?'FRACTAL UP = BEARISH':k==='fractal_down_arrow'?'FRACTAL DOWN = BULLISH':k==='fractal_period'?'FRACTAL SETTING':k.replaceAll('_',' ').toUpperCase())+'</span><br><b>'+(v[k]??'—')+'</b></div>').join('');
  document.getElementById("status").textContent="Feed: "+(h.feed_connected?"CONNECTED":"DISCONNECTED")+" • Auth: "+(h.authenticated?"OK":"NOT VERIFIED")+" • Auth configured: "+h.auth_configured+" • Live price: "+(s.price??"—")+" • Auto-trading: OFF"+(h.last_feed_error?" • "+h.last_feed_error:"");
 }
 load().then(()=>{poll();setInterval(poll,1500)});
