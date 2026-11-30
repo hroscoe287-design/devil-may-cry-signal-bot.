@@ -41,25 +41,23 @@ A DI/fractal agreement earns a larger bonus when the DI spread is meaningfully s
 The score label describes technical confluence, not a win probability. **DI is the sole directional authority:** +DI leading −DI means CALL direction; −DI leading +DI means PUT direction. Supporting indicators can add strength points only to their own direction, but they cannot flip the signal direction. A CALL/PUT still requires the existing strong-signal gates: DI direction, score at least 80 on the DI-led side, DI direction confirmed (the DI vote itself is mandatory), minimum DI spread and ADX, and no strong opposing momentum/rejection.
 ## DI authority and crossover projection
 
-The current DI leader always controls the proposed direction. Aroon, OsMA, Alligator, EMA, MACD, RSI, Fractal, and candle quality cannot reverse that direction. Their points count toward the DI-led score only when they support that side; opposing indicators cannot create an opposite signal.
+The scoring system uses weighted indicator teams. **ADX + DI + Fractal is the strongest team (52/100 maximum)** and has the largest influence on the proposed direction. DI direction, spread, velocity, and acceleration measure force; a matching fresh fractal adds a major confirmation bonus. A downward fractal arrow maps to CALL and an upward arrow maps to PUT.
 
-The engine also labels DI movement using spread, spread change (velocity), and change in velocity (acceleration):
-- CALL/PUT lead expanding: the current leader is pulling away and the DI gap is widening.
-- CALL/PUT crossover building: the opposing DI leader is being approached as velocity moves the spread toward zero. The dashboard shows a rough candles-to-cross estimate using current spread divided by current velocity; this is a projection, not a promise.
-- A strong velocity reversal remains a WAIT/veto condition until the DI direction establishes itself.
+**Aroon + OsMA is the second-strongest team (23/100 maximum).** Aroon measures directional dominance and movement; OsMA measures momentum direction and histogram expansion. When they agree and strengthen together, they earn their partnership bonus and can materially support the same direction.
 
-A downward fractal arrow confirms the user's bullish/CALL momentum-change mapping; an upward arrow confirms bearish/PUT. Fractal agreement earns the larger DI partnership bonus, especially when the DI spread is expanding. The dashboard explicitly shows the DI leader and crossover projection.
+**Williams Alligator contributes 10/100** to candle/trend direction. A full lips/teeth/jaw stack establishes direction; developing alignment can also count when price is on the matching side of the lips. Mouth expansion and candle agreement strengthen that vote. EMA/MACD/RSI and candle quality retain their smaller confirmation/safety roles.
 
+The weighted CALL and PUT totals determine the leading side, but the DI direction must agree with that leader and pass the minimum DI spread/ADX checks before a trade signal can be issued. If weighted indicators disagree with DI, the result is WAIT rather than a signal against DI.
 ## Signal gates
 
 A CALL/PUT is emitted only when ALL conditions pass:
 
 - Score is at least 80/100.
-- DI direction is the only directional authority; other indicators contribute strength points, not direction votes.
+- The highest weighted score must agree with DI direction; DI + Fractal has the largest team allocation.
 - DI is mandatory and must agree with the proposed direction.
 - DI spread must be at least 5 points in magnitude.
 - ADX must be at least 12.
-- No material DI-velocity reversal or strong candle rejection wick. Opposing Aroon/OsMA/Alligator/EMA/MACD/RSI readings reduce the DI-aligned score; they do not flip or veto direction by themselves.
+- No material DI-velocity reversal or strong candle rejection wick. Opposing weighted indicator teams affect the CALL/PUT totals; DI disagreement blocks a signal rather than allowing a signal against DI.
 - Fractal period remains 3. A fresh confirmed fractal is strongly preferred; the engine does not count provisional early arrows as confirmation.
 
 If DI strength, the DI-aligned score, or the DI/candle safety checks fail, the result is WAIT, while the dashboard still displays the DI leader, crossover projection, and each indicator's points.
