@@ -72,6 +72,12 @@ class DMCSignalEngine:
             "di_spread": round(spread, 3) if spread is not None else None,
             "di_velocity": round(velocity, 3) if velocity is not None else None,
             "di_acceleration": round(acceleration, 3) if acceleration is not None else None,
+            "di_leader": di_side,
+            "di_momentum_direction": velocity_side,
+            "di_spread_widening": (
+                values.get("di_spread_prev") is not None and spread is not None and
+                abs(spread) > abs(values.get("di_spread_prev"))
+            ),
             "small_x": small_x, "wide_x": wide_x,
         }
 
@@ -223,7 +229,10 @@ class DMCSignalEngine:
             "OsMA": osma_side,
             "Williams Alligator": alligator_side,
         }
-        side = "CALL" if call > put else "PUT" if put > call else "WAIT"
+        # DI is the sole directional authority. Supporting indicators may
+        # add points to or subtract from the DI-aligned setup, but can never
+        # flip the proposed direction.
+        side = di_side
         aligned = sum(1 for direction in directional.values() if direction == side) if side != "WAIT" else 0
         opposing_osma = osma_side not in ("WAIT", side) if side != "WAIT" else False
         strong_di_reversal = (
@@ -234,8 +243,8 @@ class DMCSignalEngine:
             (v.get("opposing_wick_ratio") or 0.0) >= 0.65
         )
         strong_opposition = opposing_osma or strong_di_reversal or candle_rejection
-        score = max(call, put)
-        di_is_strong = di_side == side and abs(spread or 0.0) >= self.MIN_DI_SPREAD and adx >= self.MIN_ADX
+        score = call if side == "CALL" else put if side == "PUT" else 0.0
+        di_is_strong = side != "WAIT" and abs(spread or 0.0) >= self.MIN_DI_SPREAD and adx >= self.MIN_ADX
         passes = (
             side != "WAIT" and score >= self.MIN_SCORE and
             aligned >= self.MIN_DIRECTIONAL_AGREEMENT and di_is_strong and not strong_opposition
@@ -251,6 +260,24 @@ class DMCSignalEngine:
         # Keep the historical-probability field explicitly uncalibrated.
         win_probability = 50
         duration = self._duration_guidance(v, votes, di_side, spread, velocity, acceleration)
+        di_spread_widening = (
+            v.get("di_spread_prev") is not None and spread is not None and
+            abs(spread) > abs(v.get("di_spread_prev"))
+        )
+        crossing_toward = (
+            di_side != "WAIT" and velocity_side not in ("WAIT", di_side)
+        )
+        projected_crossing_candles = (
+            round(abs(spread) / abs(velocity), 1)
+            if crossing_toward and velocity not in (None, 0) else None
+        )
+        di_projection = (
+            "CALL_CROSSOVER_BUILDING" if crossing_toward and velocity_side == "CALL" else
+            "PUT_CROSSOVER_BUILDING" if crossing_toward and velocity_side == "PUT" else
+            "CALL_LEAD_EXPANDING" if di_side == "CALL" and velocity_side == "CALL" and di_spread_widening else
+            "PUT_LEAD_EXPANDING" if di_side == "PUT" and velocity_side == "PUT" and di_spread_widening else
+            "DI_LEAD_HOLDING" if di_side != "WAIT" else "DI_UNCLEAR"
+        )
 
         if passes:
             reason = f"STRONG {side}: {aligned}/5 directional indicators agree; score {confidence}/100; DI gate passed"
@@ -275,6 +302,11 @@ class DMCSignalEngine:
             "score_threshold": self.MIN_SCORE, "directional_margin": round(abs(call - put), 1),
             "aligned_components": aligned, "required_components": self.MIN_DIRECTIONAL_AGREEMENT,
             "directional_votes": directional, "fractal_confirmed": fractal_side != "WAIT",
+            "directional_authority": "DI",
+            "di_leader": di_side, "di_momentum_direction": velocity_side,
+            "di_projection": di_projection,
+            "di_spread_widening": di_spread_widening,
+            "projected_crossing_candles": projected_crossing_candles,
             "strong_opposition": strong_opposition, "di_gate_passed": di_is_strong,
             "reason": reason, "votes": votes, **duration,
             "automatic_execution": False, "mode": "SIGNAL_ONLY",
