@@ -127,22 +127,21 @@ def early_fractals(df, period=3):
     return up_arrow, down_arrow
 
 def calculate(candles, tf):
-    if len(candles) < 35:
-        return {"ready": False, "reason": "Waiting for 35 candles", "values": {}}
-    df = pd.DataFrame(candles)
-    c = df.close.astype(float)
-    # Aroon 10 and OsMA 10/20/10 are the 30-second-candle baseline;
-    # scale lookbacks proportionally for the selected chart timeframe.
-    selected_tf_seconds = float(tf)
-    reference_tf_seconds = 30.0
-    # Preserve the indicator lookback in elapsed market time when chart TF changes.
-    # Baseline: 30-second candles, Aroon 10, OsMA 10/20/10.
+    # One-minute reference settings: Aroon 10; OsMA 10/20/10.
+    # Keep the same elapsed-time lookback as the selected chart timeframe changes.
+    selected_tf_seconds = max(1.0, float(tf))
+    reference_tf_seconds = 60.0
     scale = reference_tf_seconds / selected_tf_seconds
     scaled_period = lambda base: max(2, int(base * scale + 0.5))
     aroon_n = scaled_period(10)
     osma_fast = scaled_period(10)
     osma_slow = max(osma_fast + 1, scaled_period(20))
     osma_signal = scaled_period(10)
+    required_candles = max(35, aroon_n + 1, osma_slow + osma_signal + 5)
+    if len(candles) < required_candles:
+        return {"ready": False, "reason": f"Waiting for {required_candles} candles for timeframe-adjusted Aroon/OsMA", "values": {}}
+    df = pd.DataFrame(candles)
+    c = df.close.astype(float)
     jaw, teeth, lips = alligator(df)
     au, ad = aroon(df, aroon_n)
     om, oms, oh = osma(c, osma_fast, osma_slow, osma_signal)
