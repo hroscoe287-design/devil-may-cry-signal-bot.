@@ -20,7 +20,18 @@ state = {
     "signal": {"signal": "WAIT", "confidence": 0, "reason": "Waiting for live feed"},
     "indicators": {},
 }
-builder = CandleBuilder(TIMEFRAMES.get(DEFAULT_TIMEFRAME, 10), 300)
+def candle_capacity(tf_seconds):
+    # Keep enough real broker candles for the scaled Aroon/OsMA warm-up.
+    scale = 60.0 / max(1.0, float(tf_seconds))
+    aroon_period = max(2, int(10 * scale + 0.5))
+    osma_fast = max(2, int(10 * scale + 0.5))
+    osma_slow = max(osma_fast + 1, max(2, int(20 * scale + 0.5)))
+    osma_signal = max(2, int(10 * scale + 0.5))
+    required = max(35, aroon_period + 1, osma_slow + osma_signal + 5)
+    return max(300, required + 50)
+
+builder = CandleBuilder(TIMEFRAMES.get(DEFAULT_TIMEFRAME, 10),
+                        candle_capacity(TIMEFRAMES.get(DEFAULT_TIMEFRAME, 10)))
 engine = DMCSignalEngine()
 feed = None
 feed_task = None
@@ -233,7 +244,7 @@ async def config(request: Request):
                  signal={"signal": "WAIT", "confidence": 0, "reason": "Loading selected market"},
                  indicators={})
     global builder
-    builder = CandleBuilder(TIMEFRAMES[tf], 300)
+    builder = CandleBuilder(TIMEFRAMES[tf], candle_capacity(TIMEFRAMES[tf]))
     if feed:
         await feed.change_subscription(asset, TIMEFRAMES[tf])
     return {"ok": True, "asset": asset, "timeframe": tf, "automatic_execution": False}
