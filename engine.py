@@ -1,19 +1,17 @@
 class DMCSignalEngine:
     """Weighted 100-point Dante confluence engine; signal-only, never executes trades."""
 
-    # Four strategy teams; component votes are internal calculations, not separate strategies.
+    # Three scoring strategies; component votes are internal calculations, not separate strategies.
     WEIGHTS = {
-        "DI direction / ADX strength": 10,
-        "DI separation": 8,
-        "DI velocity": 7,
-        "DI acceleration": 5,
-        "Fractal": 10,
-        "DI + Fractal agreement": 5,
-        "Aroon directional dominance": 7,
+        "DI direction": 15,
+        "DI separation": 10,
+        "DI crossover": 5,
+        "Fractal confirmation": 10,
+        "Aroon directional dominance": 8,
         "Aroon strength / movement": 2,
-        "OsMA momentum direction": 7,
-        "OsMA histogram expansion": 3,
-        "Aroon + OsMA agreement": 6,
+        "OsMA momentum direction": 8,
+        "OsMA histogram expansion": 4,
+        "Aroon + OsMA agreement": 8,
         "Williams Alligator": 15,
         "Supertrend": 5,
         "EMA alignment": 2,
@@ -29,7 +27,6 @@ class DMCSignalEngine:
     # DI must lead with a meaningful trend and separation; one additional
     # strategy team (Aroon+OsMA together, or Alligator) must confirm it.
     MIN_DI_SPREAD = 1.5
-    MIN_ADX = 8.0
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -115,49 +112,39 @@ class DMCSignalEngine:
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
         di_side = "CALL" if spread is not None and spread > 0 else "PUT" if spread is not None and spread < 0 else "WAIT"
-        adx = v.get("adx") or 0.0
         velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
+        previous_spread = v.get("di_spread_prev")
+        di_crossed = (
+            di_side != "WAIT" and previous_spread is not None and
+            ((previous_spread <= 0 < spread) or (previous_spread >= 0 > spread))
+        )
         velocity_side = "CALL" if velocity is not None and velocity > 0 else "PUT" if velocity is not None and velocity < 0 else "WAIT"
         acceleration_side = "CALL" if acceleration is not None and acceleration > 0 else "PUT" if acceleration is not None and acceleration < 0 else "WAIT"
 
-        # The four DI sub-scores all belong to one mandatory directional vote.
-        di_points = 10 * self._clamp(adx / 20.0) if di_side != "WAIT" else 0
-        award("DI direction / ADX strength", di_side, di_points, f"+DI {plus_di} | -DI {minus_di} | ADX {adx}")
+        # DI + Fractal is one 40-point strategy. The ADX middle line is not
+        # calculated into the score or used as a signal gate.
+        award("DI direction", di_side, 15 if di_side != "WAIT" else 0,
+              f"+DI {plus_di} | -DI {minus_di} | leader {di_side}")
         award("DI separation", di_side,
-              8 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0,
-              f"DI spread {spread}; soft DI floor {self.MIN_DI_SPREAD}")
-        velocity_points = 7 * self._clamp(abs(velocity or 0.0) / 1.8) if velocity_side == di_side and di_side != "WAIT" else 0
-        acceleration_points = 5 * self._clamp(abs(acceleration or 0.0) / 1.2) if acceleration_side == di_side and di_side != "WAIT" else 0
-        award("DI velocity", velocity_side, velocity_points, f"DI spread change per candle {velocity}")
-        award("DI acceleration", acceleration_side, acceleration_points, f"Change in DI velocity {acceleration}")
+              10 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0,
+              f"Current DI spread {spread}; leader is {'+DI' if di_side == 'CALL' else '-DI' if di_side == 'PUT' else 'unclear'}")
+        award("DI crossover", di_side if di_crossed else "WAIT",
+              5 if di_crossed else 0,
+              f"Fresh DI crossover {di_crossed}; previous spread {previous_spread}; current spread {spread}")
 
-        # Custom user mapping: upper fractal arrow is bearish; lower is bullish.
+        # User-defined fractal mapping: upper arrow is bearish; lower arrow is bullish.
         fractal_side = "PUT" if v.get("fractal_up_arrow") else "CALL" if v.get("fractal_down_arrow") else "WAIT"
-        award("Fractal", fractal_side, 10 if fractal_side != "WAIT" else 0,
-              "Period 3; confirmed fresh pivot only; up arrow=PUT, down arrow=CALL; confirmation is a bonus, never a prerequisite")
-        # Partnership bonus: a confirmed fractal aligned with DI gets extra weight.
-        spread_widening = (
-            v.get("di_spread_prev") is not None and spread is not None and
-            abs(spread) > abs(v.get("di_spread_prev"))
-        )
         di_fractal_agree = di_side != "WAIT" and fractal_side == di_side
-        di_fractal_bonus = (
-            5 if di_fractal_agree and (
-                abs(spread or 0.0) >= self.MIN_DI_SPREAD and
-                (spread_widening or velocity_side == di_side or acceleration_side == di_side)
-            ) else
-            3 if di_fractal_agree else 0
-        )
-        award("DI + Fractal agreement", di_side if di_fractal_agree else "WAIT",
-              di_fractal_bonus,
-              f"DI/fractal agree {di_fractal_agree}; DI spread widening {spread_widening}")
+        award("Fractal confirmation", di_side if di_fractal_agree else "WAIT",
+              10 if di_fractal_agree else 0,
+              f"Period 3; up arrow=PUT, down arrow=CALL; DI/fractal agree {di_fractal_agree}; a missing/late fractal does not block the score")
 
         au, ad = v.get("aroon_up"), v.get("aroon_down")
         aroon_spread = au - ad if au is not None and ad is not None else None
         previous_spread = v.get("aroon_spread_prev")
         aroon_side = "CALL" if aroon_spread is not None and aroon_spread > 0 else "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT"
         widening = aroon_spread is not None and previous_spread is not None and abs(aroon_spread) > abs(previous_spread)
-        aroon_direction_points = 7 * self._clamp(abs(aroon_spread) / 50.0) if aroon_side != "WAIT" else 0
+        aroon_direction_points = 8 * self._clamp(abs(aroon_spread) / 50.0) if aroon_side != "WAIT" else 0
         aroon_movement_points = 2 if aroon_side != "WAIT" and widening else 0
         award("Aroon directional dominance", aroon_side, aroon_direction_points,
               f"Up {au} | Down {ad} | spread {aroon_spread}")
@@ -169,14 +156,14 @@ class DMCSignalEngine:
         strengthening = hist is not None and previous_hist is not None and (
             (hist > 0 and hist > previous_hist) or (hist < 0 and hist < previous_hist)
         )
-        award("OsMA momentum direction", osma_side, 7 if osma_side != "WAIT" else 0,
+        award("OsMA momentum direction", osma_side, 8 if osma_side != "WAIT" else 0,
               f"Histogram direction {hist}")
         award("OsMA histogram expansion", osma_side,
-              3 if osma_side != "WAIT" and strengthening else 0,
+              4 if osma_side != "WAIT" and strengthening else 0,
               f"Histogram {hist} | previous {previous_hist} | strengthening {strengthening}")
         aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
-        aroon_osma_bonus = 6 if aroon_osma_agree and widening and strengthening else (
-            4 if aroon_osma_agree else 0
+        aroon_osma_bonus = 8 if aroon_osma_agree and widening and strengthening else (
+            6 if aroon_osma_agree else 0
         )
         award("Aroon + OsMA agreement", aroon_side if aroon_osma_agree else "WAIT",
               aroon_osma_bonus,
@@ -283,9 +270,9 @@ class DMCSignalEngine:
             "OsMA": osma_side,
             "Williams Alligator": alligator_side,
         }
-        # Four strategy teams: DI + Fractal (45), Aroon + OsMA (25),
-        # Alligator (10), and supporting confirmation (20). DI direction
-        # remains the directional safety check, but fractal is never required.
+        # Three scoring groups: DI + Fractal (40), Aroon + OsMA (30),
+        # and all supporting indicators together (30). DI leads direction;
+        # fractal adds points only when it matches the DI leader.
         # DI is the directional authority. Other strategies may confirm or
         # veto, but cannot outvote DI and flip the signal direction.
         side = di_side
@@ -310,7 +297,7 @@ class DMCSignalEngine:
         score = call if side == "CALL" else put if side == "PUT" else 0.0
         di_is_strong = (
             side != "WAIT" and di_side == side and
-            abs(spread or 0.0) >= self.MIN_DI_SPREAD and adx >= self.MIN_ADX
+            abs(spread or 0.0) >= self.MIN_DI_SPREAD
         )
         passes = (
             side != "WAIT" and score >= self.MIN_SCORE and
@@ -359,7 +346,7 @@ class DMCSignalEngine:
             if aligned < self.MIN_DIRECTIONAL_AGREEMENT:
                 blockers.append(f"only {aligned}/5 directional confirmations")
             if not di_is_strong:
-                blockers.append(f"DI strength gate not met (ADX >= {self.MIN_ADX}, DI spread >= {self.MIN_DI_SPREAD})")
+                blockers.append(f"DI direction/spread gate not met (DI spread >= {self.MIN_DI_SPREAD})")
             if not secondary_confirmed:
                 blockers.append("need Aroon+OsMA agreement or Alligator confirmation")
             if strong_opposition:
@@ -383,7 +370,7 @@ class DMCSignalEngine:
             "alligator_confirmed": alligator_confirmed,
             "alligator_strong_opposition": alligator_strong_opposition,
             "weighted_leader": side, "di_leader": di_side,
-            "di_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("DI direction / ADX strength", "DI separation", "DI velocity", "DI acceleration", "Fractal", "DI + Fractal agreement") and x["direction"] == side), 1),
+            "di_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("DI direction", "DI separation", "DI crossover", "Fractal confirmation") and x["direction"] == side), 1),
             "aroon_osma_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("Aroon directional dominance", "Aroon strength / movement", "OsMA momentum direction", "OsMA histogram expansion", "Aroon + OsMA agreement") and x["direction"] == side), 1),
             "alligator_group_score": round(sum(x["points"] for x in votes if x["indicator"] == "Williams Alligator" and x["direction"] == side), 1),
             "supertrend_group_score": round(sum(x["points"] for x in votes if x["indicator"] == "Supertrend" and x["direction"] == side), 1),
