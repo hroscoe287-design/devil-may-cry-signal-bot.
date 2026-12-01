@@ -3,11 +3,11 @@ class DMCSignalEngine:
 
     # Five visible strategy groups; all component maxima sum to 100.
     WEIGHTS = {
-        "DI direction": 20,
-        "DI separation": 3,
-        "DI crossover": 8,
-        "Fractal confirmation": 12,
-        "Fresh confirmed fractal": 2,
+        "DI direction": 22,
+        "DI separation": 4,
+        "DI crossover": 5,
+        "Fractal confirmation": 14,
+        "Fresh confirmed fractal": 0,
         "Aroon directional dominance": 7,
         "Aroon strength / movement": 2,
         "OsMA momentum direction": 7,
@@ -122,22 +122,24 @@ class DMCSignalEngine:
         velocity_side = "CALL" if velocity is not None and velocity > 0 else "PUT" if velocity is not None and velocity < 0 else "WAIT"
         acceleration_side = "CALL" if acceleration is not None and acceleration > 0 else "PUT" if acceleration is not None and acceleration < 0 else "WAIT"
 
-        # ADX DI + Fractal is the 45-point lead strategy. The ADX main line
+        # DI + Fractal is the 45-point lead strategy. The ADX main line
         # is deliberately excluded: only +DI/-DI relationship is scored.
-        award("DI direction", di_side, 20 if di_side != "WAIT" else 0,
+        # DI leadership (22) and DI/fractal rule agreement (14) dominate; the
+        # crossover and spread-development bonuses are supporting evidence.
+        award("DI direction", di_side, 22 if di_side != "WAIT" else 0,
               f"+DI {plus_di} | -DI {minus_di} | correct leader on top: {di_side}")
         di_spread_widening_now = (
             previous_spread is not None and spread is not None and
             abs(spread) > abs(previous_spread)
         )
         di_strength_points = (
-            1.5 * self._clamp(abs(spread or 0.0) / 12.0) +
-            (1.5 if di_side != "WAIT" and velocity_side == di_side and di_spread_widening_now else 0.0)
+            2.0 * self._clamp(abs(spread or 0.0) / 12.0) +
+            (2.0 if di_side != "WAIT" and velocity_side == di_side and di_spread_widening_now else 0.0)
         ) if di_side != "WAIT" else 0.0
         award("DI separation", di_side, di_strength_points,
               f"DI spread {spread}; velocity {velocity}; widening {di_spread_widening_now}")
         award("DI crossover", di_side if di_crossed else "WAIT",
-              8 if di_crossed else 0,
+              5 if di_crossed else 0,
               f"Fresh DI crossover {di_crossed}; previous spread {previous_spread}; current spread {spread}")
 
         # User-defined mapping: upper arrow is bearish/PUT; lower arrow is bullish/CALL.
@@ -147,10 +149,10 @@ class DMCSignalEngine:
         di_fractal_agree = di_side != "WAIT" and fractal_side == di_side
         fresh_confirmed_fractal = fractal_side != "WAIT"
         award("Fractal confirmation", di_side if di_fractal_agree else "WAIT",
-              12 if di_fractal_agree else 0,
+              14 if di_fractal_agree else 0,
               f"Period 3 confirmed fractal; up arrow=PUT, down arrow=CALL; DI/fractal agree {di_fractal_agree}")
         award("Fresh confirmed fractal", fractal_side,
-              2 if fresh_confirmed_fractal else 0,
+              0,
               f"Confirmed fractal present {fresh_confirmed_fractal}; provisional early arrows do not score")
 
         au, ad = v.get("aroon_up"), v.get("aroon_down")
