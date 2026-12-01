@@ -131,15 +131,22 @@ def calculate(candles, tf):
     # Keep the same elapsed-time lookback as the selected chart timeframe changes.
     selected_tf_seconds = max(1.0, float(tf))
     reference_tf_seconds = 60.0
-    scale = reference_tf_seconds / selected_tf_seconds
+    requested_scale = reference_tf_seconds / selected_tf_seconds
+    # Pocket Option's fast-history response can be shorter than the full
+    # reference-equivalent window (for example, 75 candles at 10s).
+    # Use the largest proportional scale that fits the real candles received,
+    # rather than returning an all-blank dashboard indefinitely.
+    available = len(candles)
+    max_scale_from_history = max(1.0, (available - 5) / 30.0)
+    scale = min(requested_scale, max_scale_from_history)
     scaled_period = lambda base: max(2, int(base * scale + 0.5))
     aroon_n = scaled_period(10)
     osma_fast = scaled_period(10)
     osma_slow = max(osma_fast + 1, scaled_period(20))
     osma_signal = scaled_period(10)
     required_candles = max(35, aroon_n + 1, osma_slow + osma_signal + 5)
-    if len(candles) < required_candles:
-        return {"ready": False, "reason": f"Waiting for {required_candles} candles for timeframe-adjusted Aroon/OsMA", "values": {}}
+    if available < required_candles:
+        return {"ready": False, "reason": f"Waiting for {required_candles} real candles; received {available}", "values": {}}
     df = pd.DataFrame(candles)
     c = df.close.astype(float)
     jaw, teeth, lips = alligator(df)
