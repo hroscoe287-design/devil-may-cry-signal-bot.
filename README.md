@@ -1,19 +1,43 @@
 # Devil May Cry — Dante Edition Independent Signal Bot
 
-Independent Pocket Option signal-only service. It never places trades; automatic execution is hard-disabled.
+Independent Pocket Option signal-only service. Automatic execution is hard-disabled.
 
-## Five strategy groups: 100 points
+## Three scoring strategies: 100 points
 
-| Strategy group | Maximum |
+| Strategy | Maximum |
 |---|---:|
-| **ADX + DI + Fractal** — DI leads; fresh period-3 fractal strengthens the combined strategy | **45** |
-| **Aroon + OsMA** — directional dominance and momentum scored as one partnership | **25** |
-| **Williams Alligator** — trend structure and candle direction | **15** |
-| **Supertrend** — ATR-based trend confirmation (10, 3.0) | **5** |
-| **Supporting indicators + Candle Quality** — EMA (2), MACD (2), RSI (2), Candle Quality/Fakeout Protection (4) | **10** |
+| **DI Lines + Fractal** — +DI/-DI leader, DI spread/crossover, and matching confirmed fractal | **40** |
+| **Aroon + OsMA** — Aroon direction/movement and OsMA direction/expansion, with an agreement bonus | **30** |
+| **Supporting indicators** — Williams Alligator (15), Supertrend (5), EMA (2), MACD (2), RSI (2), Candle Quality/Fakeout Protection (4) | **30** |
 | **Total** | **100** |
 
-Internal calculations are combined into these five strategy groups; they are not independent votes. Aroon + OsMA can contribute their full group score without waiting for a fractal. DI direction remains the directional authority. A matching fresh period-3 fractal strengthens DI + Fractal, but a late or missing fractal is not an automatic veto.
+The ADX middle line is not calculated, displayed, scored, or used as a signal gate. Only the two directional lines from the DMI/ADX family are used: +DI and -DI.
+
+## DI Lines + Fractal scoring (40)
+
+- DI leader (+DI above -DI = CALL/BUY; -DI above +DI = PUT/SELL): **15 points**.
+- DI separation in the leader's direction: **up to 10 points**.
+- A fresh DI crossover into the current leader direction: **5 points**.
+- Confirmed period-3 fractal matching the DI leader: **10 points**.
+- Fractal mapping: downward/lower fractal arrow = bullish/CALL; upward/upper fractal arrow = bearish/PUT.
+- A missing or late fractal does not veto a DI signal; it simply does not earn the 10 confirmation points.
+
+## Aroon + OsMA scoring (30)
+
+- Aroon directional dominance: **up to 8 points**.
+- Aroon spread widening: **2 points**.
+- OsMA histogram direction: **8 points**.
+- OsMA histogram expansion in its current direction: **4 points**.
+- Aroon and OsMA agreement: **up to 8 additional points** (strongest when both are strengthening).
+
+## Supporting indicators (30)
+
+- Williams Alligator: up to 15 points.
+- Supertrend: up to 5 points.
+- EMA alignment: up to 2 points.
+- MACD: up to 2 points.
+- RSI: up to 2 points.
+- Candle quality/fakeout protection: up to 4 points.
 
 ## Score labels
 
@@ -26,28 +50,16 @@ Internal calculations are combined into these five strategy groups; they are not
 | 60–69 | **SHAKEY** |
 | 0–59 | **WEAK** |
 
-The score is technical confluence, not a calibrated win probability. A score label alone does not mean a trade is approved; the DI direction and strategy confirmation gates still apply.
+The score is technical confluence, not a calibrated win probability. A score label alone does not mean a trade is approved; directional and confirmation gates still apply.
 
-## Direction mapping and scoring
+## Direction, gates, and timeframe adaptation
 
-- DI: +DI above -DI = CALL; -DI above +DI = PUT. DI direction, spread, velocity, and acceleration carry the strongest combined weight.
-- Fractal: upward arrow = bearish/PUT; downward arrow = bullish/CALL (user-defined mapping). Period remains 3.
-- Aroon: Up above Down = CALL; Down above Up = PUT.
-- OsMA: positive histogram = CALL; negative histogram = PUT. Agreement with Aroon strengthens the partnership score.
-- Alligator: Lips > Teeth > Jaw = CALL; Lips < Teeth < Jaw = PUT. Full stacking, widening mouth, and candle agreement strengthen its 15-point group.
-- Supertrend: ATR(10) with multiplier 3.0; bullish = CALL, bearish = PUT. It contributes up to 5 points when price confirms the trend. It is confirmation only and cannot overrule DI + Fractal.
-- EMA: EMA9 above EMA21 = CALL; below = PUT; price must confirm for points.
-- MACD: histogram direction and expansion provide supporting points.
-- RSI(5): only non-extreme directional quality bands contribute points.
-- Candle quality: up to 4 points for a candle aligned with DI, body/range ratio >= 0.35, opposing wick ratio <= 0.55, and DI spread >= 3. A pronounced rejection wick remains a risk blocker.
-
-## Signal gates and direction
-
-A score of 70 is the minimum qualification threshold. DI must have a clear direction, a spread of at least 3, and ADX of at least 12. The signal also requires Aroon + OsMA agreement or Alligator confirmation. Fractal is a strength bonus, not a mandatory gate. Strong opposing DI momentum, a pronounced candle rejection, or a strong opposing Alligator stack can still produce WAIT. Supertrend disagreement does not veto a signal by itself.
-
-## Timeframe adaptation
-
-Aroon and OsMA lookbacks preserve the elapsed-time lookback from the 30-second reference settings (Aroon 10; OsMA 10/20/10). Fractal period remains 3. Supertrend uses ATR(10) and multiplier 3.0 on the selected timeframe.
+- DI direction is the directional authority; secondary strategies cannot reverse it.
+- DI must have a clear leader and a spread of at least 1.5. There is no ADX-strength threshold.
+- The signal still requires at least two aligned directional families and either Aroon+OsMA agreement or Alligator confirmation.
+- Strong opposing DI momentum, a pronounced candle rejection, or a strongly expanding opposing Alligator stack can still produce WAIT.
+- Aroon and OsMA preserve the elapsed-time lookback from the one-minute reference settings (Aroon 10; OsMA 10/20/10), scaled to the selected chart timeframe.
+- Fractal period remains 3. Supertrend uses ATR(10) and multiplier 3.0.
 
 ## Safety and operation
 
