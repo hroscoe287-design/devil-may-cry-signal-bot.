@@ -24,12 +24,12 @@ class DMCSignalEngine:
     DIRECTIONAL_GROUP = (
         "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
     )
-    MIN_SCORE = 70
+    MIN_SCORE = 60
     MIN_DIRECTIONAL_AGREEMENT = 2
     # DI must lead with a meaningful trend and separation; one additional
     # strategy team (Aroon+OsMA together, or Alligator) must confirm it.
-    MIN_DI_SPREAD = 3.0
-    MIN_ADX = 12.0
+    MIN_DI_SPREAD = 1.5
+    MIN_ADX = 8.0
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
