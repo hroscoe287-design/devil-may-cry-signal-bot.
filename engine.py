@@ -5,12 +5,11 @@ class DMCSignalEngine:
     WEIGHTS = {
         "DI direction": 10,
         "DI crossover": 5,
-        "DI wide X strength": 10,
-        "Confirmed fractal": 15,
+        "DI wide X strength": 15,
+        "Confirmed fractal": 18,
         "Aroon": 12,
         "OsMA": 13,
         "Williams Alligator": 12,
-        "Supertrend": 8,
         "EMA alignment": 4,
         "MACD": 3,
         "RSI": 2,
@@ -134,7 +133,7 @@ class DMCSignalEngine:
               5.0 if di_crossed else 0.0,
               f"DI lines crossed on latest update: {di_crossed}; leader {di_side}")
         award("Confirmed fractal", di_side if di_fractal_agree else "WAIT",
-              15.0 if di_fractal_agree else 0.0,
+              18.0 if di_fractal_agree else 0.0,
               f"confirmed period-3 fractal {fractal_side}; matches DI {di_fractal_agree}")
 
         # The wide-X component scores separation and its development together.
@@ -143,20 +142,20 @@ class DMCSignalEngine:
             previous_spread is not None and spread is not None and
             abs(spread) > abs(previous_spread)
         )
-        separation_base = 7.0 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0.0
+        separation_base = 10.5 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0.0
         widening_bonus = (
-            3.0 if di_spread_widening_now and velocity_side == di_side else
-            1.5 if di_spread_widening_now else 0.0
+            4.5 if di_spread_widening_now and velocity_side == di_side else
+            2.25 if di_spread_widening_now else 0.0
         )
         momentum_bonus = (
-            1.0 * self._clamp(abs(velocity or 0.0) / 1.5)
+            1.5 * self._clamp(abs(velocity or 0.0) / 1.5)
             if velocity_side == di_side else 0.0
         )
         acceleration_bonus = (
-            0.5 * self._clamp(abs(acceleration or 0.0) / 0.75)
+            0.75 * self._clamp(abs(acceleration or 0.0) / 0.75)
             if acceleration_side == di_side else 0.0
         )
-        separation_points = min(10.0, separation_base + widening_bonus + momentum_bonus + acceleration_bonus)
+        separation_points = min(15.0, separation_base + widening_bonus + momentum_bonus + acceleration_bonus)
         award("DI wide X strength", di_side, separation_points,
               f"DI spread {spread}; widening {di_spread_widening_now}; velocity {velocity}; acceleration {acceleration}")
 
@@ -212,20 +211,6 @@ class DMCSignalEngine:
         ) if alligator_side != "WAIT" else 0
         award("Williams Alligator", alligator_side, alligator_points,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | full stack {alligator_full_stack} | expanding {expanding} | candle agrees {candle_agrees}")
-
-        supertrend_side = "CALL" if v.get("supertrend_direction") == 1 else (
-            "PUT" if v.get("supertrend_direction") == -1 else "WAIT"
-        )
-        supertrend_price_confirm = (
-            supertrend_side == "CALL" and price is not None and
-            v.get("supertrend") is not None and price >= v.get("supertrend")
-        ) or (
-            supertrend_side == "PUT" and price is not None and
-            v.get("supertrend") is not None and price <= v.get("supertrend")
-        )
-        award("Supertrend", supertrend_side,
-              (5 if supertrend_side != "WAIT" else 0) + (3 if supertrend_price_confirm else 0),
-              f"ATR(10) x 3.0 | direction {supertrend_side} | price confirms {supertrend_price_confirm} | line {v.get('supertrend')}")
 
         ema9, ema21 = v.get("ema9"), v.get("ema21")
         ema_side = "CALL" if ema9 is not None and ema21 is not None and ema9 > ema21 else (
