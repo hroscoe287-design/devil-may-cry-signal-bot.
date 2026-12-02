@@ -3,17 +3,17 @@ class DMCSignalEngine:
 
     # Individual indicator scores; maxima sum to exactly 100.
     WEIGHTS = {
-        "DI direction": 10,
-        "DI crossover": 5,
-        "DI wide X strength": 15,
-        "Confirmed fractal": 18,
+        "DI direction": 12,
+        "DI crossover": 6,
+        "DI wide X strength": 18,
+        "Confirmed fractal": 24,
         "Aroon": 12,
         "OsMA": 13,
-        "Williams Alligator": 12,
-        "EMA alignment": 4,
-        "MACD": 3,
-        "RSI": 2,
-        "Candle quality / fakeout protection": 6,
+        "Williams Alligator": 8,
+        "EMA alignment": 2,
+        "MACD": 1,
+        "RSI": 1,
+        "Candle quality / fakeout protection": 3,
     }
     DIRECTIONAL_GROUP = (
         "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
@@ -127,13 +127,13 @@ class DMCSignalEngine:
         fresh_confirmed_fractal = fractal_side != "WAIT"
 
         # DI direction and confirmed fractal are separate visible score rows.
-        award("DI direction", di_side, 10.0 if di_side != "WAIT" else 0.0,
+        award("DI direction", di_side, 12.0 if di_side != "WAIT" else 0.0,
               f"+DI {plus_di}; -DI {minus_di}; leader {di_side}")
         award("DI crossover", di_side if di_crossed else "WAIT",
-              5.0 if di_crossed else 0.0,
+              6.0 if di_crossed else 0.0,
               f"DI lines crossed on latest update: {di_crossed}; leader {di_side}")
         award("Confirmed fractal", di_side if di_fractal_agree else "WAIT",
-              18.0 if di_fractal_agree else 0.0,
+              24.0 if di_fractal_agree else 0.0,
               f"confirmed period-3 fractal {fractal_side}; matches DI {di_fractal_agree}")
 
         # The wide-X component scores separation and its development together.
@@ -142,20 +142,20 @@ class DMCSignalEngine:
             previous_spread is not None and spread is not None and
             abs(spread) > abs(previous_spread)
         )
-        separation_base = 10.5 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0.0
+        separation_base = 12.6 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0.0
         widening_bonus = (
-            4.5 if di_spread_widening_now and velocity_side == di_side else
-            2.25 if di_spread_widening_now else 0.0
+            5.4 if di_spread_widening_now and velocity_side == di_side else
+            2.7 if di_spread_widening_now else 0.0
         )
         momentum_bonus = (
-            1.5 * self._clamp(abs(velocity or 0.0) / 1.5)
+            1.8 * self._clamp(abs(velocity or 0.0) / 1.5)
             if velocity_side == di_side else 0.0
         )
         acceleration_bonus = (
-            0.75 * self._clamp(abs(acceleration or 0.0) / 0.75)
+            0.9 * self._clamp(abs(acceleration or 0.0) / 0.75)
             if acceleration_side == di_side else 0.0
         )
-        separation_points = min(15.0, separation_base + widening_bonus + momentum_bonus + acceleration_bonus)
+        separation_points = min(18.0, separation_base + widening_bonus + momentum_bonus + acceleration_bonus)
         award("DI wide X strength", di_side, separation_points,
               f"DI spread {spread}; widening {di_spread_widening_now}; velocity {velocity}; acceleration {acceleration}")
 
@@ -205,9 +205,9 @@ class DMCSignalEngine:
             ((alligator_side == "CALL" and price > lips) or (alligator_side == "PUT" and price < lips))
         )
         alligator_points = (
-            (7 if alligator_full_stack else 5) +
-            (3 if expanding else 0) +
-            (2 if candle_agrees else 0)
+            (5 if alligator_full_stack else 3) +
+            (2 if expanding else 0) +
+            (1 if candle_agrees else 0)
         ) if alligator_side != "WAIT" else 0
         award("Williams Alligator", alligator_side, alligator_points,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | full stack {alligator_full_stack} | expanding {expanding} | candle agrees {candle_agrees}")
@@ -222,7 +222,7 @@ class DMCSignalEngine:
             ((ema_side == "CALL" and price_for_ema > ema9) or
              (ema_side == "PUT" and price_for_ema < ema9))
         )
-        award("EMA alignment", ema_side, 4 if ema_quality else 0,
+        award("EMA alignment", ema_side, 2 if ema_quality else 0,
               f"EMA9 {ema9} | EMA21 {ema21} | price confirms {ema_quality}")
 
         macd_hist, previous_macd = v.get("macd_hist"), v.get("macd_hist_prev")
@@ -232,7 +232,7 @@ class DMCSignalEngine:
             ((macd_hist > 0 and macd_hist > previous_macd) or
              (macd_hist < 0 and macd_hist < previous_macd))
         )
-        macd_points = 3 if macd_side != "WAIT" and macd_expanding else 0
+        macd_points = 1 if macd_side != "WAIT" and macd_expanding else 0
         award("MACD", macd_side, macd_points,
               f"Histogram {macd_hist} | previous {previous_macd} | expanding {macd_expanding}")
 
@@ -245,7 +245,7 @@ class DMCSignalEngine:
         ) or (
             rsi_side == "PUT" and rsi_value is not None and 35 <= rsi_value <= 48
         )
-        award("RSI", rsi_side, 2 if rsi_quality else 0,
+        award("RSI", rsi_side, 1 if rsi_quality else 0,
               f"RSI(5) {rsi_value}; quality band required for points")
 
         # Supporting candle-quality points: useful confirmation, not a hard signal gate.
@@ -256,7 +256,7 @@ class DMCSignalEngine:
             di_side != "WAIT" and candle_side == di_side and body_ratio >= 0.35 and
             wick_ratio is not None and wick_ratio <= 0.55 and abs(spread or 0.0) >= self.MIN_DI_SPREAD
         )
-        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 6 if fakeout_ok else 0,
+        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 3 if fakeout_ok else 0,
               f"body ratio {body_ratio:.2f} | opposing wick {wick_ratio} | clean candle {fakeout_ok}")
 
         # Count only the five primary directional families, not the extra
@@ -278,106 +278,3 @@ class DMCSignalEngine:
         )
         alligator_confirmed = side != "WAIT" and alligator_side == side
         secondary_confirmed = aroon_osma_confirmed or alligator_confirmed
-        alligator_strong_opposition = (
-            side != "WAIT" and alligator_side not in ("WAIT", side) and
-            alligator_full_stack and expanding
-        )
-        strong_di_reversal = (
-            side != "WAIT" and velocity_side not in ("WAIT", side) and abs(velocity or 0.0) >= 0.75
-        )
-        candle_rejection = (
-            side != "WAIT" and candle_side not in ("WAIT", side) and
-            (v.get("opposing_wick_ratio") or 0.0) >= 0.65
-        )
-        strong_opposition = strong_di_reversal or candle_rejection
-        score = call if side == "CALL" else put if side == "PUT" else 0.0
-        di_is_strong = (
-            side != "WAIT" and di_side == side and
-            abs(spread or 0.0) >= self.MIN_DI_SPREAD
-        )
-        passes = (
-            side != "WAIT" and score >= self.MIN_SCORE and
-            aligned >= self.MIN_DIRECTIONAL_AGREEMENT and di_is_strong and
-            secondary_confirmed and not strong_opposition and
-            not alligator_strong_opposition
-        )
-        signal = side if passes else "WAIT"
-        confidence = min(100, round(score))
-        score_label = (
-            "DEVIL TRIGGER" if confidence >= 90 else
-            "EXCELLENT" if confidence >= 80 else
-            "GREAT" if confidence >= 75 else
-            "GOOD" if confidence >= 70 else
-            "SHAKEY" if confidence >= 60 else
-            "WEAK"
-        )
-        # Keep the historical-probability field explicitly uncalibrated.
-        win_probability = 50
-        duration = self._duration_guidance(v, votes, di_side, spread, velocity, acceleration)
-        di_spread_widening = (
-            v.get("di_spread_prev") is not None and spread is not None and
-            abs(spread) > abs(v.get("di_spread_prev"))
-        )
-        crossing_toward = (
-            di_side != "WAIT" and velocity_side not in ("WAIT", di_side)
-        )
-        projected_crossing_candles = (
-            round(abs(spread) / abs(velocity), 1)
-            if crossing_toward and velocity not in (None, 0) else None
-        )
-        di_projection = (
-            "CALL_CROSSOVER_BUILDING" if crossing_toward and velocity_side == "CALL" else
-            "PUT_CROSSOVER_BUILDING" if crossing_toward and velocity_side == "PUT" else
-            "CALL_LEAD_EXPANDING" if di_side == "CALL" and velocity_side == "CALL" and di_spread_widening else
-            "PUT_LEAD_EXPANDING" if di_side == "PUT" and velocity_side == "PUT" and di_spread_widening else
-            "DI_LEAD_HOLDING" if di_side != "WAIT" else "DI_UNCLEAR"
-        )
-
-        if passes:
-            reason = f"{score_label} {side}: strategy score {confidence}/100; DI direction agrees; fractal confirmation {'present' if di_fractal_agree else 'not yet present'}"
-        else:
-            blockers = []
-            if score < self.MIN_SCORE:
-                blockers.append(f"score below {self.MIN_SCORE}")
-            if aligned < self.MIN_DIRECTIONAL_AGREEMENT:
-                blockers.append(f"only {aligned}/5 directional confirmations")
-            if not di_is_strong:
-                blockers.append(f"DI direction/spread gate not met (DI spread >= {self.MIN_DI_SPREAD})")
-            if not secondary_confirmed:
-                blockers.append("need Aroon+OsMA agreement or Alligator confirmation")
-            if strong_opposition:
-                blockers.append("DI momentum reversal and/or strong candle rejection")
-            if alligator_strong_opposition:
-                blockers.append("strong opposing Alligator stack")
-            reason = "WAIT: " + "; ".join(blockers or ["no clear direction"])
-
-        return {
-            "signal": signal, "score": confidence, "confidence": confidence,
-            "score_label": score_label,
-            "win_probability": win_probability,
-            "probability_label": "UNVALIDATED; NOT A HISTORICAL WIN RATE",
-            "call_score": round(call, 1), "put_score": round(put, 1),
-            "score_threshold": self.MIN_SCORE, "directional_margin": round(abs(call - put), 1),
-            "aligned_components": aligned, "required_components": self.MIN_DIRECTIONAL_AGREEMENT,
-            "directional_votes": directional, "fractal_confirmed": fractal_side != "WAIT",
-            "directional_authority": "DI_LEADS_SECONDARY_STRATEGY_CONFIRMATION", 
-            "secondary_strategy_confirmed": secondary_confirmed,
-            "aroon_osma_confirmed": aroon_osma_confirmed,
-            "alligator_confirmed": alligator_confirmed,
-            "alligator_strong_opposition": alligator_strong_opposition,
-            "weighted_leader": side, "di_leader": di_side,
-            "di_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("DI direction", "DI crossover", "DI wide X strength", "Confirmed fractal") and x["direction"] == side), 1),
-            "aroon_osma_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("Aroon", "OsMA") and x["direction"] == side), 1),
-            "alligator_group_score": round(sum(x["points"] for x in votes if x["indicator"] == "Williams Alligator" and x["direction"] == side), 1),
-            "supertrend_group_score": round(sum(x["points"] for x in votes if x["indicator"] == "Supertrend" and x["direction"] == side), 1),
-            "support_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("EMA alignment", "MACD", "RSI", "Candle quality / fakeout protection") and x["direction"] == side), 1),
-            "di_momentum_direction": velocity_side,
-            "di_projection": di_projection,
-            "di_spread_widening": di_spread_widening,
-            "projected_crossing_candles": projected_crossing_candles,
-            "strong_opposition": strong_opposition, "di_gate_passed": di_is_strong,
-            "reason": reason, "votes": votes, **duration,
-            "automatic_execution": False, "mode": "SIGNAL_ONLY",
-            "settings": {k: v[k] for k in ("fractal_period", "aroon_period", "osma_fast",
-                         "osma_slow", "osma_signal_period") if k in v},
-        }
