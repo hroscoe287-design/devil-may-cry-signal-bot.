@@ -148,7 +148,10 @@ def on_history(items):
         refresh()
 
 def on_tick(asset, price, ts):
-    if str(asset).lower() != state["asset"].lower():
+    # Normalize broker symbols consistently before matching the active market.
+    incoming = str(asset or "").strip().lstrip("#").lower()
+    selected = str(state["asset"] or "").strip().lstrip("#").lower()
+    if not incoming or incoming != selected:
         return
     state["price"] = price
     state["last_tick"] = time.time()
