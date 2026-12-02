@@ -159,14 +159,26 @@ class PocketOptionFeed:
         return str(asset).lstrip("#") if asset is not None else asset
 
     async def _subscribe(self, ws):
-        for asset in sorted(self.assets):
-            wire_asset = self._wire_asset(asset)
-            await ws.send(self._event_packet("subscribeSymbol", {"asset": wire_asset}))
-            await ws.send(self._event_packet("changeSymbol", {
-                "asset": wire_asset,
-                "period": self.period,
-            }))
-            await ws.send(self._event_packet("subfor", {"asset": wire_asset}))
+        # Only subscribe to the currently selected market.
+        wire_asset = self._wire_asset(self.asset)
+        await ws.send(self._event_packet("subscribeSymbol", {"asset": wire_asset}))
+        await ws.send(self._event_packet("changeSymbol", {
+            "asset": wire_asset,
+            "period": self.period,
+        }))
+        await ws.send(self._event_packet("subfor", {"asset": wire_asset}))
+        # Explicitly request a real broker candle window so the indicator
+        # engine can initialize instead of waiting indefinitely for history.
+        end_time = int(time.time())
+        end_time -= end_time % max(1, self.period)
+        await ws.send(self._event_packet("loadHistoryPeriod", {
+            "asset": wire_asset,
+            "index": end_time,
+            "time": end_time,
+            "offset": 500,
+            "period": self.period,
+        }))
+        log.info("Pocket Option market subscription sent; timeframe=%ss", self.period)
 
     async def change_subscription(self, asset, period):
         """Switch the live Pocket Option subscription without restarting the service."""
@@ -437,12 +449,16 @@ class PocketOptionFeed:
                 source = json.loads(bytes(source).decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 return []
-        if not isinstance(source, dict):
+        if isinstance(source, list):
+            raw = source
+            asset = self._display_asset(self.asset)
+        elif isinstance(source, dict):
+            asset = self._display_asset(source.get("asset") or source.get("symbol") or self.asset)
+            raw = source.get("candles") or source.get("history") or source.get("data") or []
+            if isinstance(raw, dict):
+                raw = raw.get("candles") or raw.get("history") or raw.get("data") or []
+        else:
             return []
-        asset = self._display_asset(source.get("asset") or source.get("symbol") or self.asset)
-        raw = source.get("candles") or source.get("history") or []
-        if isinstance(raw, dict):
-            raw = raw.get("candles") or raw.get("history") or []
         out = []
         for row in raw if isinstance(raw, list) else []:
             if not isinstance(row, (list, tuple)) or len(row) < 5:
@@ -620,7 +636,7 @@ class PocketOptionFeed:
                             if event != "updateStream":
                                 log.debug("Pocket Option event received: %s body_type=%s attachments=%d", event, type(body).__name__, count)
 
-                            if event == "updateHistoryNewFast" and (self.on_history or self.on_history_asset):
+                            if event in {"updateHistoryNewFast", "loadHistoryPeriod", "loadHistoryPeriodFast"} and (self.on_history or self.on_history_asset):
                                 history = self._extract_history(body)
                                 if history:
                                     if self.on_history_asset:
@@ -628,7 +644,7 @@ class PocketOptionFeed:
                                         self.on_history_asset(history_asset, history)
                                     elif self.on_history:
                                         self.on_history(history)
-                                    log.debug("Pocket Option historical candles loaded: %d for %s", len(history), self._display_asset(body.get("asset") or body.get("symbol") or self.asset) if isinstance(body, dict) else self.asset)
+                                    log.info("Pocket Option real broker candle history loaded: %d bars", len(history))
 
                             parsed = self._extract_event(event, body)
                             if parsed:
