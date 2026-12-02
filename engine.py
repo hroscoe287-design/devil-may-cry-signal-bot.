@@ -282,10 +282,9 @@ class DMCSignalEngine:
             "OsMA": osma_side,
             "Williams Alligator": alligator_side,
         }
-        # Five scoring groups: DI + Fractal (45), Aroon + OsMA (25),
-        # Alligator (15), Supertrend (5), and Support + Candle Quality (10).
-        # DI is the directional authority. Other strategies may confirm or
-        # veto, but cannot outvote DI and flip the signal direction.
+        # Individual indicator maxima total 100 points. DI is the directional
+        # authority. Other strategies may confirm or veto, but cannot outvote
+        # DI and flip the signal direction.
         side = di_side
         aligned = sum(1 for direction in directional.values() if direction == side) if side != "WAIT" else 0
         aroon_osma_confirmed = (
