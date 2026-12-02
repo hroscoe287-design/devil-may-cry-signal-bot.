@@ -12,10 +12,10 @@ class DMCSignalEngine:
         "OsMA": 10,
         "Williams Alligator": 10,
         "Supertrend": 5,
-        "EMA alignment": 4,
-        "MACD": 3,
-        "RSI": 2,
-        "Candle quality / fakeout protection": 2,
+        "EMA alignment": 3,
+        "MACD": 2,
+        "RSI": 1,
+        "Candle quality / fakeout protection": 5,
     }
     DIRECTIONAL_GROUP = (
         "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
@@ -119,7 +119,7 @@ class DMCSignalEngine:
         velocity_side = "CALL" if velocity is not None and velocity > 0 else "PUT" if velocity is not None and velocity < 0 else "WAIT"
         acceleration_side = "CALL" if acceleration is not None and acceleration > 0 else "PUT" if acceleration is not None and acceleration < 0 else "WAIT"
 
-        # One 45-point Fractal + DI group, displayed as a single dashboard row.
+        # DI + confirmed fractal + wide-X development form the primary strategy.
         # The ADX main line is deliberately excluded; only +DI/-DI are used.
         # Fractal agreement boosts the score but never blocks DI strength points.
         fractal_up = bool(v.get("fractal_up_arrow"))
@@ -236,7 +236,7 @@ class DMCSignalEngine:
             ((ema_side == "CALL" and price_for_ema > ema9) or
              (ema_side == "PUT" and price_for_ema < ema9))
         )
-        award("EMA alignment", ema_side, 4 if ema_quality else 0,
+        award("EMA alignment", ema_side, 3 if ema_quality else 0,
               f"EMA9 {ema9} | EMA21 {ema21} | price confirms {ema_quality}")
 
         macd_hist, previous_macd = v.get("macd_hist"), v.get("macd_hist_prev")
@@ -246,7 +246,7 @@ class DMCSignalEngine:
             ((macd_hist > 0 and macd_hist > previous_macd) or
              (macd_hist < 0 and macd_hist < previous_macd))
         )
-        macd_points = 3 if macd_side != "WAIT" and macd_expanding else 0
+        macd_points = 2 if macd_side != "WAIT" and macd_expanding else 0
         award("MACD", macd_side, macd_points,
               f"Histogram {macd_hist} | previous {previous_macd} | expanding {macd_expanding}")
 
@@ -259,7 +259,7 @@ class DMCSignalEngine:
         ) or (
             rsi_side == "PUT" and rsi_value is not None and 35 <= rsi_value <= 48
         )
-        award("RSI", rsi_side, 2 if rsi_quality else 0,
+        award("RSI", rsi_side, 1 if rsi_quality else 0,
               f"RSI(5) {rsi_value}; quality band required for points")
 
         # Supporting candle-quality points: useful confirmation, not a hard signal gate.
@@ -270,7 +270,7 @@ class DMCSignalEngine:
             di_side != "WAIT" and candle_side == di_side and body_ratio >= 0.35 and
             wick_ratio is not None and wick_ratio <= 0.55 and abs(spread or 0.0) >= self.MIN_DI_SPREAD
         )
-        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 2 if fakeout_ok else 0,
+        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 5 if fakeout_ok else 0,
               f"body ratio {body_ratio:.2f} | opposing wick {wick_ratio} | clean candle {fakeout_ok}")
 
         # Count only the five primary directional families, not the extra
