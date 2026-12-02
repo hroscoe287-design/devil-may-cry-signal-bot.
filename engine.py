@@ -278,3 +278,66 @@ class DMCSignalEngine:
         )
         alligator_confirmed = side != "WAIT" and alligator_side == side
         secondary_confirmed = aroon_osma_confirmed or alligator_confirmed
+
+        call_total = round(call, 1)
+        put_total = round(put, 1)
+        leader = "CALL" if call_total > put_total else "PUT" if put_total > call_total else "WAIT"
+        score = max(call_total, put_total)
+        spread_ok = spread is not None and abs(spread) >= self.MIN_DI_SPREAD
+        enough_agreement = aligned >= self.MIN_DIRECTIONAL_AGREEMENT
+        approved = (
+            side != "WAIT" and leader == side and spread_ok and
+            enough_agreement and secondary_confirmed and score >= self.MIN_SCORE
+        )
+        signal = side if approved else "WAIT"
+        score_label = (
+            "DEVIL TRIGGER" if score >= 90 else
+            "EXCELLENT" if score >= 80 else
+            "GREAT" if score >= 75 else
+            "GOOD" if score >= 70 else
+            "SHAKEY" if score >= 60 else "WEAK"
+        )
+        duration = self._duration_guidance(
+            v, votes, di_side, spread, velocity, acceleration
+        )
+        reasons = []
+        if side == "WAIT":
+            reasons.append("Waiting for clear +DI/-DI direction")
+        if not spread_ok:
+            reasons.append(f"DI spread below {self.MIN_DI_SPREAD}")
+        if not enough_agreement:
+            reasons.append(f"Need {self.MIN_DIRECTIONAL_AGREEMENT} aligned strategy groups")
+        if not secondary_confirmed:
+            reasons.append("Waiting for Aroon+OsMA together or Alligator confirmation")
+        if score < self.MIN_SCORE:
+            reasons.append(f"Weighted score {score:.1f}/100 is below {self.MIN_SCORE}")
+        reason = (
+            f"{signal} confirmed by weighted confluence: {score:.1f}/100"
+            if approved else "; ".join(reasons) or "Waiting for stronger confluence"
+        )
+        return {
+            "signal": signal,
+            "score": score,
+            "confidence": score,
+            "score_label": score_label,
+            "win_probability": 50,
+            "probability_label": "NOT A WIN-RATE ESTIMATE — uncalibrated",
+            "weighted_leader": leader,
+            "di_leader": di_side,
+            "di_projection": (
+                "DI_WIDENING" if di_spread_widening_now and velocity_side == di_side else
+                "DI_NARROWING" if di_spread_widening_now is False and side != "WAIT" else
+                "DI_UNCLEAR"
+            ),
+            "projected_crossing_candles": None,
+            "reason": reason,
+            "votes": votes,
+            "call_points": call_total,
+            "put_points": put_total,
+            "aligned_components": aligned,
+            "required_components": self.MIN_DIRECTIONAL_AGREEMENT,
+            "secondary_confirmed": secondary_confirmed,
+            "automatic_execution": False,
+            "mode": "SIGNAL_ONLY",
+            **duration,
+        }
