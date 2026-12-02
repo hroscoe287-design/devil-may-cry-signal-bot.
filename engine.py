@@ -400,7 +400,7 @@ class DMCSignalEngine:
             "alligator_confirmed": alligator_confirmed,
             "alligator_strong_opposition": alligator_strong_opposition,
             "weighted_leader": side, "di_leader": di_side,
-            "di_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("Fractal + DI agreement", "DI wide X strength", "DI crossover / development")), 1),
+            "di_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("Fractal + DI agreement", "DI wide X strength", "DI crossover / development") and x["direction"] == side), 1),
             "aroon_osma_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("Aroon directional dominance", "Aroon strength / movement", "OsMA momentum direction", "OsMA histogram expansion", "Aroon + OsMA agreement") and x["direction"] == side), 1),
             "alligator_group_score": round(sum(x["points"] for x in votes if x["indicator"] == "Williams Alligator" and x["direction"] == side), 1),
             "supertrend_group_score": round(sum(x["points"] for x in votes if x["indicator"] == "Supertrend" and x["direction"] == side), 1),
