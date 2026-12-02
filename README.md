@@ -2,30 +2,42 @@
 
 Independent Pocket Option signal-only service. Automatic execution is hard-disabled.
 
-## Individual indicator scoring: 100 points
+## Strategy-group scoring: 100 points
 
-| Indicator | Maximum |
+| Strategy group | Maximum |
+|---|---:|
+| ADX DI + Fractal | 40 |
+| Aroon + OsMA | 25 |
+| Williams Alligator | 12 |
+| Supertrend | 8 |
+| Support + Candle Quality | 15 |
+| **Total** | **100** |
+
+### ADX DI + Fractal — 40 points
+| Component | Maximum |
 |---|---:|
 | DI direction (+DI / -DI leader) | 10 |
-| DI separation / developing wide X | 15 |
-| DI velocity | 5 |
-| DI acceleration | 4 |
-| Confirmed period-3 fractal matching DI | 20 |
-| Aroon | 10 |
-| OsMA | 10 |
-| Williams Alligator | 10 |
-| Supertrend | 5 |
+| DI crossover | 5 |
+| DI wide X / separation strength | 10 |
+| Confirmed period-3 fractal matching DI | 15 |
+| **Total** | **40** |
+
+DI direction scores independently. A confirmed DI crossover earns its own points. Wide-X separation and its development earn points independently of fractal confirmation, so a developing wide X can contribute even when the fractal is missing or not yet aligned. Velocity and acceleration inform the wide-X development score; they are not separate scoring groups.
+
+### Secondary strategies and support — 60 points
+| Component | Maximum |
+|---|---:|
+| Aroon | 12 |
+| OsMA | 13 |
+| Williams Alligator | 12 |
+| Supertrend | 8 |
 | EMA alignment | 4 |
 | MACD | 3 |
 | RSI | 2 |
-| Candle quality / fakeout protection | 2 |
-| **Total** | **100** |
+| Candle quality / fakeout protection | 6 |
+| **Total** | **60** |
 
-Wide-X separation is scored independently of fractal confirmation. It can earn points while separation is developing, even when a confirmed fractal has not appeared or does not yet match. A confirmed fractal earns its 20 points only when its direction matches the DI leader.
-
-DI velocity and acceleration are separate score rows. Aroon and OsMA each have their own score. Alligator, Supertrend, EMA, MACD, RSI, and candle quality are also displayed individually with earned points and maximum points.
-
-The ADX middle line is not used as a signal indicator or scoring input. Only +DI and -DI are used for direction and spread.
+The ADX middle line is not used as a signal indicator or scoring input. Only +DI and -DI are used for direction, crossover, and spread.
 
 ## Fractal mapping and timeframe adaptation
 
