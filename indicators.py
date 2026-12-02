@@ -45,42 +45,6 @@ def atr(df, n=14):
     tr = pd.concat([df.high-df.low, (df.high-pc).abs(), (df.low-pc).abs()], axis=1).max(axis=1)
     return tr.ewm(alpha=1/n, adjust=False, min_periods=n).mean()
 
-def supertrend(df, period=10, multiplier=3.0):
-    """Classic ATR Supertrend; direction is +1 bullish, -1 bearish."""
-    high = df.high.astype(float)
-    low = df.low.astype(float)
-    close = df.close.astype(float)
-    atr_line = atr(df, period)
-    midpoint = (high + low) / 2.0
-    basic_upper = midpoint + multiplier * atr_line
-    basic_lower = midpoint - multiplier * atr_line
-    upper = pd.Series(np.nan, index=df.index, dtype=float)
-    lower = pd.Series(np.nan, index=df.index, dtype=float)
-    direction = pd.Series(np.nan, index=df.index, dtype=float)
-    line = pd.Series(np.nan, index=df.index, dtype=float)
-    for j in range(len(df)):
-        if pd.isna(atr_line.iloc[j]):
-            continue
-        bu, bl = basic_upper.iloc[j], basic_lower.iloc[j]
-        if j == 0 or pd.isna(upper.iloc[j-1]) or pd.isna(lower.iloc[j-1]):
-            upper.iloc[j], lower.iloc[j] = bu, bl
-            direction.iloc[j] = 1.0
-        else:
-            prev_u, prev_l = upper.iloc[j-1], lower.iloc[j-1]
-            prev_c = close.iloc[j-1]
-            upper.iloc[j] = bu if bu < prev_u or prev_c > prev_u else prev_u
-            lower.iloc[j] = bl if bl > prev_l or prev_c < prev_l else prev_l
-            prev_dir = direction.iloc[j-1]
-            if prev_dir < 0 and close.iloc[j] > prev_u:
-                direction.iloc[j] = 1.0
-            elif prev_dir > 0 and close.iloc[j] < prev_l:
-                direction.iloc[j] = -1.0
-            else:
-                direction.iloc[j] = prev_dir
-        line.iloc[j] = lower.iloc[j] if direction.iloc[j] > 0 else upper.iloc[j]
-    return line, direction
-
-
 def directional_indicators(df, n=14):
     high, low = df.high.astype(float), df.low.astype(float)
     up_move, down_move = high.diff(), -low.diff()
@@ -154,7 +118,6 @@ def calculate(candles, tf):
     rsi5 = rsi(c, 5)
     ema9, ema21 = ema(c, 9), ema(c, 21)
     plus_di, minus_di = directional_indicators(df)
-    supertrend_line, supertrend_direction = supertrend(df, period=10, multiplier=3.0)
     fractal_period = 3
     up_arrow, down_arrow = fractals(df, fractal_period)
     early_up_arrow, early_down_arrow = early_fractals(df, fractal_period)
@@ -197,9 +160,6 @@ def calculate(candles, tf):
         "macd_hist": last(macd_hist), "macd_hist_prev": prev(macd_hist),
         "ema9": last(ema9), "ema21": last(ema21),
         "rsi5": last(rsi5),
-        "supertrend": last(supertrend_line),
-        "supertrend_direction": last(supertrend_direction),
-        "supertrend_period": 10, "supertrend_multiplier": 3.0,
         "plus_di": plus_now, "minus_di": minus_now,
         "plus_di_prev": plus_prev, "minus_di_prev": minus_prev,
         "di_spread": di_spread, "di_spread_prev": di_spread_prev,
