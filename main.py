@@ -162,10 +162,16 @@ def refresh():
     result = calculate(builder.snapshot(), TIMEFRAMES[state["timeframe"]])
     if result.get("ready"):
         state["indicators"] = result["values"]
-        state["signal"] = engine.evaluate(result)
+        evaluated = engine.evaluate(result)
+        state["signal"] = evaluated if isinstance(evaluated, dict) else {
+            "signal": "WAIT", "score": 0, "confidence": 0,
+            "reason": "Signal engine returned no result; waiting for next update",
+            "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
+        }
     else:
         state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
-                           "reason": result.get("reason", "Waiting for candle history"), "votes": []}
+                           "reason": result.get("reason", "Waiting for candle history"), "votes": [],
+                           "automatic_execution": False, "mode": "SIGNAL_ONLY"}
 
 @app.on_event("startup")
 async def startup():
