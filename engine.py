@@ -159,25 +159,27 @@ class DMCSignalEngine:
         award("DI acceleration", acceleration_side, acceleration_points,
               f"DI spread acceleration {acceleration}")
 
+        hist, previous_hist = v.get("osma_hist"), v.get("osma_hist_prev")
+        osma_side = "CALL" if hist is not None and hist > 0 else "PUT" if hist is not None and hist < 0 else "WAIT"
         au, ad = v.get("aroon_up"), v.get("aroon_down")
         aroon_spread = au - ad if au is not None and ad is not None else None
         previous_spread = v.get("aroon_spread_prev")
         aroon_side = "CALL" if aroon_spread is not None and aroon_spread > 0 else "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT"
         widening = aroon_spread is not None and previous_spread is not None and abs(aroon_spread) > abs(previous_spread)
-        aroon_points = 10 * self._clamp(abs(aroon_spread) / 60.0) if aroon_side != "WAIT" else 0
-        award("Aroon", aroon_side, aroon_points,
-              f"Up {au} | Down {ad} | spread {aroon_spread} | widening {widening}")
+        aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
+        aroon_quality = 8.0 * self._clamp(abs(aroon_spread) / 60.0) if aroon_side != "WAIT" else 0.0
+        aroon_bonus = 2.0 if aroon_osma_agree else (1.0 if widening else 0.0)
+        award("Aroon", aroon_side, aroon_quality + aroon_bonus,
+              f"Up {au} | Down {ad} | spread {aroon_spread} | widening {widening} | Aroon/OsMA agree {aroon_osma_agree}")
 
-        hist, previous_hist = v.get("osma_hist"), v.get("osma_hist_prev")
-        osma_side = "CALL" if hist is not None and hist > 0 else "PUT" if hist is not None and hist < 0 else "WAIT"
         strengthening = hist is not None and previous_hist is not None and (
             (hist > 0 and hist > previous_hist) or (hist < 0 and hist < previous_hist)
         )
         osma_points = (7.0 if osma_side != "WAIT" else 0.0) + (
-            3.0 if osma_side != "WAIT" and strengthening else 0.0
-        )
+            2.0 if osma_side != "WAIT" and strengthening else 0.0
+        ) + (1.0 if aroon_osma_agree else 0.0)
         award("OsMA", osma_side, osma_points,
-              f"Histogram {hist} | previous {previous_hist} | strengthening {strengthening}")
+              f"Histogram {hist} | previous {previous_hist} | strengthening {strengthening} | Aroon/OsMA agree {aroon_osma_agree}")
 
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
         alligator_side = "WAIT"
