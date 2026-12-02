@@ -3,11 +3,9 @@ class DMCSignalEngine:
 
     # Five visible strategy groups; all component maxima sum to 100.
     WEIGHTS = {
-        "DI direction": 22,
-        "DI separation": 4,
-        "DI crossover": 5,
-        "Fractal confirmation": 14,
-        "Fresh confirmed fractal": 0,
+        "Fractal + DI agreement": 20,
+        "DI wide X strength": 15,
+        "DI crossover / development": 10,
         "Aroon directional dominance": 7,
         "Aroon strength / movement": 2,
         "OsMA momentum direction": 7,
@@ -122,38 +120,55 @@ class DMCSignalEngine:
         velocity_side = "CALL" if velocity is not None and velocity > 0 else "PUT" if velocity is not None and velocity < 0 else "WAIT"
         acceleration_side = "CALL" if acceleration is not None and acceleration > 0 else "PUT" if acceleration is not None and acceleration < 0 else "WAIT"
 
-        # DI + Fractal is the 45-point lead strategy. The ADX main line
-        # is deliberately excluded: only +DI/-DI relationship is scored.
-        # DI leadership (22) and DI/fractal rule agreement (14) dominate; the
-        # crossover and spread-development bonuses are supporting evidence.
-        award("DI direction", di_side, 22 if di_side != "WAIT" else 0,
-              f"+DI {plus_di} | -DI {minus_di} | correct leader on top: {di_side}")
-        di_spread_widening_now = (
-            previous_spread is not None and spread is not None and
-            abs(spread) > abs(previous_spread)
-        )
-        di_strength_points = (
-            2.0 * self._clamp(abs(spread or 0.0) / 12.0) +
-            (2.0 if di_side != "WAIT" and velocity_side == di_side and di_spread_widening_now else 0.0)
-        ) if di_side != "WAIT" else 0.0
-        award("DI separation", di_side, di_strength_points,
-              f"DI spread {spread}; velocity {velocity}; widening {di_spread_widening_now}")
-        award("DI crossover", di_side if di_crossed else "WAIT",
-              5 if di_crossed else 0,
-              f"Fresh DI crossover {di_crossed}; previous spread {previous_spread}; current spread {spread}")
-
-        # User-defined mapping: upper arrow is bearish/PUT; lower arrow is bullish/CALL.
+        # One 45-point Fractal + DI group, displayed as a single dashboard row.
+        # The ADX main line is deliberately excluded; only +DI/-DI are used.
+        # Fractal agreement boosts the score but never blocks DI strength points.
         fractal_up = bool(v.get("fractal_up_arrow"))
         fractal_down = bool(v.get("fractal_down_arrow"))
         fractal_side = "PUT" if fractal_up and not fractal_down else "CALL" if fractal_down and not fractal_up else "WAIT"
         di_fractal_agree = di_side != "WAIT" and fractal_side == di_side
         fresh_confirmed_fractal = fractal_side != "WAIT"
-        award("Fractal confirmation", di_side if di_fractal_agree else "WAIT",
-              14 if di_fractal_agree else 0,
-              f"Period 3 confirmed fractal; up arrow=PUT, down arrow=CALL; DI/fractal agree {di_fractal_agree}")
-        award("Fresh confirmed fractal", fractal_side,
-              0,
-              f"Confirmed fractal present {fresh_confirmed_fractal}; provisional early arrows do not score")
+
+        # Up to 20: DI establishes the active direction (10), and a matching
+        # confirmed period-3 fractal adds the remaining 10.
+        agreement_points = (10.0 if di_side != "WAIT" else 0.0) + (10.0 if di_fractal_agree else 0.0)
+        award("Fractal + DI agreement", di_side, agreement_points,
+              f"DI leader {di_side}; confirmed fractal {fractal_side}; agreement {di_fractal_agree}")
+
+        # Up to 15: reward actual DI separation, with an extra boost when the
+        # gap is widening in the leader's direction. A wide but narrowing X
+        # still earns separation points, just not the full development bonus.
+        di_spread_widening_now = (
+            previous_spread is not None and spread is not None and
+            abs(spread) > abs(previous_spread)
+        )
+        separation_base = 10.0 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0.0
+        widening_bonus = 5.0 if di_spread_widening_now and velocity_side == di_side else (
+            2.5 if di_spread_widening_now else 0.0
+        )
+        separation_points = min(15.0, separation_base + widening_bonus)
+        award("DI wide X strength", di_side, separation_points,
+              f"DI spread {spread}; widening {di_spread_widening_now}; velocity {velocity}")
+
+        # Up to 10: a fresh crossover earns 5; directional movement earns up
+        # to 5 even before the crossover completes. If the gap is closing,
+        # development points follow the side the DI spread is moving toward.
+        di_crossed = (
+            spread is not None and previous_spread is not None and
+            ((previous_spread < 0 <= spread) or (previous_spread > 0 >= spread))
+        )
+        crossover_side = di_side if di_crossed else "WAIT"
+        development_side = velocity_side if velocity_side != "WAIT" and abs(velocity or 0.0) >= 0.10 else "WAIT"
+        development_points = 5.0 if development_side != "WAIT" else 0.0
+        crossover_points = 5.0 if di_crossed else 0.0
+        # Keep this one combined factor at 10 points, following the direction
+        # of the strongest current development when a crossover is building.
+        development_leader = crossover_side if di_crossed else (
+            development_side if development_side != "WAIT" else di_side
+        )
+        award("DI crossover / development", development_leader,
+              crossover_points + development_points,
+              f"fresh crossover {di_crossed}; spread velocity {velocity}; development side {development_side}")
 
         au, ad = v.get("aroon_up"), v.get("aroon_down")
         aroon_spread = au - ad if au is not None and ad is not None else None
@@ -385,7 +400,7 @@ class DMCSignalEngine:
             "alligator_confirmed": alligator_confirmed,
             "alligator_strong_opposition": alligator_strong_opposition,
             "weighted_leader": side, "di_leader": di_side,
-            "di_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("DI direction", "DI separation", "DI crossover", "Fractal confirmation", "Fresh confirmed fractal") and x["direction"] == side), 1),
+            "di_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("Fractal + DI agreement", "DI wide X strength", "DI crossover / development")), 1),
             "aroon_osma_group_score": round(sum(x["points"] for x in votes if x["indicator"] in ("Aroon directional dominance", "Aroon strength / movement", "OsMA momentum direction", "OsMA histogram expansion", "Aroon + OsMA agreement") and x["direction"] == side), 1),
             "alligator_group_score": round(sum(x["points"] for x in votes if x["indicator"] == "Williams Alligator" and x["direction"] == side), 1),
             "supertrend_group_score": round(sum(x["points"] for x in votes if x["indicator"] == "Supertrend" and x["direction"] == side), 1),
