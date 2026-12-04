@@ -6,14 +6,14 @@ Independent Pocket Option signal-only service. Automatic execution is hard-disab
 
 | Strategy group | Maximum |
 |---|---:|
-| ADX DI + Fractal | 40 |
-| Aroon + OsMA | 25 |
-| Williams Alligator | 12 |
-| Supertrend | 8 |
-| Support + Candle Quality | 15 |
+| DI direction + crossover + wide X | 45 |
+| Confirmed fractal | 17 |
+| Aroon + OsMA | 20 |
+| Williams Alligator | 8 |
+| EMA + MACD + RSI + candle quality | 10 |
 | **Total** | **100** |
 
-### ADX DI + Fractal — 40 points
+### ADX DI + Fractal — 62 points
 | Component | Maximum |
 |---|---:|
 | DI direction (+DI / -DI leader) | 15 |
@@ -44,7 +44,7 @@ The ADX middle line is not used as a signal indicator or scoring input. Only +DI
 - Downward/lower fractal arrow = bullish/CALL; upward/upper fractal arrow = bearish/PUT.
 - A missing or late fractal does not erase DI direction or wide-X points; a provisional one-right-candle candidate may earn up to 5.7 points, while a fully confirmed DI-matching fractal earns 17.
 - Aroon and OsMA preserve the elapsed-time lookback from the one-minute reference settings (Aroon 10; OsMA 10/20/10), scaled to the selected chart timeframe.
-- Supertrend uses ATR(10) and multiplier 3.0.
+- SuperTrend remains removed from Dante Edition.
 
 ## Signal rules
 
