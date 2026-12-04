@@ -18,7 +18,7 @@ def sample_values(**overrides):
         "opposing_wick_ratio": 0.2,
         "ema9": 3.0, "ema21": 2.0,
         "macd_hist": 0.9, "macd_hist_prev": 0.4,
-        "rsi5": 60.0, "selected_timeframe_seconds": 10,
+        "rsi5": 60.0, "selected_timeframe_seconds": 10,\n        "vortex_plus": 1.2, "vortex_minus": 0.8,\n        "vortex_plus_prev": 0.9, "vortex_minus_prev": 0.8, "vortex_period": 9,
     }
     values.update(overrides)
     return values
@@ -70,6 +70,23 @@ class DanteAgreementJudgmentTests(unittest.TestCase):
         self.assertEqual(result["signal"], "PUT")
         self.assertEqual(result["agreement_count"], 8)
         self.assertFalse(result["automatic_execution"])
+
+    def test_vortex_adds_support_without_changing_eight_vote_score(self):
+        result = self.evaluate()
+        vortex = next(v for v in result["votes"] if v["indicator"] == "Vortex (support)")
+        self.assertEqual(result["agreement_count"], 8)
+        self.assertEqual(result["agreement_total"], 8)
+        self.assertEqual(result["score"], 100.0)
+        self.assertEqual(vortex["points"], 10.0)
+        self.assertFalse(vortex["counted_in_agreement"])
+
+    def test_opposing_vortex_does_not_veto_core_signal(self):
+        result = self.evaluate(vortex_plus=0.7, vortex_minus=1.3,
+                               vortex_plus_prev=0.8, vortex_minus_prev=1.2)
+        self.assertEqual(result["signal"], "CALL")
+        self.assertEqual(result["agreement_count"], 8)
+        self.assertEqual(result["vortex_direction"], "PUT")
+        self.assertEqual(result["vortex_support_points"], 0.0)
 
     def test_signal_only_is_always_preserved(self):
         result = self.evaluate()
