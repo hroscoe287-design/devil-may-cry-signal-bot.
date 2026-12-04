@@ -223,7 +223,7 @@ class DMCSignalEngine:
         )
         hard_fakeout = (
             body_ratio < 0.12 or opposing_wick >= 0.82 or
-            (candle_side not in ("WAIT", di_side) and body_ratio < 0.40) or
+            (candle_side not in ("WAIT", di_side)) or
             (velocity is not None and spread is not None and velocity * spread < 0 and abs(velocity) >= 1.0)
         )
         fakeout_warning = (
