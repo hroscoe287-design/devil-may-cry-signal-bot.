@@ -18,7 +18,7 @@ def sample_values(**overrides):
         "opposing_wick_ratio": 0.2,
         "ema9": 3.0, "ema21": 2.0,
         "macd_hist": 0.9, "macd_hist_prev": 0.4,
-        "rsi5": 60.0, "selected_timeframe_seconds": 10,
+        "selected_timeframe_seconds": 10,
         "vortex_plus": 1.2, "vortex_minus": 0.8,
         "vortex_plus_prev": 0.9, "vortex_minus_prev": 0.8, "vortex_period": 9,
     }
@@ -39,21 +39,21 @@ class DanteAgreementJudgmentTests(unittest.TestCase):
         self.assertEqual(result["score"], 100.0)
 
     def test_seven_of_eight_is_87_5(self):
-        result = self.evaluate(rsi5=40.0)
+        result = self.evaluate(vortex_plus=0.7, vortex_minus=1.3)
         self.assertEqual(result["signal"], "CALL")
         self.assertEqual(result["agreement_count"], 7)
         self.assertEqual(result["score"], 87.5)
 
     def test_five_of_eight_is_62_5_and_eligible(self):
         result = self.evaluate(aroon_up=10.0, aroon_down=90.0,
-                               osma_hist=-1.2, rsi5=40.0)
+                               osma_hist=-1.2, vortex_plus=1.2, vortex_minus=0.8)
         self.assertEqual(result["signal"], "CALL")
         self.assertEqual(result["agreement_count"], 5)
         self.assertEqual(result["score"], 62.5)
 
     def test_four_of_eight_waits(self):
         result = self.evaluate(aroon_up=10.0, aroon_down=90.0,
-                               osma_hist=-1.2, rsi5=40.0,
+                               osma_hist=-1.2, vortex_plus=0.7, vortex_minus=1.3,
                                macd_hist=-0.9)
         self.assertEqual(result["signal"], "WAIT")
         self.assertEqual(result["agreement_count"], 4)
@@ -68,27 +68,45 @@ class DanteAgreementJudgmentTests(unittest.TestCase):
                                jaw=3.0, teeth=2.0, lips=1.0,
                                price=0.5, ema9=2.0, ema21=3.0,
                                macd_hist=-0.9, macd_hist_prev=-0.4,
-                               rsi5=40.0, candle_direction="PUT")
+                               vortex_plus=0.7, vortex_minus=1.3, candle_direction="PUT")
         self.assertEqual(result["signal"], "PUT")
         self.assertEqual(result["agreement_count"], 8)
         self.assertFalse(result["automatic_execution"])
 
-    def test_vortex_adds_support_without_changing_eight_vote_score(self):
+    def test_vortex_is_the_eighth_core_vote(self):
         result = self.evaluate()
-        vortex = next(v for v in result["votes"] if v["indicator"] == "Vortex (support)")
+        vortex = next(v for v in result["votes"] if v["indicator"] == "Vortex")
+        self.assertEqual(len(result["votes"]), 8)
         self.assertEqual(result["agreement_count"], 8)
         self.assertEqual(result["agreement_total"], 8)
         self.assertEqual(result["score"], 100.0)
-        self.assertEqual(vortex["points"], 10.0)
-        self.assertFalse(vortex["counted_in_agreement"])
+        self.assertEqual(vortex["points"], 12.5)
 
-    def test_opposing_vortex_does_not_veto_core_signal(self):
+    def test_opposing_vortex_reduces_agreement_by_one(self):
         result = self.evaluate(vortex_plus=0.7, vortex_minus=1.3,
                                vortex_plus_prev=0.8, vortex_minus_prev=1.2)
-        self.assertEqual(result["signal"], "CALL")
-        self.assertEqual(result["agreement_count"], 8)
+        self.assertEqual(result["agreement_count"], 7)
+        self.assertEqual(result["score"], 87.5)
         self.assertEqual(result["vortex_direction"], "PUT")
-        self.assertEqual(result["vortex_support_points"], 0.0)
+
+    def test_candle_quality_blocks_doji_fakeout(self):
+        result = self.evaluate(candle_body_ratio=0.05)
+        self.assertEqual(result["signal"], "WAIT")
+        self.assertEqual(result["fakeout_protection"], "BLOCKED")
+        self.assertEqual(result["fakeout_risk"], "HIGH")
+
+    def test_candle_quality_blocks_extreme_rejection_wick(self):
+        result = self.evaluate(opposing_wick_ratio=0.90)
+        self.assertEqual(result["signal"], "WAIT")
+        self.assertEqual(result["fakeout_protection"], "BLOCKED")
+
+    def test_clean_aligned_candle_passes_quality_filter(self):
+        result = self.evaluate(candle_body_ratio=0.65,
+                               opposing_wick_ratio=0.10,
+                               candle_direction="CALL")
+        self.assertEqual(result["signal"], "CALL")
+        self.assertEqual(result["candle_quality"], "HIGH")
+        self.assertEqual(result["fakeout_protection"], "CLEAR")
 
     def test_signal_only_is_always_preserved(self):
         result = self.evaluate()
