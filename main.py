@@ -169,6 +169,9 @@ def refresh():
             "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
         }
     else:
+        # Keep the selected timeframe's exact Aroon/OsMA settings visible while
+        # real broker history is warming up; never substitute shorter periods.
+        state["indicators"] = result.get("values", {})
         state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
                            "reason": result.get("reason", "Waiting for candle history"), "votes": [],
                            "automatic_execution": False, "mode": "SIGNAL_ONLY"}
@@ -356,7 +359,7 @@ async function poll(){
    row.append(name,pts);jp.appendChild(row);
  }
  document.getElementById('scoreBreakdown').innerHTML='<b class="muted">INDIVIDUAL INDICATOR SCORES • 100 POINTS</b>'+((z.votes||[]).map(x=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #343540"><span>'+x.indicator+' <small style="letter-spacing:0;color:#a6a8b2">• '+x.direction+'</small></span><b>'+(x.points??0)+' / '+(x.max_points??0)+'</b></div>').join('')||'<p class="muted">Waiting for enough real candles to calculate indicator scores.</p>');
- const v=s.indicators||{};document.getElementById('indicators').innerHTML=['jaw','teeth','lips','plus_di','minus_di','di_spread','di_velocity','di_acceleration','di_spread_prev','ema9','ema21','macd_hist','rsi5','aroon_up','aroon_down','osma_hist','fractal_up_arrow','fractal_down_arrow','fractal_early_up_arrow','fractal_early_down_arrow','fractal_period','aroon_period','osma_fast','osma_slow','osma_signal_period','selected_timeframe_seconds','reference_timeframe_seconds','indicator_scale_factor','reference_trade_duration_seconds'].map(k=>'<div><span class="muted">'+(k==='fractal_up_arrow'?'FRACTAL UP = BEARISH':k==='fractal_down_arrow'?'FRACTAL DOWN = BULLISH':k==='fractal_period'?'FRACTAL SETTING':k.replaceAll('_',' ').toUpperCase())+'</span><br><b>'+(v[k]??'—')+'</b></div>').join('');
+ const v=s.indicators||{};document.getElementById('indicators').innerHTML=['jaw','teeth','lips','plus_di','minus_di','di_spread','di_velocity','di_acceleration','di_spread_prev','ema9','ema21','macd_hist','rsi5','aroon_up','aroon_down','osma_hist','fractal_up_arrow','fractal_down_arrow','fractal_early_up_arrow','fractal_early_down_arrow','fractal_period','aroon_period','osma_fast','osma_slow','osma_signal_period','selected_timeframe_seconds','reference_timeframe_seconds','indicator_scale_factor','required_candles','available_candles','history_ready','reference_trade_duration_seconds'].map(k=>'<div><span class="muted">'+(k==='fractal_up_arrow'?'FRACTAL UP = BEARISH':k==='fractal_down_arrow'?'FRACTAL DOWN = BULLISH':k==='fractal_period'?'FRACTAL SETTING':k.replaceAll('_',' ').toUpperCase())+'</span><br><b>'+(v[k]??'—')+'</b></div>').join('');
  document.getElementById("status").textContent="Feed: "+(h.feed_connected?"CONNECTED":"DISCONNECTED")+" • Auth: "+(h.authenticated?"OK":"NOT VERIFIED")+" • Auth configured: "+h.auth_configured+" • Live price: "+(s.price??"—")+" • Auto-trading: OFF"+(h.last_feed_error?" • "+h.last_feed_error:"");
 }
 load().then(()=>{poll();setInterval(poll,1500)});
