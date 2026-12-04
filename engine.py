@@ -161,6 +161,24 @@ class DMCSignalEngine:
         )
         rsi_detail = f"RSI(5) {rsi}"
 
+        # Vortex is an additional supporting confirmation, not a ninth core
+        # agreement vote: preserve the original 8-indicator judgment scale.
+        vi_plus, vi_minus = v.get("vortex_plus"), v.get("vortex_minus")
+        vi_spread = vi_plus - vi_minus if vi_plus is not None and vi_minus is not None else None
+        vi_prev_plus, vi_prev_minus = v.get("vortex_plus_prev"), v.get("vortex_minus_prev")
+        vi_prev_spread = vi_prev_plus - vi_prev_minus if vi_prev_plus is not None and vi_prev_minus is not None else None
+        vortex_side = self._side(vi_spread)
+        vortex_cross = (
+            "BULLISH_CROSS" if vi_spread is not None and vi_prev_spread is not None and vi_spread > 0 and vi_prev_spread <= 0 else
+            "BEARISH_CROSS" if vi_spread is not None and vi_prev_spread is not None and vi_spread < 0 and vi_prev_spread >= 0 else
+            "BULLISH" if vortex_side == "CALL" else
+            "BEARISH" if vortex_side == "PUT" else "NEUTRAL"
+        )
+        vortex_detail = (
+            f"VI+ {vi_plus}; VI- {vi_minus}; spread {vi_spread}; "
+            f"period {v.get('vortex_period', 9)}; state {vortex_cross}"
+        )
+
         directions = [
             ("ADX / DI", adx_di_side, adx_detail),
             ("Fractal", fractal_side, fractal_detail),
@@ -183,6 +201,19 @@ class DMCSignalEngine:
                 "agrees_with_primary": agrees,
             })
 
+        # Keep Vortex visible as a separate 10-point support row. It does
+        # not alter the original 8-vote denominator or veto a core setup.
+        vortex_agrees = vortex_side == di_side and di_side != "WAIT"
+        votes.append({
+            "indicator": "Vortex (support)",
+            "direction": vortex_side,
+            "points": 10.0 if vortex_agrees else 0.0,
+            "max_points": 10.0,
+            "detail": vortex_detail,
+            "agrees_with_primary": vortex_agrees,
+            "counted_in_agreement": False,
+            "cross_state": vortex_cross,
+        })
         call_count = sum(1 for _, direction, _ in directions if direction == "CALL")
         put_count = sum(1 for _, direction, _ in directions if direction == "PUT")
         agreement = sum(1 for _, direction, _ in directions if direction == di_side) if di_side != "WAIT" else 0
@@ -229,7 +260,7 @@ class DMCSignalEngine:
             "agreement_count": agreement,
             "agreement_total": 8,
             "agreement_label": f"{agreement}/8 indicators agree",
-            "aroon_osma_agree": pair_side != "WAIT",
+            "aroon_osma_agree": pair_side != "WAIT",\n            "vortex_direction": vortex_side,\n            "vortex_cross": vortex_cross,\n            "vortex_agrees_with_primary": vortex_agrees,\n            "vortex_support_points": 10.0 if vortex_agrees else 0.0,\n            "vortex_max_points": 10.0,
             "aligned_components": agreement,
             "required_components": self.MIN_AGREEMENT,
             "secondary_confirmed": pair_side == di_side or alligator_side == di_side,
