@@ -286,7 +286,7 @@ button{background:#a51f2a;font-weight:bold;margin-top:10px;cursor:pointer}.gener
 <button onclick="apply()">APPLY MARKET & TIMEFRAME</button><p class="muted" id="catalog">Loading Pocket Option catalog…</p></div>
 <div class="panel"><div class="status"><span class="chip">SIGNAL-ONLY MODE</span><span class="chip">AUTO-TRADING OFF</span></div>
 <div id="sig" class="signal wait">WAIT</div><div class="metrics"><div class="metric"><span class="muted">SIGNAL SCORE</span><strong id="confidence">0 / 100</strong><div id="scoreLabel" style="font-weight:900;letter-spacing:1.5px;color:#ff5964;margin-top:5px">NOT STRONG</div></div><div class="metric"><span class="muted">WIN PROBABILITY</span><strong id="winProbability">—%</strong><div class="probfill"><div id="probMeter"></div></div><span class="muted" id="probLabel">Awaiting analysis</span></div></div><div class="meter"><div id="meter" class="fill"></div></div><div class="metrics"><div class="metric"><span class="muted">RECOMMENDED DURATION</span><strong id="duration">—</strong><span class="muted" id="momentumState">Waiting for DI analysis</span></div><div class="metric"><span class="muted">FAKEOUT RISK</span><strong id="fakeoutRisk">—</strong><span class="muted" id="fakeoutWarning">Monitoring DI movement</span></div></div>
-<div class="metric" style="margin:10px 0;border-color:#2f8d66"><span class="muted">WEIGHTED SIGNAL LEADER • DI + FRACTAL LEAD</span><strong id="diAuthority" style="font-size:20px;color:#4fe08b">WAITING</strong><span class="muted" id="diProjection">Measuring crossover strength and continuation</span></div>
+<div class="metric" style="margin:10px 0;border-color:#2f8d66"><span class="muted">JUDGMENT DIRECTION • DI PRIMARY</span><strong id="diAuthority" style="font-size:20px;color:#4fe08b">WAITING</strong><span class="muted" id="diProjection">Measuring crossover strength and continuation</span></div>
 <p id="reason" class="muted">Waiting for live market data.</p><button class="generate" id="generate" onclick="generate()">⚔ GENERATE SIGNAL</button>
 <p class="muted" id="result"></p></div>
 <div class="panel chart-panel"><b>LIVE PRICE CHART • REAL POCKET OPTION CANDLES</b><div class="chart-legend"><span class="legend-buy">▲ BUY fractal = lower pivot</span><span class="legend-sell">▼ SELL fractal = upper pivot</span></div><div id="priceChart" class="chart"></div><div class="chart-divider"></div><b>ADX DIRECTIONAL LINES • +DI / −DI</b><div class="chart-legend"><span class="legend-buy">+DI • bullish pressure</span><span class="legend-sell">−DI • bearish pressure</span></div><div id="diChart" class="chart di-chart"></div><p class="muted" id="chartStatus">Waiting for real broker candles…</p></div>
@@ -352,7 +352,7 @@ function renderSignal(s){
  const c=s.confidence||0;document.getElementById('confidence').textContent=c+' / 100 • '+(s.asset||'')+' • '+(s.timeframe||'');
  const rank=s.score_label||(c>=90?'DEVIL TRIGGER':c>=80?'EXCELLENT':c>=75?'GREAT':c>=70?'GOOD':c>=60?'SHAKEY':'WEAK');
  const rankEl=document.getElementById('scoreLabel');rankEl.textContent=(s.agreement_label?s.agreement_label+' • ':'')+rank;
- rankEl.style.color=rank==='DEVIL TRIGGER'?'#ff303d':rank==='EXCELLENT'?'#22c55e':rank==='GREAT'?'#eab308':rank==='GOOD'?'#60a5fa':rank==='SHAKEY'?'#f97316':'#ff5964';
+ rankEl.style.color=(s.agreement_count>=7)?'#22c55e':(s.agreement_count===6)?'#60a5fa':(s.agreement_count===5)?'#eab308':'#ff5964';
  const p=Number.isFinite(Number(s.win_probability))?Number(s.win_probability):null;document.getElementById('winProbability').textContent=p===null?'—%':p+'%';document.getElementById('probMeter').style.width=(p===null?0:p)+'%';document.getElementById('probLabel').textContent=s.probability_label||'Model estimate — not historically calibrated';
  document.getElementById('meter').style.width=c+'%';
  document.getElementById('duration').textContent=s.recommended_duration_seconds==null?'WAIT':s.recommended_duration_seconds+' sec';
@@ -360,12 +360,12 @@ function renderSignal(s){
  document.getElementById('fakeoutRisk').textContent=s.fakeout_risk||'—';
  document.getElementById('fakeoutWarning').textContent=s.fakeout_warning||'Monitoring DI movement';
  const leader=s.weighted_leader||'WAIT';const di=s.di_leader||'WAIT';const auth=document.getElementById('diAuthority');
- auth.textContent=leader==='CALL'?'WEIGHTED LEADER • BUY':leader==='PUT'?'WEIGHTED LEADER • SELL':'NO CLEAR LEADER';
+ auth.textContent=leader==='CALL'?'JUDGMENT LEADER • BUY':leader==='PUT'?'JUDGMENT LEADER • SELL':'NO CLEAR LEADER';
  auth.style.color=leader==='CALL'?'#4fe08b':leader==='PUT'?'#ff5964':'#ffd36a';
  if(leader!=='WAIT'&&di!==leader)auth.textContent+=' • DI DISAGREES — LOWER CONFIDENCE';
  const projection=(s.di_projection||'DI_UNCLEAR').replaceAll('_',' ');
  const cross=s.projected_crossing_candles==null?'':' • estimated cross in '+s.projected_crossing_candles+' candles if current DI velocity persists';
- document.getElementById('diProjection').textContent=projection+cross+' • DI + Fractal leads weighted votes';
+ document.getElementById('diProjection').textContent=projection+cross+' • DI is primary; agreement votes confirm';
  document.getElementById('reason').textContent=s.reason||'';
 }
 async function poll(){
