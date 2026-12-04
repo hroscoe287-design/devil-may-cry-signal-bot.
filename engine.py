@@ -210,6 +210,7 @@ class DMCSignalEngine:
         body_ratio = float(v.get("candle_body_ratio") or 0.0)
         opposing_wick = float(v.get("opposing_wick_ratio") or 0.0)
         candle_aligned = candle_side == di_side and di_side != "WAIT"
+        velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
         quality_points = 100
         quality_points -= 35 if body_ratio < 0.20 else 20 if body_ratio < 0.35 else 8 if body_ratio < 0.50 else 0
         quality_points -= 30 if opposing_wick >= 0.70 else 18 if opposing_wick >= 0.50 else 8 if opposing_wick >= 0.35 else 0
