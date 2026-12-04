@@ -373,25 +373,6 @@ async function poll(){
  renderSignal({...s.signal,asset:s.asset,timeframe:s.timeframe});
  updateCharts(s.candles||[],s.signal||{});
  const z=s.signal||{};
- let jp=document.getElementById('judgmentPanel');
- if(!jp){
-   jp=document.createElement('div');jp.id='judgmentPanel';jp.className='metric';
-   jp.style.margin='14px 0';jp.style.borderColor='#8b6b35';
-   const host=document.getElementById('scoreBreakdown');
-   host.parentNode.insertBefore(jp,host);
- }
- const j=z.judgment||{};
- jp.replaceChildren();
- const jt=document.createElement('b');jt.textContent='INDEPENDENT JUDGMENT • '+(j.decision||'WAITING');jp.appendChild(jt);
- const js=document.createElement('div');js.style.fontSize='20px';js.style.fontWeight='900';js.style.marginTop='6px';
- js.textContent=(j.score??0)+' / '+(j.threshold??4)+' judgment points';jp.appendChild(js);
- const jr=document.createElement('p');jr.className='muted';jr.textContent=j.summary||'Waiting for independent evaluation';jp.appendChild(jr);
- for(const e of (j.evidence||[])){
-   const row=document.createElement('div');row.style.cssText='display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid #343540';
-   const name=document.createElement('span');name.textContent=e.factor+' • '+e.detail;
-   const pts=document.createElement('b');pts.textContent=(e.points>0?'+':'')+e.points;
-   row.append(name,pts);jp.appendChild(row);
- }
  document.getElementById('scoreBreakdown').innerHTML='<b class="muted">INDIVIDUAL INDICATOR SCORES • 170 RAW POINTS • NORMALIZED TO 100%</b>'+((z.votes||[]).map(x=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #343540"><span>'+x.indicator+' <small style="letter-spacing:0;color:#a6a8b2">• '+x.direction+'</small></span><b>'+(x.points??0)+' / '+(x.max_points??0)+'</b></div>').join('')||'<p class="muted">Waiting for enough real candles to calculate indicator scores.</p>');
  const v=s.indicators||{};document.getElementById('indicators').innerHTML=['jaw','teeth','lips','adx','plus_di','minus_di','di_spread','di_velocity','di_acceleration','di_spread_prev','ema9','ema21','macd_hist','rsi5','aroon_up','aroon_down','osma_hist','fractal_up_arrow','fractal_down_arrow','fractal_early_up_arrow','fractal_early_down_arrow','fractal_period','aroon_period','osma_fast','osma_slow','osma_signal_period','selected_timeframe_seconds','reference_timeframe_seconds','indicator_scale_factor','required_candles','available_candles','history_ready','reference_trade_duration_seconds'].map(k=>'<div><span class="muted">'+(k==='fractal_up_arrow'?'FRACTAL UP = BEARISH':k==='fractal_down_arrow'?'FRACTAL DOWN = BULLISH':k==='fractal_period'?'FRACTAL SETTING':k.replaceAll('_',' ').toUpperCase())+'</span><br><b>'+(v[k]??'—')+'</b></div>').join('');
  document.getElementById("status").textContent="Feed: "+(h.feed_connected?"CONNECTED":"DISCONNECTED")+" • Auth: "+(h.authenticated?"OK":"NOT VERIFIED")+" • Auth configured: "+h.auth_configured+" • Live price: "+(s.price??"—")+" • Auto-trading: OFF"+(h.last_feed_error?" • "+h.last_feed_error:"");
