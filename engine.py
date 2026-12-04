@@ -3,10 +3,10 @@ class DMCSignalEngine:
 
     # Individual indicator scores; maxima sum to exactly 100.
     WEIGHTS = {
-        "DI direction": 12,
+        "DI direction": 10,
         "DI crossover": 10,
         "DI wide X strength": 18,
-        "Confirmed fractal": 15,
+        "Confirmed fractal": 20,
         "Aroon": 10,
         "OsMA": 10,
         "Williams Alligator": 8,
@@ -18,7 +18,7 @@ class DMCSignalEngine:
     DIRECTIONAL_GROUP = (
         "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
     )
-    MIN_SCORE = 60
+    MIN_SCORE = 40
     MIN_DIRECTIONAL_AGREEMENT = 2
     # DI must lead with a meaningful trend and separation; one additional
     # strategy team (Aroon+OsMA together, or Alligator) must confirm it.
@@ -137,7 +137,7 @@ class DMCSignalEngine:
         # after one closed right-side candle. It is NOT a confirmed fractal.
         # Once the full three-candle right wing closes, award the full 17 points.
         fractal_display_side = fractal_side if fractal_side != "WAIT" else early_fractal_side
-        fractal_points = 15.0 if di_fractal_agree else 5.0 if di_early_fractal_agree else 0.0
+        fractal_points = 20.0 if fractal_side != "WAIT" else 6.0 if early_fractal_side != "WAIT" else 0.0
         fractal_detail = (
             f"CONFIRMED period-3 {fractal_side}; DI agreement {di_fractal_agree}"
             if fractal_side != "WAIT" else
@@ -148,7 +148,7 @@ class DMCSignalEngine:
         )
 
         # DI direction and fractal confirmation are separate visible score rows.
-        award("DI direction", di_side, 12.0 if di_side != "WAIT" else 0.0,
+        award("DI direction", di_side, 10.0 if di_side != "WAIT" else 0.0,
               f"+DI {plus_di}; -DI {minus_di}; leader {di_side}")
         award("DI crossover", di_side if di_crossed else "WAIT",
               10.0 if di_crossed else 0.0,
@@ -290,11 +290,14 @@ class DMCSignalEngine:
         # Individual indicator maxima total 100 points. DI is the directional
         # authority. Other strategies may confirm or veto, but cannot outvote
         # DI and flip the signal direction.
-        side = di_side
+        # The weighted score chooses the direction. DI is the strongest family,
+        # but it is NOT a mandatory gate: other indicators can still produce a
+        # lower-confidence signal when DI and fractal disagree or DI is unclear.
+        preliminary_call = call
+        preliminary_put = put
+        side = "CALL" if preliminary_call > preliminary_put else "PUT" if preliminary_put > preliminary_call else "WAIT"
         aligned = sum(1 for direction in directional.values() if direction == side) if side != "WAIT" else 0
-        aroon_osma_confirmed = (
-            side != "WAIT" and aroon_side == side and osma_side == side
-        )
+        aroon_osma_confirmed = side != "WAIT" and aroon_side == side and osma_side == side
         alligator_confirmed = side != "WAIT" and alligator_side == side
         secondary_confirmed = aroon_osma_confirmed or alligator_confirmed
 
@@ -372,11 +375,11 @@ class DMCSignalEngine:
         score = max(call_total, put_total)
         spread_ok = spread is not None and abs(spread) >= self.MIN_DI_SPREAD
         enough_agreement = aligned >= self.MIN_DIRECTIONAL_AGREEMENT
-        approved = (
-            side != "WAIT" and leader == side and spread_ok and
-            enough_agreement and secondary_confirmed and score >= self.MIN_SCORE
-        )
-        signal = side if approved else "WAIT"
+        # No mandatory DI/fractal agreement, no mandatory secondary-confirmation
+        # gate, and no minimum DI spread gate. Small X setups remain eligible;
+        # their lower score and reversal-risk label communicate weaker quality.
+        approved = leader != "WAIT" and score >= self.MIN_SCORE and aligned >= 1
+        signal = leader if approved else "WAIT"
         score_label = (
             "DEVIL TRIGGER" if score >= 90 else
             "EXCELLENT" if score >= 80 else
@@ -388,14 +391,14 @@ class DMCSignalEngine:
             v, votes, di_side, spread, velocity, acceleration
         )
         reasons = []
-        if side == "WAIT":
-            reasons.append("Waiting for clear +DI/-DI direction")
+        if leader == "WAIT":
+            reasons.append("Indicators are balanced; waiting for a directional edge")
         if not spread_ok:
-            reasons.append(f"DI spread below {self.MIN_DI_SPREAD}")
+            reasons.append("DI separation is small or unclear; reversal risk is elevated")
         if not enough_agreement:
-            reasons.append(f"Need {self.MIN_DIRECTIONAL_AGREEMENT} aligned strategy groups")
+            reasons.append("Directional agreement is limited; signal confidence is reduced")
         if not secondary_confirmed:
-            reasons.append("Waiting for Aroon+OsMA together or Alligator confirmation")
+            reasons.append("No full secondary confirmation; signal may be weaker")
         if score < self.MIN_SCORE:
             reasons.append(f"Weighted score {score:.1f}/100 is below {self.MIN_SCORE}")
         reason = (
