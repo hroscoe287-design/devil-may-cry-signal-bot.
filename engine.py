@@ -8,7 +8,8 @@ class DMCSignalEngine:
         "DI acceleration": 4,
         "Fractal": 20,
         "Aroon Up / Down": 20,
-        "OsMA": 25,
+        "OsMA": 15,
+        "Vortex": 10,
         "Williams Alligator": 10,
     }
 
@@ -89,10 +90,19 @@ class DMCSignalEngine:
         strengthening = (hist is not None and previous_hist is not None and
                          ((hist > 0 and hist > previous_hist) or
                           (hist < 0 and hist < previous_hist)))
-        osma_points = (15 + (10 if strengthening else 0)) if osma_side != "WAIT" else 0
+        osma_points = (10 + (5 if strengthening else 0)) if osma_side != "WAIT" else 0
         award("OsMA", osma_side, osma_points,
               f"Histogram {hist} | previous {previous_hist} | adaptive settings {v.get('osma_fast')}/{v.get('osma_slow')}/{v.get('osma_signal_period')}")
 
+        # Vortex period 9: VI+ above VI- votes CALL; VI- above VI+ votes PUT.
+        # The absolute VI spread controls points: narrow = weak, wide = strong.
+        vi_plus, vi_minus = v.get("vortex_plus"), v.get("vortex_minus")
+        vortex_spread = (vi_plus - vi_minus if vi_plus is not None and vi_minus is not None else None)
+        vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
+                       "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
+        vortex_points = (10 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0)
+        award("Vortex", vortex_side, vortex_points,
+              f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 9)} | wider spread = stronger vote")
         # Alligator contributes trend order plus mouth expansion.
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
         alligator_side = "WAIT"
@@ -122,10 +132,10 @@ class DMCSignalEngine:
             "call_score": round(call, 1), "put_score": round(put, 1),
             "score_threshold": 55, "directional_margin": round(abs(call - put), 1),
             "aligned_components": aligned,
-            "reason": (f"{aligned}/8 scored components favor {side}; independent weighted scoring"
+            "reason": (f"{aligned}/9 scored components favor {side}; independent weighted scoring"
                        if signal != "WAIT" else
                        f"WAIT: leading side has {round(score, 1)}/55 points; indicators still accumulate independently"),
             "votes": votes, "automatic_execution": False, "mode": "SIGNAL_ONLY",
             "settings": {k: v[k] for k in ("fractal_period", "aroon_period", "osma_fast",
-                         "osma_slow", "osma_signal_period") if k in v},
+                         "osma_slow", "osma_signal_period", "vortex_period") if k in v},
         }
