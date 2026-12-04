@@ -399,7 +399,8 @@ class DMCSignalEngine:
         # their lower score and reversal-risk label communicate weaker quality.
         # Weighted total is the decision rule. Do not require DI, fractal,
         # or another named family to agree as a separate hard gate.
-        approved = leader != "WAIT" and score >= self.MIN_SCORE
+        # Generate is an evaluation, not a signal button: require both the weighted score and the independent judgment gate. Otherwise remain WAIT, even when one side has a temporary point lead.
+        approved = leader != "WAIT" and score >= self.MIN_SCORE and judgment_passed
         signal = leader if approved else "WAIT"
         score_label = (
             "DEVIL TRIGGER" if score >= 90 else
