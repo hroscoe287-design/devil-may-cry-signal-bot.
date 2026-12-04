@@ -3,16 +3,16 @@ class DMCSignalEngine:
 
     # Individual indicator scores; maxima sum to exactly 100.
     WEIGHTS = {
-        "DI direction": 15,
+        "DI direction": 12,
         "DI crossover": 10,
-        "DI wide X strength": 20,
-        "Confirmed fractal": 17,
+        "DI wide X strength": 18,
+        "Confirmed fractal": 15,
         "Aroon": 10,
         "OsMA": 10,
         "Williams Alligator": 8,
-        "EMA alignment": 2,
-        "MACD": 2,
-        "RSI": 1,
+        "EMA alignment": 5,
+        "MACD": 4,
+        "RSI": 3,
         "Candle quality / fakeout protection": 5,
     }
     DIRECTIONAL_GROUP = (
@@ -137,7 +137,7 @@ class DMCSignalEngine:
         # after one closed right-side candle. It is NOT a confirmed fractal.
         # Once the full three-candle right wing closes, award the full 17 points.
         fractal_display_side = fractal_side if fractal_side != "WAIT" else early_fractal_side
-        fractal_points = 17.0 if di_fractal_agree else 5.7 if di_early_fractal_agree else 0.0
+        fractal_points = 15.0 if di_fractal_agree else 5.0 if di_early_fractal_agree else 0.0
         fractal_detail = (
             f"CONFIRMED period-3 {fractal_side}; DI agreement {di_fractal_agree}"
             if fractal_side != "WAIT" else
@@ -148,7 +148,7 @@ class DMCSignalEngine:
         )
 
         # DI direction and fractal confirmation are separate visible score rows.
-        award("DI direction", di_side, 15.0 if di_side != "WAIT" else 0.0,
+        award("DI direction", di_side, 12.0 if di_side != "WAIT" else 0.0,
               f"+DI {plus_di}; -DI {minus_di}; leader {di_side}")
         award("DI crossover", di_side if di_crossed else "WAIT",
               10.0 if di_crossed else 0.0,
@@ -161,20 +161,20 @@ class DMCSignalEngine:
             previous_spread is not None and spread is not None and
             abs(spread) > abs(previous_spread)
         )
-        separation_base = 13.0 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0.0
+        separation_base = 11.0 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0.0
         widening_bonus = (
-            4.0 if di_spread_widening_now and velocity_side == di_side else
-            2.0 if di_spread_widening_now else 0.0
+            3.0 if di_spread_widening_now and velocity_side == di_side else
+            1.5 if di_spread_widening_now else 0.0
         )
         momentum_bonus = (
             2.0 * self._clamp(abs(velocity or 0.0) / 1.5)
             if velocity_side == di_side else 0.0
         )
         acceleration_bonus = (
-            1.0 * self._clamp(abs(acceleration or 0.0) / 0.75)
+            2.0 * self._clamp(abs(acceleration or 0.0) / 0.75)
             if acceleration_side == di_side else 0.0
         )
-        separation_points = min(20.0, separation_base + widening_bonus + momentum_bonus + acceleration_bonus)
+        separation_points = min(18.0, separation_base + widening_bonus + momentum_bonus + acceleration_bonus)
         award("DI wide X strength", di_side, separation_points,
               f"DI spread {spread}; widening {di_spread_widening_now}; velocity {velocity}; acceleration {acceleration}")
 
@@ -241,7 +241,7 @@ class DMCSignalEngine:
             ((ema_side == "CALL" and price_for_ema > ema9) or
              (ema_side == "PUT" and price_for_ema < ema9))
         )
-        award("EMA alignment", ema_side, 2 if ema_quality else 0,
+        award("EMA alignment", ema_side, 5 if ema_quality else 0,
               f"EMA9 {ema9} | EMA21 {ema21} | price confirms {ema_quality}")
 
         macd_hist, previous_macd = v.get("macd_hist"), v.get("macd_hist_prev")
@@ -251,8 +251,8 @@ class DMCSignalEngine:
             ((macd_hist > 0 and macd_hist > previous_macd) or
              (macd_hist < 0 and macd_hist < previous_macd))
         )
-        macd_points = 2 if macd_side != "WAIT" and macd_expanding else 0
-        award("MACD", macd_side, 2 if macd_side != "WAIT" and macd_expanding else 0,
+        macd_points = 4 if macd_side != "WAIT" and macd_expanding else 0
+        award("MACD", macd_side, macd_points,
               f"Histogram {macd_hist} | previous {previous_macd} | expanding {macd_expanding}")
 
         rsi_value = v.get("rsi5")
@@ -264,7 +264,7 @@ class DMCSignalEngine:
         ) or (
             rsi_side == "PUT" and rsi_value is not None and 35 <= rsi_value <= 48
         )
-        award("RSI", rsi_side, 1 if rsi_quality else 0,
+        award("RSI", rsi_side, 3 if rsi_quality else 0,
               f"RSI(5) {rsi_value}; quality band required for points")
 
         # Supporting candle-quality points: useful confirmation, not a hard signal gate.
