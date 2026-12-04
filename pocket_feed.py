@@ -39,6 +39,7 @@ class PocketOptionFeed:
         self._update_stream_rejected_samples = 0
         self._update_assets_samples = 0
         self._region_index = 0
+        self._reconnect_requested = False
 
     def _url(self):
         raw = self.url.strip()
@@ -198,12 +199,17 @@ class PocketOptionFeed:
         self.assets = {self.asset}
 
         if self.ws and self.connected and self.authenticated:
-            await self._subscribe(self.ws)
+            # A live changeSymbol command can be acknowledged without the
+            # broker actually switching its history/tick stream. Reconnect
+            # cleanly so authentication and the initial history request are
+            # performed with the newly selected asset and timeframe.
+            self._reconnect_requested = True
             log.info(
-                "Pocket Option subscription changed to %s/%ss",
+                "Pocket Option market changed to %s/%ss; reconnecting to load fresh broker history",
                 self.asset,
                 self.period,
             )
+            await self.ws.close(code=1000, reason="Market/timeframe changed")
             return True
 
         log.info(
@@ -682,6 +688,12 @@ class PocketOptionFeed:
             except Exception as exc:
                 self.connected = False
                 self.authenticated = False
+                if self._reconnect_requested:
+                    self._reconnect_requested = False
+                    self.last_error = ""
+                    log.info("Pocket Option reconnecting for selected market %s/%ss", self.asset, self.period)
+                    delay = 1
+                    continue
                 self.last_error = repr(exc)
                 self._region_index = (self._region_index + 1) % 5
                 log.warning("feed disconnected: %s (%s); rotating websocket region", exc, type(exc).__name__)
