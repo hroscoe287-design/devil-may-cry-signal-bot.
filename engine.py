@@ -3,17 +3,17 @@ class DMCSignalEngine:
 
     # Individual indicator scores; maxima sum to exactly 100.
     WEIGHTS = {
-        "DI direction": 13,
-        "DI crossover": 8,
-        "DI wide X strength": 18,
-        "Confirmed fractal": 21,
-        "Aroon": 12,
-        "OsMA": 13,
+        "DI direction": 15,
+        "DI crossover": 10,
+        "DI wide X strength": 20,
+        "Confirmed fractal": 17,
+        "Aroon": 10,
+        "OsMA": 10,
         "Williams Alligator": 8,
         "EMA alignment": 2,
-        "MACD": 1,
+        "MACD": 2,
         "RSI": 1,
-        "Candle quality / fakeout protection": 3,
+        "Candle quality / fakeout protection": 5,
     }
     DIRECTIONAL_GROUP = (
         "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
@@ -135,9 +135,9 @@ class DMCSignalEngine:
 
         # Give a clearly labelled provisional candidate a small early score
         # after one closed right-side candle. It is NOT a confirmed fractal.
-        # Once the full three-candle right wing closes, award the full 21 points.
+        # Once the full three-candle right wing closes, award the full 17 points.
         fractal_display_side = fractal_side if fractal_side != "WAIT" else early_fractal_side
-        fractal_points = 21.0 if di_fractal_agree else 7.0 if di_early_fractal_agree else 0.0
+        fractal_points = 17.0 if di_fractal_agree else 5.7 if di_early_fractal_agree else 0.0
         fractal_detail = (
             f"CONFIRMED period-3 {fractal_side}; DI agreement {di_fractal_agree}"
             if fractal_side != "WAIT" else
@@ -148,10 +148,10 @@ class DMCSignalEngine:
         )
 
         # DI direction and fractal confirmation are separate visible score rows.
-        award("DI direction", di_side, 13.0 if di_side != "WAIT" else 0.0,
+        award("DI direction", di_side, 15.0 if di_side != "WAIT" else 0.0,
               f"+DI {plus_di}; -DI {minus_di}; leader {di_side}")
         award("DI crossover", di_side if di_crossed else "WAIT",
-              8.0 if di_crossed else 0.0,
+              10.0 if di_crossed else 0.0,
               f"DI lines crossed on latest update: {di_crossed}; leader {di_side}")
         award("Confirmed fractal", fractal_display_side, fractal_points, fractal_detail)
 
@@ -161,20 +161,20 @@ class DMCSignalEngine:
             previous_spread is not None and spread is not None and
             abs(spread) > abs(previous_spread)
         )
-        separation_base = 12.6 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0.0
+        separation_base = 14.0 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0.0
         widening_bonus = (
-            5.4 if di_spread_widening_now and velocity_side == di_side else
-            2.7 if di_spread_widening_now else 0.0
+            6.0 if di_spread_widening_now and velocity_side == di_side else
+            3.0 if di_spread_widening_now else 0.0
         )
         momentum_bonus = (
-            1.8 * self._clamp(abs(velocity or 0.0) / 1.5)
+            2.0 * self._clamp(abs(velocity or 0.0) / 1.5)
             if velocity_side == di_side else 0.0
         )
         acceleration_bonus = (
-            0.9 * self._clamp(abs(acceleration or 0.0) / 0.75)
+            1.0 * self._clamp(abs(acceleration or 0.0) / 0.75)
             if acceleration_side == di_side else 0.0
         )
-        separation_points = min(18.0, separation_base + widening_bonus + momentum_bonus + acceleration_bonus)
+        separation_points = min(20.0, separation_base + widening_bonus + momentum_bonus + acceleration_bonus)
         award("DI wide X strength", di_side, separation_points,
               f"DI spread {spread}; widening {di_spread_widening_now}; velocity {velocity}; acceleration {acceleration}")
 
@@ -186,17 +186,17 @@ class DMCSignalEngine:
         aroon_side = "CALL" if aroon_spread is not None and aroon_spread > 0 else "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT"
         widening = aroon_spread is not None and previous_spread is not None and abs(aroon_spread) > abs(previous_spread)
         aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
-        aroon_quality = 10.0 * self._clamp(abs(aroon_spread) / 60.0) if aroon_side != "WAIT" else 0.0
-        aroon_bonus = 2.0 if aroon_osma_agree else (1.0 if widening else 0.0)
+        aroon_quality = 8.5 * self._clamp(abs(aroon_spread) / 60.0) if aroon_side != "WAIT" else 0.0
+        aroon_bonus = 1.5 if aroon_osma_agree else (0.75 if widening else 0.0)
         award("Aroon", aroon_side, aroon_quality + aroon_bonus,
               f"Up {au} | Down {ad} | spread {aroon_spread} | widening {widening} | Aroon/OsMA agree {aroon_osma_agree}")
 
         strengthening = hist is not None and previous_hist is not None and (
             (hist > 0 and hist > previous_hist) or (hist < 0 and hist < previous_hist)
         )
-        osma_points = (10.0 if osma_side != "WAIT" else 0.0) + (
-            2.0 if osma_side != "WAIT" and strengthening else 0.0
-        ) + (1.0 if aroon_osma_agree else 0.0)
+        osma_points = (8.0 if osma_side != "WAIT" else 0.0) + (
+            1.5 if osma_side != "WAIT" and strengthening else 0.0
+        ) + (0.5 if aroon_osma_agree else 0.0)
         award("OsMA", osma_side, osma_points,
               f"Histogram {hist} | previous {previous_hist} | strengthening {strengthening} | Aroon/OsMA agree {aroon_osma_agree}")
 
@@ -252,7 +252,7 @@ class DMCSignalEngine:
              (macd_hist < 0 and macd_hist < previous_macd))
         )
         macd_points = 1 if macd_side != "WAIT" and macd_expanding else 0
-        award("MACD", macd_side, macd_points,
+        award("MACD", macd_side, 2 if macd_side != "WAIT" and macd_expanding else 0,
               f"Histogram {macd_hist} | previous {previous_macd} | expanding {macd_expanding}")
 
         rsi_value = v.get("rsi5")
@@ -275,7 +275,7 @@ class DMCSignalEngine:
             di_side != "WAIT" and candle_side == di_side and body_ratio >= 0.35 and
             wick_ratio is not None and wick_ratio <= 0.55 and abs(spread or 0.0) >= self.MIN_DI_SPREAD
         )
-        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 3 if fakeout_ok else 0,
+        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 5 if fakeout_ok else 0,
               f"body ratio {body_ratio:.2f} | opposing wick {wick_ratio} | clean candle {fakeout_ok}")
 
         # Count only the five primary directional families, not the extra
