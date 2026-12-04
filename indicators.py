@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import time
 
 def ema(s, n): return s.ewm(span=n, adjust=False).mean()
 
@@ -151,13 +152,21 @@ def calculate(candles, tf):
     prev = lambda s: float(s.iloc[-2]) if len(s) > 1 and pd.notna(s.iloc[-2]) else None
     prev2 = lambda s: float(s.iloc[-3]) if len(s) > 2 and pd.notna(s.iloc[-3]) else None
 
-    candle_range = max(1e-12, float(df.high.iloc[-1])-float(df.low.iloc[-1]))
-    body_ratio = abs(float(df.close.iloc[-1])-float(df.open.iloc[-1]))/candle_range
-    direction = "CALL" if c.iloc[-1] > float(df.open.iloc[-1]) else "PUT" if c.iloc[-1] < float(df.open.iloc[-1]) else "WAIT"
+    # Score the most recent CLOSED candle. The last candle in the live feed may
+    # still be forming, so using it would classify temporary dojis/wicks as fakeouts.
+    now_bucket = int(time.time() // selected_tf_seconds) * selected_tf_seconds
+    quality_idx = -2 if int(float(df.ts.iloc[-1]) // selected_tf_seconds) * selected_tf_seconds >= now_bucket else -1
+    q_open = float(df.open.iloc[quality_idx])
+    q_high = float(df.high.iloc[quality_idx])
+    q_low = float(df.low.iloc[quality_idx])
+    q_close = float(df.close.iloc[quality_idx])
+    candle_range = max(1e-12, q_high-q_low)
+    body_ratio = abs(q_close-q_open)/candle_range
+    direction = "CALL" if q_close > q_open else "PUT" if q_close < q_open else "WAIT"
     if direction == "CALL":
-        opposing_wick = max(0.0, float(df.high.iloc[-1])-max(float(df.open.iloc[-1]), float(df.close.iloc[-1])))
+        opposing_wick = max(0.0, q_high-max(q_open, q_close))
     elif direction == "PUT":
-        opposing_wick = max(0.0, min(float(df.open.iloc[-1]), float(df.close.iloc[-1]))-float(df.low.iloc[-1]))
+        opposing_wick = max(0.0, min(q_open, q_close)-q_low)
     else:
         opposing_wick = candle_range
     wick_ratio = opposing_wick/candle_range
@@ -196,7 +205,7 @@ def calculate(candles, tf):
         "fractal_early_up_arrow": early_up_arrow, "fractal_early_down_arrow": early_down_arrow,
         "fractal_period": fractal_period,
         "fractal_mapping": {"up_arrow": "PUT", "down_arrow": "CALL"},
-        "candle_direction": direction, "candle_body_ratio": body_ratio,
+        "candle_direction": direction, "candle_body_ratio": body_ratio, "candle_quality_timestamp": int(float(df.ts.iloc[quality_idx])),
         "opposing_wick_ratio": wick_ratio, "atr": last(atrv),
         **settings,
         "reference_trade_duration_seconds": 120,
