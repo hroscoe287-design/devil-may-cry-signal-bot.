@@ -90,6 +90,23 @@ def early_fractals(df, period=3):
         down_arrow = bool(pl == lows.min() and (lows == pl).sum() == 1)
     return up_arrow, down_arrow
 
+def vortex(df, period=9):
+    """Vortex Indicator: rolling positive/negative movement over true range."""
+    high, low = df.high.astype(float), df.low.astype(float)
+    close = df.close.astype(float)
+    previous_high, previous_low, previous_close = high.shift(), low.shift(), close.shift()
+    true_range = pd.concat([
+        high - low,
+        (high - previous_close).abs(),
+        (low - previous_close).abs(),
+    ], axis=1).max(axis=1)
+    vm_plus = (high - previous_low).abs()
+    vm_minus = (low - previous_high).abs()
+    tr_sum = true_range.rolling(period, min_periods=period).sum().replace(0, np.nan)
+    vi_plus = vm_plus.rolling(period, min_periods=period).sum() / tr_sum
+    vi_minus = vm_minus.rolling(period, min_periods=period).sum() / tr_sum
+    return vi_plus, vi_minus
+
 def calculate(candles, tf):
     # Preserve the original 1-minute settings and scale periods proportionally
     # with chart candle duration so each setting covers a similar wall-clock span.
@@ -106,12 +123,12 @@ def calculate(candles, tf):
     osma_signal = scaled_period(10)
     # Keep the 25-candle floor for the other fixed-lookback indicators
     # (DI/ATR and Alligator); Aroon/OsMA requirements grow with timeframe.
-    required_candles = max(25, aroon_n + 1, osma_slow + osma_signal + 5)
+    vortex_n = 9\n    required_candles = max(25, aroon_n + 1, osma_slow + osma_signal + 5, vortex_n + 1)
     settings = {
         "aroon_period": aroon_n,
         "osma_fast": osma_fast,
         "osma_slow": osma_slow,
-        "osma_signal_period": osma_signal,
+        "osma_signal_period": osma_signal,\n        "vortex_period": vortex_n,
         "selected_timeframe_seconds": selected_tf_seconds,
         "reference_timeframe_seconds": reference_tf_seconds,
         "indicator_scale_factor": scale,
@@ -133,7 +150,7 @@ def calculate(candles, tf):
     macd_line, macd_signal, macd_hist = macd(c, 12, 26, 9)
     rsi5 = rsi(c, 5)
     ema9, ema21 = ema(c, 9), ema(c, 21)
-    plus_di, minus_di, adx = directional_indicators(df)
+    plus_di, minus_di, adx = directional_indicators(df)\n    vi_plus, vi_minus = vortex(df, vortex_n)
     fractal_period = 3
     up_arrow, down_arrow = fractals(df, fractal_period)
     early_up_arrow, early_down_arrow = early_fractals(df, fractal_period)
@@ -176,7 +193,7 @@ def calculate(candles, tf):
         "macd_hist": last(macd_hist), "macd_hist_prev": prev(macd_hist),
         "ema9": last(ema9), "ema21": last(ema21),
         "rsi5": last(rsi5),
-        "plus_di": plus_now, "minus_di": minus_now, "adx": last(adx),
+        "plus_di": plus_now, "minus_di": minus_now, "adx": last(adx),\n        "vortex_plus": last(vi_plus), "vortex_minus": last(vi_minus),\n        "vortex_plus_prev": prev(vi_plus), "vortex_minus_prev": prev(vi_minus),\n        "vortex_spread": (last(vi_plus)-last(vi_minus)) if last(vi_plus) is not None and last(vi_minus) is not None else None,\n        "vortex_spread_prev": (prev(vi_plus)-prev(vi_minus)) if prev(vi_plus) is not None and prev(vi_minus) is not None else None,
         "plus_di_prev": plus_prev, "minus_di_prev": minus_prev,
         "di_spread": di_spread, "di_spread_prev": di_spread_prev,
         "di_velocity": di_velocity, "di_acceleration": di_acceleration,
