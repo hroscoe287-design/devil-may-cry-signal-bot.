@@ -89,20 +89,21 @@ def early_fractals(df, period=3):
     return up_arrow, down_arrow
 
 def calculate(candles, tf):
-    # Fast-chart warmup profile: cap lookbacks so 5s-30s charts can initialize
-    # from the broker's normal history window without waiting many minutes.
-    # Periods still scale down on slower chart timeframes.
+    # Preserve the original 1-minute settings and scale periods proportionally
+    # with chart candle duration so each setting covers a similar wall-clock span.
+    # Example: 10s -> Aroon 2 / OsMA 2-3-2; 1m -> 10 / 10-20-10;
+    # 5m -> 50 / 50-100-50. Aroon requires a minimum period of 2.
     selected_tf_seconds = max(1.0, float(tf))
     reference_tf_seconds = 60.0
-    scale = reference_tf_seconds / selected_tf_seconds
+    scale = selected_tf_seconds / reference_tf_seconds
     available = len(candles)
-    scaled_period = lambda base, cap: min(cap, max(2, int(base * scale + 0.5)))
-    aroon_n = scaled_period(10, 14)
-    osma_fast = scaled_period(10, 6)
-    osma_slow = max(osma_fast + 1, scaled_period(20, 13))
-    osma_signal = scaled_period(10, 5)
-    # 25 real bars cover the 14-period Aroon, 13/5 OsMA, 14-period DI/ATR,
-    # and the Alligator's 13-period jaw with a small stabilization margin.
+    scaled_period = lambda base: max(2, int(base * scale + 0.5))
+    aroon_n = scaled_period(10)
+    osma_fast = scaled_period(10)
+    osma_slow = max(osma_fast + 1, scaled_period(20))
+    osma_signal = scaled_period(10)
+    # Keep the 25-candle floor for the other fixed-lookback indicators
+    # (DI/ATR and Alligator); Aroon/OsMA requirements grow with timeframe.
     required_candles = max(25, aroon_n + 1, osma_slow + osma_signal + 5)
     settings = {
         "aroon_period": aroon_n,
