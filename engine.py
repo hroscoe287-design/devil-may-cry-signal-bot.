@@ -1,37 +1,21 @@
 class DMCSignalEngine:
-    """Weighted Dante confluence engine; scores normalized to 100%, signal-only."""
+    """Dante's eight-indicator agreement judge. Signal-only; never executes trades."""
 
-    # User-approved Dante scorecard: 170 raw points, normalized to 100%.
-    WEIGHTS = {
-        "ADX strength": 20,
-        "DI crossover / separation": 15,
-        "Confirmed fractal": 20,
-        "Aroon": 10,
-        "OsMA": 10,
-        "Williams Alligator": 20,
-        "Candle quality": 20,
-        "Fakeout protection": 10,
-        "EMA alignment": 15,
-        "MACD": 15,
-        "RSI": 15,
-    }
-    MAX_SCORE = sum(WEIGHTS.values())
-    DIRECTIONAL_GROUP = (
-        "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
+    INDICATORS = (
+        "ADX / DI", "Fractal", "Williams Alligator", "Aroon",
+        "OsMA", "EMA", "MACD", "RSI",
     )
-    MIN_SCORE = 40
-    MIN_DIRECTIONAL_AGREEMENT = 2
-    # DI must lead with a meaningful trend and separation; one additional
-    # strategy team (Aroon+OsMA together, or Alligator) must confirm it.
-    MIN_DI_SPREAD = 1.5
+    MIN_AGREEMENT = 5  # 5/8 may qualify; 7/8 and 8/8 are high-confluence signals.
 
     @staticmethod
-    def _clamp(value, low=0.0, high=1.0):
-        return max(low, min(high, float(value)))
+    def _side(value):
+        if value is None:
+            return "WAIT"
+        return "CALL" if value > 0 else "PUT" if value < 0 else "WAIT"
 
     @staticmethod
     def _duration_guidance(values, votes, di_side, spread, velocity, acceleration):
-        """Recommend a signal horizon from DI momentum; never execute a trade."""
+        """Estimate a shorter/longer signal horizon from DI momentum; no execution."""
         tf = max(1, int(values.get("selected_timeframe_seconds") or 10))
         gap = abs(spread or 0.0)
         small_x, wide_x = gap < 8.0, gap >= 15.0
@@ -58,7 +42,7 @@ class DMCSignalEngine:
         seconds = max(2, min(tf, int(round(tf * fraction)))) if fraction is not None else None
         warning = (
             "BIG X INCOMING — DI crossover is expanding strongly; prepare for the full move." if state == "WIDE_X_EXPANDING" and wide_x else
-            "SMALL X DEVELOPING — QUICK MOVE POSSIBLE. Consider a shorter trade duration to reduce reversal exposure." if small_x and velocity_side == di_side else
+            "SMALL X DEVELOPING — QUICK MOVE POSSIBLE. Consider a shorter trade duration; reversal risk is higher." if small_x and velocity_side == di_side else
             "DI momentum is reversing; current direction is unstable." if risk == "HIGH" else
             "Small DI separation: use a shorter horizon and watch for reversal." if small_x else
             "DI spread is weakening; shorten the expected signal horizon." if state == "WIDE_X_FADING" else
@@ -70,9 +54,11 @@ class DMCSignalEngine:
             "SMALL_X_DEVELOPING" if small_x and velocity_side == di_side else state
         )
         return {
-            "momentum_state": display_state, "fakeout_risk": risk, "fakeout_warning": warning,
+            "momentum_state": display_state,
+            "fakeout_risk": risk,
+            "fakeout_warning": warning,
             "recommended_duration_seconds": seconds,
-            "duration_basis": "chart timeframe multiplied by momentum-adjusted fraction; recommendation only",
+            "duration_basis": "selected chart timeframe adjusted for DI momentum; recommendation only",
             "di_spread": round(spread, 3) if spread is not None else None,
             "di_velocity": round(velocity, 3) if velocity is not None else None,
             "di_acceleration": round(acceleration, 3) if acceleration is not None else None,
@@ -82,7 +68,8 @@ class DMCSignalEngine:
                 values.get("di_spread_prev") is not None and spread is not None and
                 abs(spread) > abs(values.get("di_spread_prev"))
             ),
-            "small_x": small_x, "wide_x": wide_x,
+            "small_x": small_x,
+            "wide_x": wide_x,
             "x_alert": (
                 "BIG_X_INCOMING" if state == "WIDE_X_EXPANDING" and wide_x else
                 "SMALL_X_DEVELOPING" if small_x and velocity_side == di_side else
@@ -95,332 +82,157 @@ class DMCSignalEngine:
             return {
                 "signal": "WAIT", "score": 0, "confidence": 0,
                 "win_probability": 50, "probability_label": "NOT A WIN-RATE ESTIMATE",
-                "score_label": "WEAK",
-                "reason": result.get("reason", "Waiting for data"), "votes": [],
+                "score_label": "WAITING FOR DATA",
+                "reason": result.get("reason", "Waiting for real candle data"),
+                "votes": [], "agreement_count": 0, "agreement_total": 8,
                 "automatic_execution": False, "mode": "SIGNAL_ONLY",
-                "aligned_components": 0, "required_components": 1,
             }
 
         v = result["values"]
-        call = put = 0.0
-        votes = []
-
-        def award(name, side, points, detail):
-            nonlocal call, put
-            points = round(self._clamp(points, 0, self.WEIGHTS[name]), 1)
-            if side == "CALL":
-                call += points
-            elif side == "PUT":
-                put += points
-            votes.append({
-                "indicator": name, "direction": side or "WAIT",
-                "points": points, "max_points": self.WEIGHTS[name], "detail": detail,
-            })
-
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
-        di_side = "CALL" if spread is not None and spread > 0 else "PUT" if spread is not None and spread < 0 else "WAIT"
-        velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
-        previous_spread = v.get("di_spread_prev")
-        di_crossed = (
-            di_side != "WAIT" and previous_spread is not None and
-            ((previous_spread <= 0 < spread) or (previous_spread >= 0 > spread))
-        )
-        velocity_side = "CALL" if velocity is not None and velocity > 0 else "PUT" if velocity is not None and velocity < 0 else "WAIT"
-        acceleration_side = "CALL" if acceleration is not None and acceleration > 0 else "PUT" if acceleration is not None and acceleration < 0 else "WAIT"
-        di_spread_widening_now = (
-            previous_spread is not None and spread is not None and
-            abs(spread) > abs(previous_spread)
-        )
+        di_side = self._side(spread)
+        adx = v.get("adx")
 
-        # DI + confirmed fractal + wide-X development form the primary strategy.
-        # The ADX main line is deliberately excluded; only +DI/-DI are used.
-        # Fractal agreement boosts the score but never blocks DI strength points.
-        # Pocket Option arrow orientation: upward/upper fractal = bearish PUT;
-        # downward/lower fractal = bullish CALL. Use OHLC pivots, not arrow colors.
-        fractal_up = bool(v.get("fractal_up_arrow"))
-        fractal_down = bool(v.get("fractal_down_arrow"))
-        fractal_side = "PUT" if fractal_up and not fractal_down else "CALL" if fractal_down and not fractal_up else "WAIT"
+        # 1) Primary DI direction, with a minimal ADX activity check.
+        adx_di_side = di_side if di_side != "WAIT" and adx is not None and adx >= 10 else "WAIT"
+        adx_detail = f"ADX {adx}; +DI {plus_di}; -DI {minus_di}; DI leader {di_side}"
+
+        # 2) Fractal: upper/up arrow is bearish PUT; lower/down arrow is bullish CALL.
+        confirmed_up = bool(v.get("fractal_up_arrow"))
+        confirmed_down = bool(v.get("fractal_down_arrow"))
+        confirmed_side = "PUT" if confirmed_up and not confirmed_down else (
+            "CALL" if confirmed_down and not confirmed_up else "WAIT"
+        )
         early_up = bool(v.get("fractal_early_up_arrow"))
         early_down = bool(v.get("fractal_early_down_arrow"))
-        early_fractal_side = "PUT" if early_up and not early_down else "CALL" if early_down and not early_up else "WAIT"
-        di_fractal_agree = di_side != "WAIT" and fractal_side == di_side
-        di_early_fractal_agree = (
-            di_side != "WAIT" and fractal_side == "WAIT" and early_fractal_side == di_side
+        early_side = "PUT" if early_up and not early_down else (
+            "CALL" if early_down and not early_up else "WAIT"
         )
-
-        # Give a clearly labelled provisional candidate a small early score
-        # after one closed right-side candle. It is NOT a confirmed fractal.
-        # Once the full three-candle right wing closes, award the full 17 points.
-        fractal_display_side = fractal_side if fractal_side != "WAIT" else early_fractal_side
-        fractal_points = 20.0 if fractal_side != "WAIT" else (12.0 if di_early_fractal_agree else 8.0) if early_fractal_side != "WAIT" else 0.0
+        fractal_side = confirmed_side if confirmed_side != "WAIT" else early_side
         fractal_detail = (
-            f"CONFIRMED period-3 {fractal_side}; DI agreement {di_fractal_agree}"
-            if fractal_side != "WAIT" else
-            f"PROVISIONAL early period-3 candidate {early_fractal_side}; one closed right candle; "
-            f"DI agreement {di_early_fractal_agree}; can disappear before confirmation"
-            if early_fractal_side != "WAIT" else
-            "No confirmed or provisional period-3 fractal"
+            f"CONFIRMED period-{v.get('fractal_period', 3)} fractal: {fractal_side}"
+            if confirmed_side != "WAIT" else
+            f"PROVISIONAL period-{v.get('fractal_period', 3)} candidate: {early_side}; may disappear"
+            if early_side != "WAIT" else "No fresh confirmed or provisional period-3 fractal"
         )
 
-        # ADX is scored as trend strength; its main line remains hidden in the UI.
-        adx_value = v.get("adx")
-        adx_points = 20.0 * self._clamp((adx_value or 0.0) / 35.0) if di_side != "WAIT" else 0.0
-        award("ADX strength", di_side, adx_points,
-              f"ADX strength {adx_value}; +DI {plus_di}; -DI {minus_di}; directional leader {di_side}")
-
-        # DI crossover/separation is capped at 15. Small X remains eligible,
-        # but earns less than a genuinely wide, expanding X.
-        di_gap = abs(spread or 0.0)
-        separation_base = 9.0 * self._clamp(di_gap / 12.0) if di_side != "WAIT" else 0.0
-        cross_bonus = 3.0 if di_crossed else 0.0
-        widening_bonus = 1.5 if di_spread_widening_now and velocity_side == di_side else 0.0
-        momentum_bonus = 1.5 * self._clamp(abs(velocity or 0.0) / 1.5) if velocity_side == di_side else 0.0
-        di_points = separation_base + cross_bonus + widening_bonus + momentum_bonus
-        if di_gap < 8.0:
-            di_points = min(7.5, di_points)
-        award("DI crossover / separation", di_side, di_points,
-              f"DI spread {spread}; crossed {di_crossed}; widening {di_spread_widening_now}; velocity {velocity}; acceleration {acceleration}")
-
-        # Fractal is directional confirmation, not an independent vote:
-        # opposing arrows never add points to the side opposite DI.
-        fractal_agrees = fractal_display_side == di_side and di_side != "WAIT"
-        aligned_fractal_points = fractal_points if fractal_agrees else 0.0
-        award("Confirmed fractal", di_side if fractal_agrees else "WAIT",
-              aligned_fractal_points,
-              f"{fractal_detail}; primary DI agreement {fractal_agrees}")
-
-        hist, previous_hist = v.get("osma_hist"), v.get("osma_hist_prev")
-        osma_side = "CALL" if hist is not None and hist > 0 else "PUT" if hist is not None and hist < 0 else "WAIT"
-        au, ad = v.get("aroon_up"), v.get("aroon_down")
-        aroon_spread = au - ad if au is not None and ad is not None else None
-        previous_spread = v.get("aroon_spread_prev")
-        aroon_side = "CALL" if aroon_spread is not None and aroon_spread > 0 else "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT"
-        widening = aroon_spread is not None and previous_spread is not None and abs(aroon_spread) > abs(previous_spread)
-        # Aroon and OsMA are one paired confirmation team. Both must agree
-        # with each other AND with the DI direction before either receives points.
-        aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
-        aroon_osma_aligned = aroon_osma_agree and aroon_side == di_side and di_side != "WAIT"
-        aroon_quality = 9.0 * self._clamp(abs(aroon_spread) / 60.0) if aroon_osma_aligned else 0.0
-        aroon_bonus = 1.0 if aroon_osma_aligned and widening else 0.0
-        award("Aroon", di_side if aroon_osma_aligned else "WAIT",
-              aroon_quality + aroon_bonus,
-              f"Up {au} | Down {ad} | spread {aroon_spread} | widening {widening} | pair agrees {aroon_osma_agree} | agrees with primary DI {aroon_osma_aligned}")
-
-        strengthening = hist is not None and previous_hist is not None and (
-            (hist > 0 and hist > previous_hist) or (hist < 0 and hist < previous_hist)
-        )
-        osma_points = (8.0 if aroon_osma_aligned else 0.0) + (
-            1.0 if aroon_osma_aligned and strengthening else 0.0
-        ) + (1.0 if aroon_osma_aligned else 0.0)
-        award("OsMA", di_side if aroon_osma_aligned else "WAIT", osma_points,
-              f"Histogram {hist} | previous {previous_hist} | strengthening {strengthening} | pair agrees {aroon_osma_agree} | agrees with primary DI {aroon_osma_aligned}")
-
+        # 3) Alligator direction from the classic Lips/Teeth/Jaw stack.
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
         alligator_side = "WAIT"
-        candle_side = v.get("candle_direction", "WAIT")
-        price = v.get("price")
-        alligator_full_stack = False
         if None not in (jaw, teeth, lips):
             if lips > teeth > jaw:
-                alligator_side, alligator_full_stack = "CALL", True
-            elif lips < teeth < jaw:
-                alligator_side, alligator_full_stack = "PUT", True
-            # Developing alignment: use price relative to the lips and the
-            # direction of the jaw/lips structure, even before a full stack.
-            elif price is not None and lips > jaw and price > lips:
                 alligator_side = "CALL"
-            elif price is not None and lips < jaw and price < lips:
+            elif lips < teeth < jaw:
                 alligator_side = "PUT"
-        mouth = abs(lips - jaw) if alligator_side != "WAIT" else 0
-        previous_mouth = v.get("alligator_mouth_prev")
-        expanding = previous_mouth is not None and mouth > previous_mouth
-        candle_agrees = (
-            alligator_side != "WAIT" and candle_side == alligator_side and price is not None and
-            ((alligator_side == "CALL" and price > lips) or (alligator_side == "PUT" and price < lips))
-        )
-        alligator_points = (
-            (12 if alligator_full_stack else 8) +
-            (5 if expanding else 0) +
-            (3 if candle_agrees else 0)
-        ) if alligator_side != "WAIT" else 0
-        alligator_aligned = alligator_side == di_side and di_side != "WAIT"
-        award("Williams Alligator", di_side if alligator_aligned else "WAIT",
-              alligator_points if alligator_aligned else 0.0,
-              f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | full stack {alligator_full_stack} | expanding {expanding} | candle agrees {candle_agrees} | agrees with primary DI {alligator_aligned}")
+            elif v.get("price") is not None and lips > jaw and v["price"] > lips:
+                alligator_side = "CALL"
+            elif v.get("price") is not None and lips < jaw and v["price"] < lips:
+                alligator_side = "PUT"
+        alligator_detail = f"Jaw {jaw}; Teeth {teeth}; Lips {lips}; direction {alligator_side}"
 
+        # 4-5) Aroon and OsMA are a paired confirmation team. If they disagree,
+        # both abstain; if they agree, both cast that shared direction.
+        au, ad = v.get("aroon_up"), v.get("aroon_down")
+        aroon_spread = au - ad if au is not None and ad is not None else None
+        aroon_side = self._side(aroon_spread)
+        hist = v.get("osma_hist")
+        osma_side = self._side(hist)
+        pair_side = aroon_side if aroon_side != "WAIT" and aroon_side == osma_side else "WAIT"
+        aroon_detail = f"Aroon Up {au}; Down {ad}; paired direction {pair_side}; OsMA {hist}"
+        osma_detail = f"OsMA histogram {hist}; Aroon/OsMA pair direction {pair_side}"
+
+        # 6) EMA 9/21.
         ema9, ema21 = v.get("ema9"), v.get("ema21")
         ema_side = "CALL" if ema9 is not None and ema21 is not None and ema9 > ema21 else (
             "PUT" if ema9 is not None and ema21 is not None and ema9 < ema21 else "WAIT"
         )
-        price_for_ema = v.get("price")
-        ema_quality = (
-            ema_side != "WAIT" and price_for_ema is not None and
-            ((ema_side == "CALL" and price_for_ema > ema9) or
-             (ema_side == "PUT" and price_for_ema < ema9))
-        )
-        ema_aligned = ema_side == di_side and di_side != "WAIT"
-        ema_points = 15 if ema_aligned and ema_quality else 7.5 if ema_aligned else 0
-        award("EMA alignment", di_side if ema_aligned else "WAIT", ema_points,
-              f"EMA9 {ema9} | EMA21 {ema21} | price confirms {ema_quality} | agrees with primary DI {ema_aligned}")
+        ema_detail = f"EMA9 {ema9}; EMA21 {ema21}"
 
-        macd_hist, previous_macd = v.get("macd_hist"), v.get("macd_hist_prev")
-        macd_side = "CALL" if macd_hist is not None and macd_hist > 0 else "PUT" if macd_hist is not None and macd_hist < 0 else "WAIT"
-        macd_expanding = (
-            macd_hist is not None and previous_macd is not None and
-            ((macd_hist > 0 and macd_hist > previous_macd) or
-             (macd_hist < 0 and macd_hist < previous_macd))
-        )
-        macd_aligned = macd_side == di_side and di_side != "WAIT"
-        macd_points = 15 if macd_aligned and macd_expanding else 7.5 if macd_aligned else 0
-        award("MACD", di_side if macd_aligned else "WAIT", macd_points,
-              f"Histogram {macd_hist} | previous {previous_macd} | expanding {macd_expanding} | agrees with primary DI {macd_aligned}")
+        # 7) MACD histogram.
+        macd_hist = v.get("macd_hist")
+        macd_side = self._side(macd_hist)
+        macd_detail = f"MACD histogram {macd_hist}"
 
-        rsi_value = v.get("rsi5")
-        rsi_side = "CALL" if rsi_value is not None and 50 < rsi_value < 70 else (
-            "PUT" if rsi_value is not None and 30 < rsi_value < 50 else "WAIT"
+        # 8) RSI(5), using neutral 50 as no vote and avoiding overbought/oversold extremes.
+        rsi = v.get("rsi5")
+        rsi_side = "CALL" if rsi is not None and 50 < rsi < 70 else (
+            "PUT" if rsi is not None and 30 < rsi < 50 else "WAIT"
         )
-        rsi_quality = (
-            rsi_side == "CALL" and rsi_value is not None and 52 <= rsi_value <= 65
-        ) or (
-            rsi_side == "PUT" and rsi_value is not None and 35 <= rsi_value <= 48
-        )
-        rsi_aligned = rsi_side == di_side and di_side != "WAIT"
-        rsi_points = 15 if rsi_aligned and rsi_quality else 7.5 if rsi_aligned else 0
-        award("RSI", di_side if rsi_aligned else "WAIT", rsi_points,
-              f"RSI(5) {rsi_value}; quality band required for points; agrees with primary DI {rsi_aligned}")
+        rsi_detail = f"RSI(5) {rsi}"
 
-        # Candle quality has its own 20-point budget; fakeout protection is
-        # separate (10 points). Both support, never reverse, the primary side.
-        candle_side = v.get("candle_direction", "WAIT")
-        body_ratio = v.get("candle_body_ratio") or 0.0
-        wick_ratio = v.get("opposing_wick_ratio")
-        candle_aligned = di_side != "WAIT" and candle_side == di_side
-        candle_points = (
-            (5.0 if candle_aligned else 0.0) +
-            (5.0 if body_ratio >= 0.35 else 0.0) +
-            (5.0 if wick_ratio is not None and wick_ratio <= 0.45 else 0.0) +
-            (5.0 if candle_aligned and body_ratio >= 0.50 and wick_ratio is not None and wick_ratio <= 0.30 else 0.0)
-        )
-        award("Candle quality", di_side if candle_points > 0 and candle_aligned else "WAIT",
-              candle_points if candle_aligned else 0.0,
-              f"body ratio {body_ratio:.2f} | opposing wick {wick_ratio} | direction agrees {candle_aligned}")
-
-        fakeout_ok = (
-            di_side != "WAIT" and candle_aligned and body_ratio >= 0.35 and
-            wick_ratio is not None and wick_ratio <= 0.55 and abs(spread or 0.0) >= self.MIN_DI_SPREAD
-        )
-        award("Fakeout protection", di_side if fakeout_ok else "WAIT",
-              10.0 if fakeout_ok else 0.0,
-              f"body ratio {body_ratio:.2f} | opposing wick {wick_ratio} | DI spread {spread} | protected {fakeout_ok}")
-
-        # DANTE JUDGMENT: eight independent directional checks.
-        # DI remains the primary direction; the other seven votes confirm or
-        # disagree with it. Score is the number agreeing out of eight, not a
-        # weighted sum that can inflate confidence from duplicated sub-scores.
-        adx_vote = di_side if di_side != "WAIT" and adx_value is not None and adx_value >= 10 else "WAIT"
-        judgment_votes = [
-            ("ADX / DI", adx_vote, f"ADX {adx_value}; +DI {plus_di}; -DI {minus_di}"),
-            ("Fractal", fractal_display_side, fractal_detail),
-            ("Williams Alligator", alligator_side, f"Jaw {jaw}; Teeth {teeth}; Lips {lips}; full stack {alligator_full_stack}"),
-            ("Aroon", aroon_side if aroon_osma_aligned else "WAIT",
-             f"Up {au}; Down {ad}; spread {aroon_spread}; paired confirmation {aroon_osma_aligned}"),
-            ("OsMA", osma_side if aroon_osma_aligned else "WAIT",
-             f"Histogram {hist}; previous {previous_hist}; paired confirmation {aroon_osma_aligned}"),
-            ("EMA", ema_side, f"EMA9 {ema9}; EMA21 {ema21}; price confirms {ema_quality}"),
-            ("MACD", macd_side, f"Histogram {macd_hist}; previous {previous_macd}"),
-            ("RSI", rsi_side, f"RSI(5) {rsi_value}"),
+        directions = [
+            ("ADX / DI", adx_di_side, adx_detail),
+            ("Fractal", fractal_side, fractal_detail),
+            ("Williams Alligator", alligator_side, alligator_detail),
+            ("Aroon", pair_side, aroon_detail),
+            ("OsMA", pair_side, osma_detail),
+            ("EMA", ema_side, ema_detail),
+            ("MACD", macd_side, macd_detail),
+            ("RSI", rsi_side, rsi_detail),
         ]
-        # One vote per indicator family. Aroon and OsMA remain visible as
-        # separate votes, while their agreement is also reported as a pair.
-        votes = [{
-            "indicator": name,
-            "direction": direction,
-            "points": 12.5 if direction == di_side and di_side != "WAIT" else 0.0,
-            "max_points": 12.5,
-            "detail": detail,
-        } for name, direction, detail in judgment_votes]
-        call_agreement = sum(1 for _, direction, _ in judgment_votes if direction == "CALL")
-        put_agreement = sum(1 for _, direction, _ in judgment_votes if direction == "PUT")
-        side = di_side
-        aligned = call_agreement if side == "CALL" else put_agreement if side == "PUT" else 0
-        score = round(aligned / 8 * 100, 1)
-        call_total, put_total = call_agreement, put_agreement
-        leader = "CALL" if call_agreement > put_agreement else "PUT" if put_agreement > call_agreement else "WAIT"
-        raw_score, max_score = aligned, 8
-        spread_ok = spread is not None and abs(spread) >= self.MIN_DI_SPREAD
-        enough_agreement = aligned >= 5
-        aroon_osma_confirmed = aroon_osma_aligned and aroon_side == side and side != "WAIT"
-        alligator_confirmed = alligator_aligned and alligator_side == side and side != "WAIT"
-        secondary_confirmed = aroon_osma_confirmed or alligator_confirmed
-        approved = side != "WAIT" and enough_agreement
-        signal = side if approved else "WAIT"
+        votes = []
+        for name, direction, detail in directions:
+            agrees = direction == di_side and di_side != "WAIT"
+            votes.append({
+                "indicator": name,
+                "direction": direction,
+                "points": 12.5 if agrees else 0.0,
+                "max_points": 12.5,
+                "detail": detail,
+                "agrees_with_primary": agrees,
+            })
+
+        call_count = sum(1 for _, direction, _ in directions if direction == "CALL")
+        put_count = sum(1 for _, direction, _ in directions if direction == "PUT")
+        agreement = sum(1 for _, direction, _ in directions if direction == di_side) if di_side != "WAIT" else 0
+        score = round(agreement / 8 * 100, 1)
+        leader = "CALL" if call_count > put_count else "PUT" if put_count > call_count else "WAIT"
+        approved = di_side != "WAIT" and agreement >= self.MIN_AGREEMENT
+        signal = di_side if approved else "WAIT"
+
         score_label = (
-            "UNANIMOUS" if aligned == 8 else
-            "EXTREME CONFLUENCE" if aligned == 7 else
-            "STRONG CONFLUENCE" if aligned == 6 else
-            "CONFIRMED" if aligned == 5 else
-            "MIXED" if aligned >= 4 else "WEAK"
+            "UNANIMOUS — 8/8" if agreement == 8 else
+            "EXTREME CONFLUENCE — 7/8" if agreement == 7 else
+            "STRONG CONFLUENCE — 6/8" if agreement == 6 else
+            "CONFIRMED — 5/8" if agreement == 5 else
+            "MIXED — 4/8" if agreement == 4 else
+            "WEAK CONFLUENCE" if agreement else "NO DIRECTION"
         )
-        reasons = []
-        if side == "WAIT":
-            reasons.append("DI has no clear directional leader")
-        if not enough_agreement:
-            reasons.append(f"Only {aligned}/8 indicators support {side}; at least 5/8 are required")
-        if not secondary_confirmed:
-            reasons.append("Aroon+OsMA pair or Alligator has not confirmed the primary direction")
         reason = (
-            f"{signal} judgment: {aligned}/8 indicators agree ({score:.1f}% confluence)"
-            if approved else "; ".join(reasons) or "Waiting for stronger indicator agreement"
+            f"{signal}: {agreement}/8 indicators agree ({score:.1f}% agreement score)."
+            if approved else
+            f"WAIT: only {agreement}/8 indicators agree with the primary DI direction; need at least {self.MIN_AGREEMENT}/8."
+            if di_side != "WAIT" else
+            "WAIT: +DI and -DI do not have a clear directional leader."
         )
-        duration = self._duration_guidance(
-            v, votes, di_side, spread, velocity, acceleration
-        )
-        reasons = []
-        if leader == "WAIT":
-            reasons.append("Indicators are balanced; waiting for a directional edge")
-        if not spread_ok:
-            reasons.append("DI separation is small or unclear; reversal risk is elevated")
-        if not enough_agreement:
-            reasons.append("Directional agreement is limited; signal confidence is reduced")
-        if not secondary_confirmed:
-            reasons.append("No full secondary confirmation; signal may be weaker")
-        if score < self.MIN_SCORE:
-            reasons.append(f"Weighted score {score:.1f}% is below {self.MIN_SCORE}%")
-        reason = (
-            f"{signal} confirmed by weighted confluence: {score:.1f}% ({raw_score:.1f}/{self.MAX_SCORE} raw points)"
-            if approved else "; ".join(reasons) or "Waiting for stronger confluence"
-        )
+
+        velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
+        duration = self._duration_guidance(v, votes, di_side, spread, velocity, acceleration)
         return {
             "signal": signal,
             "score": score,
             "confidence": score,
-            "raw_score": raw_score,
-            "max_score": max_score,
+            "raw_score": agreement,
+            "max_score": 8,
             "score_label": score_label,
             "win_probability": 50,
             "probability_label": "NOT A WIN-RATE ESTIMATE — uncalibrated",
             "weighted_leader": leader,
             "di_leader": di_side,
-            "di_projection": (
-                "DI_WIDENING" if di_spread_widening_now and velocity_side == di_side else
-                "DI_NARROWING" if di_spread_widening_now is False and side != "WAIT" else
-                "DI_UNCLEAR"
-            ),
-            "projected_crossing_candles": None,
             "reason": reason,
             "votes": votes,
-            "call_points": call_total,
-            "put_points": put_total,
-            "call_percent": round(100.0 * call_total / 8, 1),
-            "put_percent": round(100.0 * put_total / 8, 1),
-            "agreement_count": aligned,
+            "call_points": call_count,
+            "put_points": put_count,
+            "call_percent": round(call_count / 8 * 100, 1),
+            "put_percent": round(put_count / 8 * 100, 1),
+            "agreement_count": agreement,
             "agreement_total": 8,
-            "agreement_label": f"{aligned}/8 indicators agree",
-            "aroon_osma_agree": aroon_osma_agree,
-            "aligned_components": aligned,
-            "required_components": self.MIN_DIRECTIONAL_AGREEMENT,
-            "secondary_confirmed": secondary_confirmed,
+            "agreement_label": f"{agreement}/8 indicators agree",
+            "aroon_osma_agree": pair_side != "WAIT",
+            "aligned_components": agreement,
+            "required_components": self.MIN_AGREEMENT,
+            "secondary_confirmed": pair_side == di_side or alligator_side == di_side,
             "automatic_execution": False,
             "mode": "SIGNAL_ONLY",
             **duration,
