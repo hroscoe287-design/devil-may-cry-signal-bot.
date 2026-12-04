@@ -120,21 +120,40 @@ class DMCSignalEngine:
         # DI + confirmed fractal + wide-X development form the primary strategy.
         # The ADX main line is deliberately excluded; only +DI/-DI are used.
         # Fractal agreement boosts the score but never blocks DI strength points.
+        # Pocket Option arrow orientation: upward/upper fractal = bearish PUT;
+        # downward/lower fractal = bullish CALL. Use OHLC pivots, not arrow colors.
         fractal_up = bool(v.get("fractal_up_arrow"))
         fractal_down = bool(v.get("fractal_down_arrow"))
         fractal_side = "PUT" if fractal_up and not fractal_down else "CALL" if fractal_down and not fractal_up else "WAIT"
+        early_up = bool(v.get("fractal_early_up_arrow"))
+        early_down = bool(v.get("fractal_early_down_arrow"))
+        early_fractal_side = "PUT" if early_up and not early_down else "CALL" if early_down and not early_up else "WAIT"
         di_fractal_agree = di_side != "WAIT" and fractal_side == di_side
-        fresh_confirmed_fractal = fractal_side != "WAIT"
+        di_early_fractal_agree = (
+            di_side != "WAIT" and fractal_side == "WAIT" and early_fractal_side == di_side
+        )
 
-        # DI direction and confirmed fractal are separate visible score rows.
+        # Give a clearly labelled provisional candidate a small early score
+        # after one closed right-side candle. It is NOT a confirmed fractal.
+        # Once the full three-candle right wing closes, award the full 24 points.
+        fractal_display_side = fractal_side if fractal_side != "WAIT" else early_fractal_side
+        fractal_points = 24.0 if di_fractal_agree else 8.0 if di_early_fractal_agree else 0.0
+        fractal_detail = (
+            f"CONFIRMED period-3 {fractal_side}; DI agreement {di_fractal_agree}"
+            if fractal_side != "WAIT" else
+            f"PROVISIONAL early period-3 candidate {early_fractal_side}; one closed right candle; "
+            f"DI agreement {di_early_fractal_agree}; can disappear before confirmation"
+            if early_fractal_side != "WAIT" else
+            "No confirmed or provisional period-3 fractal"
+        )
+
+        # DI direction and fractal confirmation are separate visible score rows.
         award("DI direction", di_side, 12.0 if di_side != "WAIT" else 0.0,
               f"+DI {plus_di}; -DI {minus_di}; leader {di_side}")
         award("DI crossover", di_side if di_crossed else "WAIT",
               6.0 if di_crossed else 0.0,
               f"DI lines crossed on latest update: {di_crossed}; leader {di_side}")
-        award("Confirmed fractal", di_side if di_fractal_agree else "WAIT",
-              24.0 if di_fractal_agree else 0.0,
-              f"confirmed period-3 fractal {fractal_side}; matches DI {di_fractal_agree}")
+        award("Confirmed fractal", fractal_display_side, fractal_points, fractal_detail)
 
         # The wide-X component scores separation and its development together.
         # A developing gap can earn points without a confirmed/matching fractal.
