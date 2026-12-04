@@ -3,7 +3,7 @@ class DMCSignalEngine:
 
     INDICATORS = (
         "ADX / DI", "Fractal", "Williams Alligator", "Aroon",
-        "OsMA", "EMA", "MACD", "RSI",
+        "OsMA", "EMA", "MACD", "Vortex",
     )
     MIN_AGREEMENT = 5  # 5/8 may qualify; 7/8 and 8/8 are high-confluence signals.
 
@@ -154,12 +154,7 @@ class DMCSignalEngine:
         macd_side = self._side(macd_hist)
         macd_detail = f"MACD histogram {macd_hist}"
 
-        # 8) RSI(5), using neutral 50 as no vote and avoiding overbought/oversold extremes.
-        rsi = v.get("rsi5")
-        rsi_side = "CALL" if rsi is not None and 50 < rsi < 70 else (
-            "PUT" if rsi is not None and 30 < rsi < 50 else "WAIT"
-        )
-        rsi_detail = f"RSI(5) {rsi}"
+        # 8) Vortex (period 9): VI+ above VI- is bullish; VI- above VI+ is bearish.
 
         # Vortex is an additional supporting confirmation, not a ninth core
         # agreement vote: preserve the original 8-indicator judgment scale.
@@ -187,7 +182,7 @@ class DMCSignalEngine:
             ("OsMA", pair_side, osma_detail),
             ("EMA", ema_side, ema_detail),
             ("MACD", macd_side, macd_detail),
-            ("RSI", rsi_side, rsi_detail),
+            ("Vortex", vortex_side, vortex_detail),
         ]
         votes = []
         for name, direction, detail in directions:
@@ -201,19 +196,9 @@ class DMCSignalEngine:
                 "agrees_with_primary": agrees,
             })
 
-        # Keep Vortex visible as a separate 10-point support row. It does
-        # not alter the original 8-vote denominator or veto a core setup.
         vortex_agrees = vortex_side == di_side and di_side != "WAIT"
-        votes.append({
-            "indicator": "Vortex (support)",
-            "direction": vortex_side,
-            "points": 10.0 if vortex_agrees else 0.0,
-            "max_points": 10.0,
-            "detail": vortex_detail,
-            "agrees_with_primary": vortex_agrees,
-            "counted_in_agreement": False,
-            "cross_state": vortex_cross,
-        })
+        if votes:
+            votes[-1]["cross_state"] = vortex_cross
         call_count = sum(1 for _, direction, _ in directions if direction == "CALL")
         put_count = sum(1 for _, direction, _ in directions if direction == "PUT")
         agreement = sum(1 for _, direction, _ in directions if direction == di_side) if di_side != "WAIT" else 0
