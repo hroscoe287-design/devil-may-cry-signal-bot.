@@ -377,7 +377,10 @@ class PocketOptionFeed:
             return 10.0, 100_000.0
         if any(x in name for x in ("AAPL", "MSFT", "AMZN", "TSLA", "GOOGL", "META", "NFLX", "NVDA", "VISA", "BA", "AMD", "INTC", "PFE", "COIN", "BABA", "MCD", "PYPL", "CSCO", "JPM", "JNJ", "XOM")):
             return 0.01, 1_000_000.0
-        return 0.00001, 10.0
+        # Pocket Option FX symbols include JPY and several high-quoted pairs
+        # (for example CHFJPY, USDTRY). A 10.0 ceiling silently discarded
+        # their valid updateStream prices, so use a broad FX-safe bound.
+        return 0.000001, 100000.0
 
     def _valid_price(self, value, asset=None):
         try:
