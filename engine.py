@@ -163,7 +163,7 @@ class DMCSignalEngine:
               f"+DI {plus_di}; -DI {minus_di}; leader {di_side}")
         award("DI crossover", di_side if di_crossed else "WAIT",
               10.0 if di_crossed else 7.0 if (di_side != "WAIT" and velocity_side == di_side and di_spread_widening_now) else 0.0,
-              f"DI crossed on latest update: {di_crossed}; sustained crossover/widening: {di_side != \"WAIT\" and velocity_side == di_side and di_spread_widening_now}; leader {di_side}")
+              f"DI crossed on latest update: {di_crossed}; leader {di_side}")
         award("Confirmed fractal", fractal_display_side, fractal_points, fractal_detail)
 
         # The wide-X component scores separation and its development together.
