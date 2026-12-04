@@ -18,7 +18,9 @@ def sample_values(**overrides):
         "opposing_wick_ratio": 0.2,
         "ema9": 3.0, "ema21": 2.0,
         "macd_hist": 0.9, "macd_hist_prev": 0.4,
-        "rsi5": 60.0, "selected_timeframe_seconds": 10,\n        "vortex_plus": 1.2, "vortex_minus": 0.8,\n        "vortex_plus_prev": 0.9, "vortex_minus_prev": 0.8, "vortex_period": 9,
+        "rsi5": 60.0, "selected_timeframe_seconds": 10,
+        "vortex_plus": 1.2, "vortex_minus": 0.8,
+        "vortex_plus_prev": 0.9, "vortex_minus_prev": 0.8, "vortex_period": 9,
     }
     values.update(overrides)
     return values
