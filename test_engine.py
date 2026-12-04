@@ -1,0 +1,81 @@
+import unittest
+
+from engine import DMCSignalEngine
+
+
+def sample_values(**overrides):
+    values = {
+        "plus_di": 30.0, "minus_di": 10.0, "adx": 30.0,
+        "di_velocity": 0.8, "di_acceleration": 0.1,
+        "di_spread_prev": 18.0,
+        "fractal_up_arrow": False, "fractal_down_arrow": True,
+        "fractal_early_up_arrow": False, "fractal_early_down_arrow": False,
+        "osma_hist": 1.2, "osma_hist_prev": 0.8,
+        "aroon_up": 90.0, "aroon_down": 10.0, "aroon_spread_prev": 70.0,
+        "jaw": 1.0, "teeth": 2.0, "lips": 3.0,
+        "alligator_mouth_prev": 1.5, "price": 4.0,
+        "candle_direction": "CALL", "candle_body_ratio": 0.6,
+        "opposing_wick_ratio": 0.2,
+        "ema9": 3.0, "ema21": 2.0,
+        "macd_hist": 0.9, "macd_hist_prev": 0.4,
+        "rsi5": 60.0, "selected_timeframe_seconds": 10,
+    }
+    values.update(overrides)
+    return values
+
+
+class DanteAgreementJudgmentTests(unittest.TestCase):
+    def evaluate(self, **overrides):
+        return DMCSignalEngine().evaluate({
+            "ready": True, "values": sample_values(**overrides)
+        })
+
+    def test_unanimous_eight_of_eight_is_100(self):
+        result = self.evaluate()
+        self.assertEqual(result["signal"], "CALL")
+        self.assertEqual(result["agreement_count"], 8)
+        self.assertEqual(result["score"], 100.0)
+
+    def test_seven_of_eight_is_87_5(self):
+        result = self.evaluate(rsi5=40.0)
+        self.assertEqual(result["signal"], "CALL")
+        self.assertEqual(result["agreement_count"], 7)
+        self.assertEqual(result["score"], 87.5)
+
+    def test_five_of_eight_is_62_5_and_eligible(self):
+        result = self.evaluate(aroon_up=10.0, aroon_down=90.0,
+                               osma_hist=-1.2, rsi5=40.0)
+        self.assertEqual(result["signal"], "CALL")
+        self.assertEqual(result["agreement_count"], 5)
+        self.assertEqual(result["score"], 62.5)
+
+    def test_four_of_eight_waits(self):
+        result = self.evaluate(aroon_up=10.0, aroon_down=90.0,
+                               osma_hist=-1.2, rsi5=40.0,
+                               macd_hist=-0.9)
+        self.assertEqual(result["signal"], "WAIT")
+        self.assertEqual(result["agreement_count"], 4)
+        self.assertEqual(result["score"], 50.0)
+
+    def test_opposite_di_direction_does_not_flip_vote_majority(self):
+        result = self.evaluate(plus_di=10.0, minus_di=30.0,
+                               fractal_up_arrow=True,
+                               fractal_down_arrow=False,
+                               aroon_up=10.0, aroon_down=90.0,
+                               osma_hist=-1.2, osma_hist_prev=-0.8,
+                               jaw=3.0, teeth=2.0, lips=1.0,
+                               price=0.5, ema9=2.0, ema21=3.0,
+                               macd_hist=-0.9, macd_hist_prev=-0.4,
+                               rsi5=40.0, candle_direction="PUT")
+        self.assertEqual(result["signal"], "PUT")
+        self.assertEqual(result["agreement_count"], 8)
+        self.assertFalse(result["automatic_execution"])
+
+    def test_signal_only_is_always_preserved(self):
+        result = self.evaluate()
+        self.assertFalse(result["automatic_execution"])
+        self.assertEqual(result["mode"], "SIGNAL_ONLY")
+
+
+if __name__ == "__main__":
+    unittest.main()
