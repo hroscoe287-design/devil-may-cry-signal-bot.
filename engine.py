@@ -314,49 +314,62 @@ class DMCSignalEngine:
               10.0 if fakeout_ok else 0.0,
               f"body ratio {body_ratio:.2f} | opposing wick {wick_ratio} | DI spread {spread} | protected {fakeout_ok}")
 
-        # Count only the five primary directional families, not the extra
-        # supporting indicators or the four DI sub-components separately.
-        directional = {
-            "DI Engine": di_side,
-            "Fractal": fractal_side if di_fractal_agree else "WAIT",
-            "Aroon + OsMA team": aroon_side if aroon_osma_aligned else "WAIT",
-            "Williams Alligator": alligator_side if alligator_aligned else "WAIT",
-        }
-        # Individual indicator maxima total 100 points. DI is the directional
-        # authority. Other strategies may confirm or veto, but cannot outvote
-        # DI and flip the signal direction.
-        # The weighted score chooses the direction. DI is the strongest family,
-        # but it is NOT a mandatory gate: other indicators can still produce a
-        # lower-confidence signal when DI and fractal disagree or DI is unclear.
-        preliminary_call = call
-        preliminary_put = put
-        side = "CALL" if preliminary_call > preliminary_put else "PUT" if preliminary_put > preliminary_call else "WAIT"
-        aligned = sum(1 for direction in directional.values() if direction == side) if side != "WAIT" else 0
-        aroon_osma_confirmed = side != "WAIT" and aroon_osma_aligned and aroon_side == side
-        alligator_confirmed = side != "WAIT" and alligator_aligned and alligator_side == side
-        secondary_confirmed = aroon_osma_confirmed or alligator_confirmed
-
-        call_total = round(call, 1)
-        put_total = round(put, 1)
-        leader = "CALL" if call_total > put_total else "PUT" if put_total > call_total else "WAIT"
-        raw_score = max(call_total, put_total)
-        score = round(100.0 * raw_score / self.MAX_SCORE, 1)
+        # DANTE JUDGMENT: eight independent directional checks.
+        # DI remains the primary direction; the other seven votes confirm or
+        # disagree with it. Score is the number agreeing out of eight, not a
+        # weighted sum that can inflate confidence from duplicated sub-scores.
+        adx_vote = di_side if di_side != "WAIT" and adx_value is not None and adx_value >= 10 else "WAIT"
+        judgment_votes = [
+            ("ADX / DI", adx_vote, f"ADX {adx_value}; +DI {plus_di}; -DI {minus_di}"),
+            ("Fractal", fractal_display_side, fractal_detail),
+            ("Williams Alligator", alligator_side, f"Jaw {jaw}; Teeth {teeth}; Lips {lips}; full stack {alligator_full_stack}"),
+            ("Aroon", aroon_side, f"Up {au}; Down {ad}; spread {aroon_spread}"),
+            ("OsMA", osma_side, f"Histogram {hist}; previous {previous_hist}"),
+            ("EMA", ema_side, f"EMA9 {ema9}; EMA21 {ema21}; price confirms {ema_quality}"),
+            ("MACD", macd_side, f"Histogram {macd_hist}; previous {previous_macd}"),
+            ("RSI", rsi_side, f"RSI(5) {rsi_value}"),
+        ]
+        # One vote per indicator family. Aroon and OsMA remain visible as
+        # separate votes, while their agreement is also reported as a pair.
+        votes = [{
+            "indicator": name,
+            "direction": direction,
+            "points": 12.5 if direction == di_side and di_side != "WAIT" else 0.0,
+            "max_points": 12.5,
+            "detail": detail,
+        } for name, direction, detail in judgment_votes]
+        call_agreement = sum(1 for _, direction, _ in judgment_votes if direction == "CALL")
+        put_agreement = sum(1 for _, direction, _ in judgment_votes if direction == "PUT")
+        side = di_side
+        aligned = call_agreement if side == "CALL" else put_agreement if side == "PUT" else 0
+        score = round(aligned / 8 * 100, 1)
+        call_total, put_total = call_agreement, put_agreement
+        leader = "CALL" if call_agreement > put_agreement else "PUT" if put_agreement > call_agreement else "WAIT"
+        raw_score, max_score = aligned, 8
         spread_ok = spread is not None and abs(spread) >= self.MIN_DI_SPREAD
-        enough_agreement = aligned >= self.MIN_DIRECTIONAL_AGREEMENT
-        # No mandatory DI/fractal agreement, no mandatory secondary-confirmation
-        # gate, and no minimum DI spread gate. Small X setups remain eligible;
-        # their lower score and reversal-risk label communicate weaker quality.
-        # Weighted total is the decision rule. Do not require DI, fractal,
-        # or another named family to agree as a separate hard gate.
-        # Generate evaluates the weighted indicator score only; no separate judgment gate.
-        approved = leader != "WAIT" and score >= self.MIN_SCORE
-        signal = leader if approved else "WAIT"
+        enough_agreement = aligned >= 5
+        aroon_osma_confirmed = aroon_osma_aligned and aroon_side == side and side != "WAIT"
+        alligator_confirmed = alligator_aligned and alligator_side == side and side != "WAIT"
+        secondary_confirmed = aroon_osma_confirmed or alligator_confirmed
+        approved = side != "WAIT" and enough_agreement
+        signal = side if approved else "WAIT"
         score_label = (
-            "DEVIL TRIGGER" if score >= 90 else
-            "EXCELLENT" if score >= 80 else
-            "GREAT" if score >= 75 else
-            "GOOD" if score >= 70 else
-            "SHAKEY" if score >= 60 else "WEAK"
+            "UNANIMOUS" if aligned == 8 else
+            "EXTREME CONFLUENCE" if aligned == 7 else
+            "STRONG CONFLUENCE" if aligned == 6 else
+            "CONFIRMED" if aligned == 5 else
+            "MIXED" if aligned >= 4 else "WEAK"
+        )
+        reasons = []
+        if side == "WAIT":
+            reasons.append("DI has no clear directional leader")
+        if not enough_agreement:
+            reasons.append(f"Only {aligned}/8 indicators support {side}; at least 5/8 are required")
+        if not secondary_confirmed:
+            reasons.append("Aroon+OsMA pair or Alligator has not confirmed the primary direction")
+        reason = (
+            f"{signal} judgment: {aligned}/8 indicators agree ({score:.1f}% confluence)"
+            if approved else "; ".join(reasons) or "Waiting for stronger indicator agreement"
         )
         duration = self._duration_guidance(
             v, votes, di_side, spread, velocity, acceleration
@@ -381,7 +394,7 @@ class DMCSignalEngine:
             "score": score,
             "confidence": score,
             "raw_score": raw_score,
-            "max_score": self.MAX_SCORE,
+            "max_score": max_score,
             "score_label": score_label,
             "win_probability": 50,
             "probability_label": "NOT A WIN-RATE ESTIMATE — uncalibrated",
@@ -397,8 +410,12 @@ class DMCSignalEngine:
             "votes": votes,
             "call_points": call_total,
             "put_points": put_total,
-            "call_percent": round(100.0 * call_total / self.MAX_SCORE, 1),
-            "put_percent": round(100.0 * put_total / self.MAX_SCORE, 1),
+            "call_percent": round(100.0 * call_total / 8, 1),
+            "put_percent": round(100.0 * put_total / 8, 1),
+            "agreement_count": aligned,
+            "agreement_total": 8,
+            "agreement_label": f"{aligned}/8 indicators agree",
+            "aroon_osma_agree": aroon_osma_agree,
             "aligned_components": aligned,
             "required_components": self.MIN_DIRECTIONAL_AGREEMENT,
             "secondary_confirmed": secondary_confirmed,
