@@ -1,20 +1,21 @@
 class DMCSignalEngine:
-    """Weighted 100-point Dante confluence engine; signal-only, never executes trades."""
+    """Weighted Dante confluence engine; scores normalized to 100%, signal-only."""
 
-    # Individual indicator scores; maxima sum to exactly 100.
+    # Raw indicator maxima total 145; confidence is normalized to 0–100%.
     WEIGHTS = {
-        "DI direction": 10,
+        "DI direction": 15,
         "DI crossover": 10,
-        "DI wide X strength": 15,
+        "DI wide X strength": 20,
         "Confirmed fractal": 20,
-        "Aroon": 9,
-        "OsMA": 9,
-        "Williams Alligator": 7,
-        "EMA alignment": 5,
-        "MACD": 4,
-        "RSI": 3,
-        "Candle quality / fakeout protection": 8,
+        "Aroon": 10,
+        "OsMA": 10,
+        "Williams Alligator": 20,
+        "EMA alignment": 10,
+        "MACD": 10,
+        "RSI": 10,
+        "Candle quality / fakeout protection": 10,
     }
+    MAX_SCORE = sum(WEIGHTS.values())
     DIRECTIONAL_GROUP = (
         "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
     )
@@ -127,6 +128,10 @@ class DMCSignalEngine:
         )
         velocity_side = "CALL" if velocity is not None and velocity > 0 else "PUT" if velocity is not None and velocity < 0 else "WAIT"
         acceleration_side = "CALL" if acceleration is not None and acceleration > 0 else "PUT" if acceleration is not None and acceleration < 0 else "WAIT"
+        di_spread_widening_now = (
+            previous_spread is not None and spread is not None and
+            abs(spread) > abs(previous_spread)
+        )
 
         # DI + confirmed fractal + wide-X development form the primary strategy.
         # The ADX main line is deliberately excluded; only +DI/-DI are used.
@@ -159,7 +164,7 @@ class DMCSignalEngine:
         )
 
         # DI direction and fractal confirmation are separate visible score rows.
-        award("DI direction", di_side, 10.0 if di_side != "WAIT" else 0.0,
+        award("DI direction", di_side, 15.0 if di_side != "WAIT" else 0.0,
               f"+DI {plus_di}; -DI {minus_di}; leader {di_side}")
         award("DI crossover", di_side if di_crossed else "WAIT",
               10.0 if di_crossed else 7.0 if (di_side != "WAIT" and velocity_side == di_side and di_spread_widening_now) else 0.0,
@@ -172,7 +177,7 @@ class DMCSignalEngine:
             previous_spread is not None and spread is not None and
             abs(spread) > abs(previous_spread)
         )
-        separation_base = 11.0 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0.0
+        separation_base = 14.0 * self._clamp(abs(spread or 0.0) / 12.0) if di_side != "WAIT" else 0.0
         widening_bonus = (
             3.0 if di_spread_widening_now and velocity_side == di_side else
             1.5 if di_spread_widening_now else 0.0
@@ -190,9 +195,9 @@ class DMCSignalEngine:
         # score below a genuinely wide X. This keeps small-X signals eligible
         # while communicating their greater reversal exposure.
         separation_points = (
-            min(8.0, raw_separation_points)
+            min(10.0, raw_separation_points)
             if abs(spread or 0.0) < 8.0
-            else min(15.0, raw_separation_points)
+            else min(20.0, raw_separation_points)
         )
         award("DI wide X strength", di_side, separation_points,
               f"DI spread {spread}; widening {di_spread_widening_now}; velocity {velocity}; acceleration {acceleration}")
@@ -205,8 +210,8 @@ class DMCSignalEngine:
         aroon_side = "CALL" if aroon_spread is not None and aroon_spread > 0 else "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT"
         widening = aroon_spread is not None and previous_spread is not None and abs(aroon_spread) > abs(previous_spread)
         aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
-        aroon_quality = 8.5 * self._clamp(abs(aroon_spread) / 60.0) if aroon_side != "WAIT" else 0.0
-        aroon_bonus = 1.5 if aroon_osma_agree else (0.75 if widening else 0.0)
+        aroon_quality = 9.0 * self._clamp(abs(aroon_spread) / 60.0) if aroon_side != "WAIT" else 0.0
+        aroon_bonus = 1.0 if aroon_osma_agree else (0.5 if widening else 0.0)
         award("Aroon", aroon_side, aroon_quality + aroon_bonus,
               f"Up {au} | Down {ad} | spread {aroon_spread} | widening {widening} | Aroon/OsMA agree {aroon_osma_agree}")
 
@@ -243,9 +248,9 @@ class DMCSignalEngine:
             ((alligator_side == "CALL" and price > lips) or (alligator_side == "PUT" and price < lips))
         )
         alligator_points = (
-            (5 if alligator_full_stack else 3) +
-            (2 if expanding else 0) +
-            (1 if candle_agrees else 0)
+            (12 if alligator_full_stack else 8) +
+            (5 if expanding else 0) +
+            (3 if candle_agrees else 0)
         ) if alligator_side != "WAIT" else 0
         award("Williams Alligator", alligator_side, alligator_points,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | full stack {alligator_full_stack} | expanding {expanding} | candle agrees {candle_agrees}")
@@ -260,7 +265,7 @@ class DMCSignalEngine:
             ((ema_side == "CALL" and price_for_ema > ema9) or
              (ema_side == "PUT" and price_for_ema < ema9))
         )
-        award("EMA alignment", ema_side, 5 if ema_quality else 0,
+        award("EMA alignment", ema_side, 10 if ema_quality else 0,
               f"EMA9 {ema9} | EMA21 {ema21} | price confirms {ema_quality}")
 
         macd_hist, previous_macd = v.get("macd_hist"), v.get("macd_hist_prev")
@@ -270,7 +275,7 @@ class DMCSignalEngine:
             ((macd_hist > 0 and macd_hist > previous_macd) or
              (macd_hist < 0 and macd_hist < previous_macd))
         )
-        macd_points = 4 if macd_side != "WAIT" and macd_expanding else 0
+        macd_points = 10 if macd_side != "WAIT" and macd_expanding else 0
         award("MACD", macd_side, macd_points,
               f"Histogram {macd_hist} | previous {previous_macd} | expanding {macd_expanding}")
 
@@ -283,7 +288,7 @@ class DMCSignalEngine:
         ) or (
             rsi_side == "PUT" and rsi_value is not None and 35 <= rsi_value <= 48
         )
-        award("RSI", rsi_side, 3 if rsi_quality else 0,
+        award("RSI", rsi_side, 10 if rsi_quality else 0,
               f"RSI(5) {rsi_value}; quality band required for points")
 
         # Supporting candle-quality points: useful confirmation, not a hard signal gate.
@@ -294,7 +299,7 @@ class DMCSignalEngine:
             di_side != "WAIT" and candle_side == di_side and body_ratio >= 0.35 and
             wick_ratio is not None and wick_ratio <= 0.55 and abs(spread or 0.0) >= self.MIN_DI_SPREAD
         )
-        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 8 if fakeout_ok else 0,
+        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 10 if fakeout_ok else 0,
               f"body ratio {body_ratio:.2f} | opposing wick {wick_ratio} | clean candle {fakeout_ok}")
 
         # Count only the five primary directional families, not the extra
@@ -391,7 +396,8 @@ class DMCSignalEngine:
         call_total = round(call, 1)
         put_total = round(put, 1)
         leader = "CALL" if call_total > put_total else "PUT" if put_total > call_total else "WAIT"
-        score = max(call_total, put_total)
+        raw_score = max(call_total, put_total)
+        score = round(100.0 * raw_score / self.MAX_SCORE, 1)
         spread_ok = spread is not None and abs(spread) >= self.MIN_DI_SPREAD
         enough_agreement = aligned >= self.MIN_DIRECTIONAL_AGREEMENT
         # No mandatory DI/fractal agreement, no mandatory secondary-confirmation
@@ -422,15 +428,17 @@ class DMCSignalEngine:
         if not secondary_confirmed:
             reasons.append("No full secondary confirmation; signal may be weaker")
         if score < self.MIN_SCORE:
-            reasons.append(f"Weighted score {score:.1f}/100 is below {self.MIN_SCORE}")
+            reasons.append(f"Weighted score {score:.1f}% is below {self.MIN_SCORE}%")
         reason = (
-            f"{signal} confirmed by weighted confluence: {score:.1f}/100"
+            f"{signal} confirmed by weighted confluence: {score:.1f}% ({raw_score:.1f}/{self.MAX_SCORE} raw points)"
             if approved else "; ".join(reasons) or "Waiting for stronger confluence"
         )
         return {
             "signal": signal,
             "score": score,
             "confidence": score,
+            "raw_score": raw_score,
+            "max_score": self.MAX_SCORE,
             "score_label": score_label,
             "win_probability": 50,
             "probability_label": "NOT A WIN-RATE ESTIMATE — uncalibrated",
@@ -446,6 +454,8 @@ class DMCSignalEngine:
             "votes": votes,
             "call_points": call_total,
             "put_points": put_total,
+            "call_percent": round(100.0 * call_total / self.MAX_SCORE, 1),
+            "put_percent": round(100.0 * put_total / self.MAX_SCORE, 1),
             "aligned_components": aligned,
             "required_components": self.MIN_DIRECTIONAL_AGREEMENT,
             "secondary_confirmed": secondary_confirmed,
