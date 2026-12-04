@@ -46,7 +46,7 @@ class DanteAgreementJudgmentTests(unittest.TestCase):
 
     def test_five_of_eight_is_62_5_and_eligible(self):
         result = self.evaluate(aroon_up=10.0, aroon_down=90.0,
-                               osma_hist=-1.2, vortex_plus=1.2, vortex_minus=0.8)
+                               osma_hist=-1.2, macd_hist=-0.9, vortex_plus=1.2, vortex_minus=0.8)
         self.assertEqual(result["signal"], "CALL")
         self.assertEqual(result["agreement_count"], 5)
         self.assertEqual(result["score"], 62.5)
