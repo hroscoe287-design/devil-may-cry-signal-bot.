@@ -278,7 +278,7 @@ button{background:#a51f2a;font-weight:bold;margin-top:10px;cursor:pointer}.gener
 .signal{font-size:38px;font-weight:900;text-align:center;padding:20px}.up{color:#4fe08b}.down{color:#ff5964}.wait{color:#ffd36a}\n.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}.metric{background:#20212b;border:1px solid #56323a;border-radius:10px;padding:14px;text-align:center}.metric strong{display:block;font-size:30px;margin-top:6px}.metric .muted{letter-spacing:1px}.probfill{height:9px;background:#30313a;border-radius:10px;overflow:hidden;margin-top:10px}.probfill>div{height:100%;width:50%;background:linear-gradient(90deg,#a51f2a,#4fe08b)}
 .muted{color:#a6a8b2;font-size:12px}.status{display:flex;gap:8px;flex-wrap:wrap}.chip{background:#242631;border:1px solid #41434e;border-radius:20px;padding:7px 10px;font-size:12px}
 .meter{height:9px;background:#30313a;border-radius:10px;overflow:hidden;margin:12px 0}.fill{height:100%;width:0;background:#b52a32}
-@media(max-width:600px){.grid{grid-template-columns:1fr}h1{font-size:21px}}
+.chart-panel{overflow:hidden}.chart{width:100%;height:310px;min-height:250px;background:#101116;border:1px solid #343540;border-radius:8px;margin-top:10px}.di-chart{height:210px;min-height:190px}.chart-divider{height:1px;background:#343540;margin:18px 0}.chart-legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:12px}.legend-buy{color:#4fe08b}.legend-sell{color:#ff5964}@media(max-width:600px){.chart{height:270px}.di-chart{height:190px}}@media(max-width:600px){.grid{grid-template-columns:1fr}h1{font-size:21px}}
 </style></head><body>
 <header><h1>DEVIL MAY CRY</h1><small>DANTE EDITION • INDEPENDENT AI SIGNAL LAB • ANALYZE BEFORE YOU ACT</small></header>
 <div class="wrap">
@@ -289,10 +289,42 @@ button{background:#a51f2a;font-weight:bold;margin-top:10px;cursor:pointer}.gener
 <div class="metric" style="margin:10px 0;border-color:#2f8d66"><span class="muted">WEIGHTED SIGNAL LEADER • DI + FRACTAL LEAD</span><strong id="diAuthority" style="font-size:20px;color:#4fe08b">WAITING</strong><span class="muted" id="diProjection">Measuring crossover strength and continuation</span></div>
 <p id="reason" class="muted">Waiting for live market data.</p><button class="generate" id="generate" onclick="generate()">⚔ GENERATE SIGNAL</button>
 <p class="muted" id="result"></p></div>
+<div class="panel chart-panel"><b>LIVE PRICE CHART • REAL POCKET OPTION CANDLES</b><div class="chart-legend"><span class="legend-buy">▲ BUY fractal = lower pivot</span><span class="legend-sell">▼ SELL fractal = upper pivot</span></div><div id="priceChart" class="chart"></div><div class="chart-divider"></div><b>ADX DIRECTIONAL LINES • +DI / −DI</b><div class="chart-legend"><span class="legend-buy">+DI • bullish pressure</span><span class="legend-sell">−DI • bearish pressure</span></div><div id="diChart" class="chart di-chart"></div><p class="muted" id="chartStatus">Waiting for real broker candles…</p></div>
 <div class="panel"><b>INDICATOR CONFLUENCE</b><div id="indicators" class="grid" style="margin-top:12px"></div><div id="scoreBreakdown" style="margin-top:14px"></div></div>
 <div class="panel"><b>LIVE FEED STATUS</b><p id="status" class="muted">Connecting…</p></div>
 </div>
+<script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
 <script>
+let priceChart,diChart,candleSeries,plusSeries,minusSeries,fractalMarkers,chartReady=false;
+function initCharts(){
+ if(chartReady||!window.LightweightCharts)return;
+ const L=window.LightweightCharts,common={layout:{background:{type:'solid',color:'#101116'},textColor:'#c8c9d1'},grid:{vertLines:{color:'#242631'},horzLines:{color:'#242631'}},rightPriceScale:{borderColor:'#41434e'},timeScale:{borderColor:'#41434e',timeVisible:true,secondsVisible:true},crosshair:{mode:L.CrosshairMode.Normal}};
+ priceChart=L.createChart(document.getElementById('priceChart'),{...common,width:document.getElementById('priceChart').clientWidth,height:310});
+ candleSeries=priceChart.addSeries(L.CandlestickSeries,{upColor:'#4fe08b',downColor:'#ff5964',borderUpColor:'#4fe08b',borderDownColor:'#ff5964',wickUpColor:'#4fe08b',wickDownColor:'#ff5964'});
+ diChart=L.createChart(document.getElementById('diChart'),{...common,width:document.getElementById('diChart').clientWidth,height:210});
+ plusSeries=diChart.addSeries(L.LineSeries,{color:'#4fe08b',lineWidth:2,title:'+DI'});
+ minusSeries=diChart.addSeries(L.LineSeries,{color:'#ff5964',lineWidth:2,title:'−DI'});
+ fractalMarkers=L.createSeriesMarkers(candleSeries,[]);chartReady=true;
+ const resize=()=>{const p=document.getElementById('priceChart'),d=document.getElementById('diChart');if(p)priceChart.applyOptions({width:p.clientWidth});if(d)diChart.applyOptions({width:d.clientWidth})};
+ if(window.ResizeObserver){const ro=new ResizeObserver(resize);ro.observe(document.getElementById('priceChart'));ro.observe(document.getElementById('diChart'))}else window.addEventListener('resize',resize);
+}
+function chartDmi(candles){
+ const n=14;let trE=null,pE=null,mE=null,prevH=null,prevL=null,prevC=null;const p=[],m=[];
+ for(const c of candles){const h=+c.high,l=+c.low,cl=+c.close;if(prevC===null){p.push(null);m.push(null);prevH=h;prevL=l;prevC=cl;continue}
+ const up=h-prevH,down=prevL-l,plus=up>down&&up>0?up:0,minus=down>up&&down>0?down:0,tr=Math.max(h-l,Math.abs(h-prevC),Math.abs(l-prevC));
+ trE=trE===null?tr:trE+(tr-trE)/n;pE=pE===null?plus:pE+(plus-pE)/n;mE=mE===null?minus:mE+(minus-mE)/n;p.push(trE?100*pE/trE:null);m.push(trE?100*mE/trE:null);prevH=h;prevL=l;prevC=cl}
+ return {p,m};
+}
+function updateCharts(candles,signal){
+ if(!chartReady)initCharts();if(!chartReady||!Array.isArray(candles)||!candles.length)return;
+ const valid=candles.filter(c=>Number.isFinite(+c.ts)&&['open','high','low','close'].every(k=>Number.isFinite(+c[k])));if(!valid.length)return;
+ candleSeries.setData(valid.map(c=>({time:+c.ts,open:+c.open,high:+c.high,low:+c.low,close:+c.close})));
+ const d=chartDmi(valid),pd=[],md=[];valid.forEach((c,i)=>{if(Number.isFinite(d.p[i]))pd.push({time:+c.ts,value:d.p[i]});if(Number.isFinite(d.m[i]))md.push({time:+c.ts,value:d.m[i]})});plusSeries.setData(pd);minusSeries.setData(md);
+ const marks=[],period=3;for(let i=period;i<valid.length-period;i++){let hi=true,lo=true,ph=+valid[i].high,pl=+valid[i].low;for(let j=i-period;j<=i+period;j++){if(j===i)continue;if(+valid[j].high>=ph)hi=false;if(+valid[j].low<=pl)lo=false}if(i+period<valid.length-1){if(hi)marks.push({time:+valid[i].ts,position:'aboveBar',color:'#ff5964',shape:'arrowDown',text:'SELL'});if(lo)marks.push({time:+valid[i].ts,position:'belowBar',color:'#4fe08b',shape:'arrowUp',text:'BUY'})}}
+ const last=valid[valid.length-1],side=signal&&signal.signal;if(side==='CALL'||side==='BUY'||side==='UP')marks.push({time:+last.ts,position:'belowBar',color:'#4fe08b',shape:'arrowUp',text:'BUY SIGNAL'});if(side==='PUT'||side==='SELL'||side==='DOWN')marks.push({time:+last.ts,position:'aboveBar',color:'#ff5964',shape:'arrowDown',text:'SELL SIGNAL'});
+ marks.sort((a,b)=>a.time-b.time);fractalMarkers.setMarkers(marks);priceChart.timeScale().fitContent();diChart.timeScale().fitContent();
+ document.getElementById('chartStatus').textContent=valid.length+' real candles • period-3 confirmed fractals • DI lines calculated from OHLC • '+(side==='CALL'?'BUY bias':side==='PUT'?'SELL bias':'no active signal');
+}
 let catalog={}, allAssetGroups={};
 function filterAssets(){const q=document.getElementById("assetSearch").value.trim().toLowerCase();const sel=document.getElementById("market");const chosen=sel.value;sel.innerHTML="";for(const [group,items] of Object.entries(allAssetGroups)){const matches=items.filter(name=>name.toLowerCase().includes(q));if(!matches.length)continue;const o=document.createElement("optgroup");o.label=group;for(const name of matches){const op=document.createElement("option");op.value=name;op.textContent=name;o.append(op)}sel.append(o)}if([...sel.options].some(o=>o.value===chosen))sel.value=chosen;}
 async function load(){
@@ -339,6 +371,7 @@ function renderSignal(s){
 async function poll(){
  const [s,h]=await Promise.all([fetch('/api/state').then(r=>r.json()),fetch('/api/health').then(r=>r.json())]);
  renderSignal({...s.signal,asset:s.asset,timeframe:s.timeframe});
+ updateCharts(s.candles||[],s.signal||{});
  const z=s.signal||{};
  let jp=document.getElementById('judgmentPanel');
  if(!jp){
