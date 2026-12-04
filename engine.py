@@ -204,7 +204,33 @@ class DMCSignalEngine:
         agreement = sum(1 for _, direction, _ in directions if direction == di_side) if di_side != "WAIT" else 0
         score = round(agreement / 8 * 100, 1)
         leader = "CALL" if call_count > put_count else "PUT" if put_count > call_count else "WAIT"
-        approved = di_side != "WAIT" and agreement >= self.MIN_AGREEMENT
+        # Candle quality is a separate confirmation layer; it does not add a ninth vote
+        # or inflate the 8-indicator agreement score.
+        candle_side = v.get("candle_direction", "WAIT")
+        body_ratio = float(v.get("candle_body_ratio") or 0.0)
+        opposing_wick = float(v.get("opposing_wick_ratio") or 0.0)
+        candle_aligned = candle_side == di_side and di_side != "WAIT"
+        quality_points = 100
+        quality_points -= 35 if body_ratio < 0.20 else 20 if body_ratio < 0.35 else 8 if body_ratio < 0.50 else 0
+        quality_points -= 30 if opposing_wick >= 0.70 else 18 if opposing_wick >= 0.50 else 8 if opposing_wick >= 0.35 else 0
+        quality_points -= 25 if candle_side not in ("WAIT", di_side) else 0
+        quality_points = max(0, min(100, quality_points))
+        candle_quality = (
+            "HIGH" if quality_points >= 80 and candle_aligned else
+            "GOOD" if quality_points >= 60 and candle_aligned else
+            "FAIR" if quality_points >= 45 else "POOR"
+        )
+        hard_fakeout = (
+            body_ratio < 0.12 or opposing_wick >= 0.82 or
+            (candle_side not in ("WAIT", di_side) and body_ratio < 0.40) or
+            (velocity is not None and spread is not None and velocity * spread < 0 and abs(velocity) >= 1.0)
+        )
+        fakeout_warning = (
+            "FAKEOUT PROTECTION: blocked — weak/doji candle, rejection wick, or momentum reversal." if hard_fakeout else
+            "Candle and momentum support the move." if candle_quality in ("HIGH", "GOOD") else
+            "Caution: candle body/wick quality is mixed; wait for cleaner confirmation."
+        )
+        approved = di_side != "WAIT" and agreement >= self.MIN_AGREEMENT and not hard_fakeout
         signal = di_side if approved else "WAIT"
 
         score_label = (
@@ -216,8 +242,10 @@ class DMCSignalEngine:
             "WEAK CONFLUENCE" if agreement else "NO DIRECTION"
         )
         reason = (
-            f"{signal}: {agreement}/8 indicators agree ({score:.1f}% agreement score)."
+            f"{signal}: {agreement}/8 indicators agree ({score:.1f}% agreement score); candle quality {candle_quality}."
             if approved else
+            f"WAIT: fakeout protection blocked this setup — {fakeout_warning}"
+            if hard_fakeout else
             f"WAIT: only {agreement}/8 indicators agree with the primary DI direction; need at least {self.MIN_AGREEMENT}/8."
             if di_side != "WAIT" else
             "WAIT: +DI and -DI do not have a clear directional leader."
@@ -225,6 +253,10 @@ class DMCSignalEngine:
 
         velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
         duration = self._duration_guidance(v, votes, di_side, spread, velocity, acceleration)
+        if hard_fakeout:
+            duration["fakeout_risk"] = "HIGH"
+            duration["fakeout_warning"] = fakeout_warning
+            duration["recommended_duration_seconds"] = None
         return {
             "signal": signal,
             "score": score,
@@ -232,6 +264,12 @@ class DMCSignalEngine:
             "raw_score": agreement,
             "max_score": 8,
             "score_label": score_label,
+            "candle_quality": candle_quality,
+            "candle_quality_score": quality_points,
+            "candle_body_ratio": round(body_ratio, 3),
+            "opposing_wick_ratio": round(opposing_wick, 3),
+            "candle_aligned": candle_aligned,
+            "fakeout_protection": "BLOCKED" if hard_fakeout else "CLEAR",
             "win_probability": 50,
             "probability_label": "NOT A WIN-RATE ESTIMATE — uncalibrated",
             "weighted_leader": leader,
