@@ -251,7 +251,7 @@ class DMCSignalEngine:
             ((macd_hist > 0 and macd_hist > previous_macd) or
              (macd_hist < 0 and macd_hist < previous_macd))
         )
-        macd_points = 1 if macd_side != "WAIT" and macd_expanding else 0
+        macd_points = 2 if macd_side != "WAIT" and macd_expanding else 0
         award("MACD", macd_side, 2 if macd_side != "WAIT" and macd_expanding else 0,
               f"Histogram {macd_hist} | previous {previous_macd} | expanding {macd_expanding}")
 
