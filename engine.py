@@ -135,7 +135,7 @@ class DMCSignalEngine:
 
         # Give a clearly labelled provisional candidate a small early score
         # after one closed right-side candle. It is NOT a confirmed fractal.
-        # Once the full three-candle right wing closes, award the full 24 points.
+        # Once the full three-candle right wing closes, award the full 21 points.
         fractal_display_side = fractal_side if fractal_side != "WAIT" else early_fractal_side
         fractal_points = 21.0 if di_fractal_agree else 7.0 if di_early_fractal_agree else 0.0
         fractal_detail = (
