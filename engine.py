@@ -82,6 +82,11 @@ class DMCSignalEngine:
                 abs(spread) > abs(values.get("di_spread_prev"))
             ),
             "small_x": small_x, "wide_x": wide_x,
+            "x_alert": (
+                "BIG_X_INCOMING" if state == "WIDE_X_EXPANDING" and wide_x else
+                "SMALL_X_DEVELOPING" if small_x and velocity_side == di_side else
+                "SMALL_X_CAUTION" if small_x else "NO_X_ALERT"
+            ),
         }
 
     def evaluate(self, result):
@@ -180,7 +185,15 @@ class DMCSignalEngine:
             2.0 * self._clamp(abs(acceleration or 0.0) / 0.75)
             if acceleration_side == di_side else 0.0
         )
-        separation_points = min(18.0, separation_base + widening_bonus + momentum_bonus + acceleration_bonus)
+        raw_separation_points = separation_base + widening_bonus + momentum_bonus + acceleration_bonus
+        # A compact/small X can still earn meaningful points, but it must
+        # score below a genuinely wide X. This keeps small-X signals eligible
+        # while communicating their greater reversal exposure.
+        separation_points = (
+            min(10.0, raw_separation_points)
+            if abs(spread or 0.0) < 8.0
+            else min(18.0, raw_separation_points)
+        )
         award("DI wide X strength", di_side, separation_points,
               f"DI spread {spread}; widening {di_spread_widening_now}; velocity {velocity}; acceleration {acceleration}")
 
@@ -384,7 +397,9 @@ class DMCSignalEngine:
         # No mandatory DI/fractal agreement, no mandatory secondary-confirmation
         # gate, and no minimum DI spread gate. Small X setups remain eligible;
         # their lower score and reversal-risk label communicate weaker quality.
-        approved = leader != "WAIT" and score >= self.MIN_SCORE and aligned >= 1
+        # Weighted total is the decision rule. Do not require DI, fractal,
+        # or another named family to agree as a separate hard gate.
+        approved = leader != "WAIT" and score >= self.MIN_SCORE
         signal = leader if approved else "WAIT"
         score_label = (
             "DEVIL TRIGGER" if score >= 90 else
