@@ -46,6 +46,21 @@ The ADX middle line is not used as a signal indicator or scoring input. Only +DI
 - Aroon and OsMA preserve the elapsed-time lookback from the one-minute reference settings (Aroon 10; OsMA 10/20/10), scaled to the selected chart timeframe.
 - SuperTrend remains removed from Dante Edition.
 
+## Independent judgment engine
+
+The weighted 100-point score measures technical confluence. A separate judgment layer evaluates whether the setup makes directional sense and can approve or hold the candidate signal.
+
+Judgment evidence:
+- DI directional authority: +2 when a clear DI leader exists.
+- Wide-X development: +2 when the DI spread is widening with aligned velocity; +1 for an established spread.
+- Fractal: +2 for a confirmed DI-matching period-3 fractal; +1 for a provisional one-right-candle candidate; -2 for a confirmed opposing fractal.
+- Aroon, OsMA, and Alligator: +1 each when aligned; -1 each when opposed.
+- Candle quality: +1 for a clean directional candle.
+
+Judgment requires at least 4 points and a coherent evidence path. It holds when DI direction is unclear, both DI velocity and acceleration oppose the leader, two or more primary families oppose the leader, or a strongly rejecting opposing candle appears. A developing wide X can support an earlier judgment before full fractal confirmation, but it still needs an independent aligned family. The weighted score threshold remains 60/100. Judgment never changes the DI-authoritative direction.
+
+The dashboard displays the judgment decision, points, and factor-by-factor evidence separately from the weighted score. This is an experimental rule-based filter, not a trained AI model or a guarantee of profitable trades.
+
 ## Signal rules
 
 - DI direction is the directional authority; secondary strategies cannot reverse it.
