@@ -336,73 +336,6 @@ class DMCSignalEngine:
         alligator_confirmed = side != "WAIT" and alligator_aligned and alligator_side == side
         secondary_confirmed = aroon_osma_confirmed or alligator_confirmed
 
-        # Independent judgment layer: the weighted score measures confluence;
-        # this layer evaluates whether the setup makes directional sense.
-        # A developing wide X can qualify before the full fractal wing closes,
-        # but it must have at least one independent supporting family.
-        judgment_evidence = []
-        judgment_score = 0
-        def judge(label, points, detail):
-            nonlocal judgment_score
-            judgment_score += points
-            judgment_evidence.append({
-                "factor": label, "points": points, "detail": detail
-            })
-
-        judge("DI directional authority", 2 if side != "WAIT" else 0,
-              f"DI leader is {side}")
-        x_developing = (
-            side != "WAIT" and di_spread_widening_now and velocity_side == side
-        )
-        x_established = abs(spread or 0.0) >= 8.0
-        judge("Wide X development", 2 if x_developing else 1 if x_established else 0,
-              f"spread={spread}; widening={di_spread_widening_now}; velocity={velocity_side}")
-        judge("Fractal confirmation",
-              2 if di_fractal_agree else 1 if di_early_fractal_agree else
-              -2 if fractal_side not in ("WAIT", side) else 0,
-              f"confirmed={fractal_side}; provisional={early_fractal_side}; DI={side}")
-        judge("Aroon + OsMA team", 2 if aroon_osma_aligned and aroon_side == side else
-              -1 if aroon_side != "WAIT" and osma_side != "WAIT" and aroon_side != osma_side else 0,
-              f"Aroon={aroon_side}; OsMA={osma_side}; pair aligned to DI={aroon_osma_aligned}")
-        judge("Williams Alligator", 1 if alligator_side == side and side != "WAIT" else
-              -1 if alligator_side not in ("WAIT", side) else 0, f"Alligator={alligator_side}")
-        judge("Candle quality", 1 if fakeout_ok else 0,
-              f"clean={fakeout_ok}; body={body_ratio:.2f}; opposing_wick={wick_ratio}")
-        opposing_families = sum(
-            1 for direction in (fractal_side, aroon_side, osma_side, alligator_side)
-            if direction not in ("WAIT", side)
-        ) if side != "WAIT" else 0
-        hard_veto = (
-            side == "WAIT" or
-            (velocity_side not in ("WAIT", side) and acceleration_side not in ("WAIT", side)) or
-            opposing_families >= 2 or
-            (candle_side not in ("WAIT", side) and wick_ratio is not None and wick_ratio >= 0.70)
-        )
-        judgment_threshold = 4
-        judgment_passed = (
-            side != "WAIT" and judgment_score >= judgment_threshold and
-            not hard_veto and (
-                di_fractal_agree or di_early_fractal_agree or
-                x_developing and any(x == side for x in (aroon_side, osma_side, alligator_side)) or
-                secondary_confirmed
-            )
-        )
-        judgment = {
-            "decision": "APPROVE" if judgment_passed else "HOLD",
-            "score": judgment_score,
-            "threshold": judgment_threshold,
-            "hard_veto": hard_veto,
-            "opposing_families": opposing_families,
-            "evidence": judgment_evidence,
-            "summary": (
-                "Directional setup passes independent judgment"
-                if judgment_passed else
-                "Judgment veto: conflicting evidence or reversal risk"
-                if hard_veto else
-                "Judgment is waiting for stronger independent evidence"
-            ),
-        }
-
         call_total = round(call, 1)
         put_total = round(put, 1)
         leader = "CALL" if call_total > put_total else "PUT" if put_total > call_total else "WAIT"
@@ -415,8 +348,8 @@ class DMCSignalEngine:
         # their lower score and reversal-risk label communicate weaker quality.
         # Weighted total is the decision rule. Do not require DI, fractal,
         # or another named family to agree as a separate hard gate.
-        # Generate is an evaluation, not a signal button: require both the weighted score and the independent judgment gate. Otherwise remain WAIT, even when one side has a temporary point lead.
-        approved = leader != "WAIT" and score >= self.MIN_SCORE and judgment_passed
+        # Generate evaluates the weighted indicator score only; no separate judgment gate.
+        approved = leader != "WAIT" and score >= self.MIN_SCORE
         signal = leader if approved else "WAIT"
         score_label = (
             "DEVIL TRIGGER" if score >= 90 else
@@ -469,7 +402,6 @@ class DMCSignalEngine:
             "aligned_components": aligned,
             "required_components": self.MIN_DIRECTIONAL_AGREEMENT,
             "secondary_confirmed": secondary_confirmed,
-            "judgment": judgment,
             "automatic_execution": False,
             "mode": "SIGNAL_ONLY",
             **duration,
