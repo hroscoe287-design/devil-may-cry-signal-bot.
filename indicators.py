@@ -94,21 +94,35 @@ def calculate(candles, tf):
     selected_tf_seconds = max(1.0, float(tf))
     reference_tf_seconds = 60.0
     requested_scale = reference_tf_seconds / selected_tf_seconds
-    # Pocket Option's fast-history response can be shorter than the full
-    # reference-equivalent window (for example, 75 candles at 10s).
-    # Use the largest proportional scale that fits the real candles received,
-    # rather than returning an all-blank dashboard indefinitely.
+    # Preserve the full reference-equivalent lookback for every timeframe.
+    # Never shorten indicator periods to fit a partial broker-history response:
+    # wait for enough real candles instead, so the strategy does not change.
     available = len(candles)
-    max_scale_from_history = max(1.0, (available - 5) / 30.0)
-    scale = min(requested_scale, max_scale_from_history)
+    scale = requested_scale
     scaled_period = lambda base: max(2, int(base * scale + 0.5))
     aroon_n = scaled_period(10)
     osma_fast = scaled_period(10)
     osma_slow = max(osma_fast + 1, scaled_period(20))
     osma_signal = scaled_period(10)
     required_candles = max(35, aroon_n + 1, osma_slow + osma_signal + 5)
+    settings = {
+        "aroon_period": aroon_n,
+        "osma_fast": osma_fast,
+        "osma_slow": osma_slow,
+        "osma_signal_period": osma_signal,
+        "selected_timeframe_seconds": selected_tf_seconds,
+        "reference_timeframe_seconds": reference_tf_seconds,
+        "indicator_scale_factor": scale,
+        "required_candles": required_candles,
+        "available_candles": available,
+        "history_ready": available >= required_candles,
+    }
     if available < required_candles:
-        return {"ready": False, "reason": f"Waiting for {required_candles} real candles; received {available}", "values": {}}
+        return {
+            "ready": False,
+            "reason": f"Waiting for {required_candles} real candles for {selected_tf_seconds:g}s settings; received {available}",
+            "values": settings,
+        }
     df = pd.DataFrame(candles)
     c = df.close.astype(float)
     jaw, teeth, lips = alligator(df)
@@ -170,10 +184,6 @@ def calculate(candles, tf):
         "fractal_mapping": {"up_arrow": "PUT", "down_arrow": "CALL"},
         "candle_direction": direction, "candle_body_ratio": body_ratio,
         "opposing_wick_ratio": wick_ratio, "atr": last(atrv),
-        "aroon_period": aroon_n, "osma_fast": osma_fast, "osma_slow": osma_slow,
-        "osma_signal_period": osma_signal,
-        "selected_timeframe_seconds": selected_tf_seconds,
-        "reference_timeframe_seconds": reference_tf_seconds,
-        "indicator_scale_factor": scale,
+        **settings,
         "reference_trade_duration_seconds": 120,
     }}
