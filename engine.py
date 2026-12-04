@@ -56,14 +56,20 @@ class DMCSignalEngine:
             fraction = 0.65 if velocity_side == di_side else 0.40
         seconds = max(2, min(tf, int(round(tf * fraction)))) if fraction is not None else None
         warning = (
+            "BIG X INCOMING — DI crossover is expanding strongly; prepare for the full move." if state == "WIDE_X_EXPANDING" and wide_x else
+            "SMALL X DEVELOPING — QUICK MOVE POSSIBLE. Consider a shorter trade duration to reduce reversal exposure." if small_x and velocity_side == di_side else
             "DI momentum is reversing; current direction is unstable." if risk == "HIGH" else
             "Small DI separation: use a shorter horizon and watch for reversal." if small_x else
             "DI spread is weakening; shorten the expected signal horizon." if state == "WIDE_X_FADING" else
             "DI spread and momentum are expanding; duration remains a model estimate." if state == "WIDE_X_EXPANDING" else
             "Watch the next DI updates for confirmation."
         )
+        display_state = (
+            "BIG_X_INCOMING" if state == "WIDE_X_EXPANDING" and wide_x else
+            "SMALL_X_DEVELOPING" if small_x and velocity_side == di_side else state
+        )
         return {
-            "momentum_state": state, "fakeout_risk": risk, "fakeout_warning": warning,
+            "momentum_state": display_state, "fakeout_risk": risk, "fakeout_warning": warning,
             "recommended_duration_seconds": seconds,
             "duration_basis": "chart timeframe multiplied by momentum-adjusted fraction; recommendation only",
             "di_spread": round(spread, 3) if spread is not None else None,
