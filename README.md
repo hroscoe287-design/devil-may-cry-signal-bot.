@@ -2,52 +2,46 @@
 
 Independent Pocket Option signal-only service. Automatic execution is hard-disabled.
 
-## Weighted scoring — 100 points
+## Original eight-indicator agreement judge
 
-| Indicator | Maximum |
-|---|---:|
-| DI direction (+DI / -DI) | 10 |
-| DI crossover | 10 |
-| DI wide-X strength | 18 |
-| Confirmed period-3 fractal | 20 |
-| Aroon | 9 |
-| OsMA | 9 |
-| Williams Alligator | 7 |
-| EMA alignment | 5 |
-| MACD | 4 |
-| RSI | 3 |
-| Candle quality / fakeout protection | 5 |
-| **Total** | **100** |
+Dante evaluates eight directional indicator families, one vote per family:
 
-The main DI + fractal strategy carries **58 points**. The wide-X component scores separation, widening, velocity, and acceleration. A small X is deliberately capped at 10/18, so it remains eligible but scores below a genuinely wide X (up to 18/18).
+1. ADX / DI — primary directional leader; +DI over -DI = CALL/BUY, -DI over +DI = PUT/SELL. ADX main line is used only as an activity check and is not plotted as a signal line.
+2. Fractal — downward/lower arrow = bullish CALL/BUY; upward/upper arrow = bearish PUT/SELL. Period 3 confirmed fractals; early candidates are labelled provisional.
+3. Williams Alligator — Lips/Teeth/Jaw alignment.
+4. Aroon — paired with OsMA; they vote only when both agree.
+5. OsMA — paired with Aroon; they vote only when both agree.
+6. EMA 9/21 alignment.
+7. MACD histogram direction.
+8. RSI(5) directional band.
 
-## X alerts and duration guidance
+Each agreeing indicator contributes one of eight votes (12.5 percentage points). The score is agreement count / 8, expressed as a percentage. Aroon and OsMA remain two visible indicator votes, but both abstain unless the pair agrees; they are not allowed to contradict one another or independently veto the primary DI direction.
 
-- **BIG X INCOMING**: DI spread is wide (15+) and expanding with aligned momentum. The duration recommendation can use a longer fraction of the selected chart timeframe.
-- **SMALL X DEVELOPING — QUICK MOVE POSSIBLE**: DI spread is under 8 and momentum is developing in the DI direction. Dante recommends a shorter duration and marks reversal exposure as moderate or lower only when supporting indicators align.
-- A weakening or reversing DI spread raises the caution level and can shorten the suggested duration.
-- Duration guidance is informational only; it does not execute trades or guarantee that a shorter trade will avoid reversal.
+### Agreement levels
 
-## Fractal mapping
+- 8/8 = UNANIMOUS — 100%
+- 7/8 = EXTREME CONFLUENCE — 87.5%
+- 6/8 = STRONG CONFLUENCE — 75%
+- 5/8 = CONFIRMED — 62.5% (minimum qualifying agreement)
+- 4/8 or fewer = WAIT
 
-- Downward/lower fractal arrow = bullish / CALL / BUY.
-- Upward/upper fractal arrow = bearish / PUT / SELL.
-- Period 3 remains the confirmed fractal setting. A provisional early candidate may contribute a smaller score but is not treated as confirmed.
-- Fractal points are scored on the fractal's mapped direction even when DI disagrees.
+The selected signal direction follows the primary DI leader. A valid direction requires at least 5/8 votes; 7/8 and 8/8 are the strongest agreement levels. The displayed score is indicator agreement, not a measured win probability.
 
-## Signal decision
+## DI crossover strength and duration guidance
 
-- BUY/CALL or SELL/PUT is selected from the larger weighted directional total.
-- Minimum weighted score: 40/100.
-- DI/fractal disagreement is **not** an automatic WAIT rule. The dashboard identifies disagreement as lower confidence; other indicator points can still qualify the overall weighted score.
-- No separate minimum DI spread, indicator-alignment count, or Aroon+OsMA/Alligator confirmation gate blocks an otherwise qualifying weighted score.
-- The ADX main line is not used; only +DI and -DI are considered.
-- Aroon and OsMA preserve the one-minute reference lookback and scale with the selected timeframe.
+- Wide DI separation (15+) that is expanding with aligned momentum produces **BIG X INCOMING** and a higher-quality setup.
+- A small developing X remains eligible to pass the agreement judge, but receives a shorter recommended duration and a reversal caution.
+- Weakening or reversing DI momentum raises the caution level.
+- Duration guidance is informational only. It does not execute trades or guarantee a trade outcome.
 
-## Safety and live data
+## Aroon and OsMA settings
+
+The original one-minute reference settings are Aroon 10 and OsMA 10 / 20 / 10. Periods scale proportionally with selected candle timeframe (with a minimum period of 2).
+
+## Live data and safety
 
 - Signal-only mode; automatic execution is hard-disabled.
 - No synthetic candles are generated. Signals use available Pocket Option feed data.
 - The broker asset catalog is loaded dynamically with a seed fallback.
 - Set `PO_AUTH_JSON` in the Render environment; credentials are not committed.
-- The displayed win-probability field is uncalibrated and is not a measured historical win rate. Signals are not guarantees of profit.
+- The displayed win-probability field is explicitly uncalibrated and is not a measured historical win rate. Signals are not guarantees of profit.
