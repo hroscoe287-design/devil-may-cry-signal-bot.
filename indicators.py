@@ -55,7 +55,9 @@ def directional_indicators(df, n=14):
     smooth_tr = tr.ewm(alpha=1/n, adjust=False, min_periods=n).mean()
     plus_di = 100 * plus_dm.ewm(alpha=1/n, adjust=False, min_periods=n).mean() / smooth_tr.replace(0, np.nan)
     minus_di = 100 * minus_dm.ewm(alpha=1/n, adjust=False, min_periods=n).mean() / smooth_tr.replace(0, np.nan)
-    return plus_di, minus_di
+    dx = 100 * (plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, np.nan)
+    adx = dx.ewm(alpha=1/n, adjust=False, min_periods=n).mean()
+    return plus_di, minus_di, adx
 
 def fractals(df, period=3):
     # A period of 3 means three candles on each side: a seven-candle pivot.
@@ -131,7 +133,7 @@ def calculate(candles, tf):
     macd_line, macd_signal, macd_hist = macd(c, 12, 26, 9)
     rsi5 = rsi(c, 5)
     ema9, ema21 = ema(c, 9), ema(c, 21)
-    plus_di, minus_di = directional_indicators(df)
+    plus_di, minus_di, adx = directional_indicators(df)
     fractal_period = 3
     up_arrow, down_arrow = fractals(df, fractal_period)
     early_up_arrow, early_down_arrow = early_fractals(df, fractal_period)
@@ -174,7 +176,7 @@ def calculate(candles, tf):
         "macd_hist": last(macd_hist), "macd_hist_prev": prev(macd_hist),
         "ema9": last(ema9), "ema21": last(ema21),
         "rsi5": last(rsi5),
-        "plus_di": plus_now, "minus_di": minus_now,
+        "plus_di": plus_now, "minus_di": minus_now, "adx": last(adx),
         "plus_di_prev": plus_prev, "minus_di_prev": minus_prev,
         "di_spread": di_spread, "di_spread_prev": di_spread_prev,
         "di_velocity": di_velocity, "di_acceleration": di_acceleration,
