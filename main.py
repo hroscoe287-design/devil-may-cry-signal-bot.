@@ -21,12 +21,13 @@ state = {
     "indicators": {},
 }
 def candle_capacity(tf_seconds):
-    # Match the capped fast-chart Aroon/OsMA settings in indicators.calculate.
-    scale = 60.0 / max(1.0, float(tf_seconds))
-    aroon_period = min(14, max(2, int(10 * scale + 0.5)))
-    osma_fast = min(6, max(2, int(10 * scale + 0.5)))
-    osma_slow = max(osma_fast + 1, min(13, max(2, int(20 * scale + 0.5))))
-    osma_signal = min(5, max(2, int(10 * scale + 0.5)))
+    # Keep enough real candles for the same timeframe-scaled Aroon/OsMA
+    # periods used by indicators.calculate (1m baseline: 10 / 10-20-10).
+    scale = max(1.0, float(tf_seconds)) / 60.0
+    aroon_period = max(2, int(10 * scale + 0.5))
+    osma_fast = max(2, int(10 * scale + 0.5))
+    osma_slow = max(osma_fast + 1, int(20 * scale + 0.5))
+    osma_signal = max(2, int(10 * scale + 0.5))
     required = max(25, aroon_period + 1, osma_slow + osma_signal + 5)
     return max(300, required + 50)
 
