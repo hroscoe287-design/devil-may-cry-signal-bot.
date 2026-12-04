@@ -30,16 +30,6 @@ def macd(close, fast=12, slow=26, signal=9):
     signal_line = ema(line, signal)
     return line, signal_line, line-signal_line
 
-def rsi(close, period=5):
-    delta = close.diff()
-    gain = delta.clip(lower=0).ewm(alpha=1/period, adjust=False, min_periods=period).mean()
-    loss = (-delta.clip(upper=0)).ewm(alpha=1/period, adjust=False, min_periods=period).mean()
-    rs = gain / loss.replace(0, np.nan)
-    out = 100 - (100 / (1 + rs))
-    out = out.mask((loss == 0) & (gain > 0), 100)
-    out = out.mask((gain == 0) & (loss > 0), 0)
-    return out
-
 def atr(df, n=14):
     pc = df.close.shift()
     tr = pd.concat([df.high-df.low, (df.high-pc).abs(), (df.low-pc).abs()], axis=1).max(axis=1)
@@ -150,7 +140,6 @@ def calculate(candles, tf):
     au, ad = aroon(df, aroon_n)
     om, oms, oh = osma(c, osma_fast, osma_slow, osma_signal)
     macd_line, macd_signal, macd_hist = macd(c, 12, 26, 9)
-    rsi5 = rsi(c, 5)
     ema9, ema21 = ema(c, 9), ema(c, 21)
     plus_di, minus_di, adx = directional_indicators(df)
     vi_plus, vi_minus = vortex(df, vortex_n)
@@ -195,7 +184,6 @@ def calculate(candles, tf):
         "macd_line": last(macd_line), "macd_signal": last(macd_signal),
         "macd_hist": last(macd_hist), "macd_hist_prev": prev(macd_hist),
         "ema9": last(ema9), "ema21": last(ema21),
-        "rsi5": last(rsi5),
         "plus_di": plus_now, "minus_di": minus_now, "adx": last(adx),
         "vortex_plus": last(vi_plus), "vortex_minus": last(vi_minus),
         "vortex_plus_prev": prev(vi_plus), "vortex_minus_prev": prev(vi_minus),
