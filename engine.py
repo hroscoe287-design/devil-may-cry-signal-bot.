@@ -5,7 +5,7 @@ class DMCSignalEngine:
     WEIGHTS = {
         "DI direction": 10,
         "DI crossover": 10,
-        "DI wide X strength": 18,
+        "DI wide X strength": 15,
         "Confirmed fractal": 20,
         "Aroon": 9,
         "OsMA": 9,
@@ -13,7 +13,7 @@ class DMCSignalEngine:
         "EMA alignment": 5,
         "MACD": 4,
         "RSI": 3,
-        "Candle quality / fakeout protection": 5,
+        "Candle quality / fakeout protection": 8,
     }
     DIRECTIONAL_GROUP = (
         "DI Engine", "Fractal", "Aroon", "OsMA", "Williams Alligator"
@@ -148,7 +148,7 @@ class DMCSignalEngine:
         # after one closed right-side candle. It is NOT a confirmed fractal.
         # Once the full three-candle right wing closes, award the full 17 points.
         fractal_display_side = fractal_side if fractal_side != "WAIT" else early_fractal_side
-        fractal_points = 20.0 if fractal_side != "WAIT" else 6.0 if early_fractal_side != "WAIT" else 0.0
+        fractal_points = 20.0 if fractal_side != "WAIT" else (12.0 if di_early_fractal_agree else 8.0) if early_fractal_side != "WAIT" else 0.0
         fractal_detail = (
             f"CONFIRMED period-3 {fractal_side}; DI agreement {di_fractal_agree}"
             if fractal_side != "WAIT" else
@@ -162,8 +162,8 @@ class DMCSignalEngine:
         award("DI direction", di_side, 10.0 if di_side != "WAIT" else 0.0,
               f"+DI {plus_di}; -DI {minus_di}; leader {di_side}")
         award("DI crossover", di_side if di_crossed else "WAIT",
-              10.0 if di_crossed else 0.0,
-              f"DI lines crossed on latest update: {di_crossed}; leader {di_side}")
+              10.0 if di_crossed else 7.0 if (di_side != "WAIT" and velocity_side == di_side and di_spread_widening_now) else 0.0,
+              f"DI crossed on latest update: {di_crossed}; sustained crossover/widening: {di_side != \"WAIT\" and velocity_side == di_side and di_spread_widening_now}; leader {di_side}")
         award("Confirmed fractal", fractal_display_side, fractal_points, fractal_detail)
 
         # The wide-X component scores separation and its development together.
@@ -190,9 +190,9 @@ class DMCSignalEngine:
         # score below a genuinely wide X. This keeps small-X signals eligible
         # while communicating their greater reversal exposure.
         separation_points = (
-            min(10.0, raw_separation_points)
+            min(8.0, raw_separation_points)
             if abs(spread or 0.0) < 8.0
-            else min(18.0, raw_separation_points)
+            else min(15.0, raw_separation_points)
         )
         award("DI wide X strength", di_side, separation_points,
               f"DI spread {spread}; widening {di_spread_widening_now}; velocity {velocity}; acceleration {acceleration}")
@@ -294,7 +294,7 @@ class DMCSignalEngine:
             di_side != "WAIT" and candle_side == di_side and body_ratio >= 0.35 and
             wick_ratio is not None and wick_ratio <= 0.55 and abs(spread or 0.0) >= self.MIN_DI_SPREAD
         )
-        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 5 if fakeout_ok else 0,
+        award("Candle quality / fakeout protection", di_side if fakeout_ok else "WAIT", 8 if fakeout_ok else 0,
               f"body ratio {body_ratio:.2f} | opposing wick {wick_ratio} | clean candle {fakeout_ok}")
 
         # Count only the five primary directional families, not the extra
