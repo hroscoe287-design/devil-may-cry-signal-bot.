@@ -3,10 +3,10 @@ class DMCSignalEngine:
 
     # Individual indicator scores; maxima sum to exactly 100.
     WEIGHTS = {
-        "DI direction": 12,
-        "DI crossover": 6,
+        "DI direction": 13,
+        "DI crossover": 8,
         "DI wide X strength": 18,
-        "Confirmed fractal": 24,
+        "Confirmed fractal": 21,
         "Aroon": 12,
         "OsMA": 13,
         "Williams Alligator": 8,
@@ -137,7 +137,7 @@ class DMCSignalEngine:
         # after one closed right-side candle. It is NOT a confirmed fractal.
         # Once the full three-candle right wing closes, award the full 24 points.
         fractal_display_side = fractal_side if fractal_side != "WAIT" else early_fractal_side
-        fractal_points = 24.0 if di_fractal_agree else 8.0 if di_early_fractal_agree else 0.0
+        fractal_points = 21.0 if di_fractal_agree else 7.0 if di_early_fractal_agree else 0.0
         fractal_detail = (
             f"CONFIRMED period-3 {fractal_side}; DI agreement {di_fractal_agree}"
             if fractal_side != "WAIT" else
@@ -148,10 +148,10 @@ class DMCSignalEngine:
         )
 
         # DI direction and fractal confirmation are separate visible score rows.
-        award("DI direction", di_side, 12.0 if di_side != "WAIT" else 0.0,
+        award("DI direction", di_side, 13.0 if di_side != "WAIT" else 0.0,
               f"+DI {plus_di}; -DI {minus_di}; leader {di_side}")
         award("DI crossover", di_side if di_crossed else "WAIT",
-              6.0 if di_crossed else 0.0,
+              8.0 if di_crossed else 0.0,
               f"DI lines crossed on latest update: {di_crossed}; leader {di_side}")
         award("Confirmed fractal", fractal_display_side, fractal_points, fractal_detail)
 
