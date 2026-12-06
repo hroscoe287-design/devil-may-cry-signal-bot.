@@ -1,8 +1,8 @@
 import unittest
+import pandas as pd
 
 from engine import DMCSignalEngine
 from indicators import bollinger
-import pandas as pd
 
 
 class BollingerJudgmentTests(unittest.TestCase):
@@ -24,6 +24,9 @@ class BollingerJudgmentTests(unittest.TestCase):
             "bollinger_expanding": True, "bollinger_squeeze": False,
             "bollinger_false_breakout_side": None,
             "bollinger_period": 10, "bollinger_deviation": 1.9,
+            "ema9": 3.0, "ema21": 2.0, "macd_hist": 0.9,
+            "candle_direction": "CALL", "candle_body_ratio": 0.6,
+            "opposing_wick_ratio": 0.2,
         }
 
     def evaluate(self, **overrides):
@@ -31,24 +34,27 @@ class BollingerJudgmentTests(unittest.TestCase):
         values.update(overrides)
         return self.engine.evaluate({"ready": True, "values": values})
 
-    def test_bollinger_has_ten_base_points(self):
+    def test_bollinger_has_twelve_budgeted_points(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
-        self.assertEqual(vote["points"], 10)
-        self.assertEqual(vote["max_points"], 10)
+        self.assertEqual(vote["points"], 12)
+        self.assertEqual(vote["max_points"], 12)
         self.assertEqual(vote["direction"], "CALL")
+        self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
 
-    def test_expansion_and_middle_alignment_add_three_bounded_points(self):
+    def test_expansion_is_inside_bollinger_budget(self):
         result = self.evaluate()
-        self.assertEqual(result["bollinger_dynamic_adjustment"], 3)
-        self.assertEqual(result["bollinger_adjustment_side"], "CALL")
+        vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
+        self.assertEqual(vote["points"], 12)
+        self.assertLessEqual(result["score"], 100)
 
-    def test_false_breakout_subtracts_three_from_failed_direction(self):
-        result = self.evaluate(bollinger_false_breakout_side="PUT")
-        self.assertEqual(result["bollinger_dynamic_adjustment"], -3)
-        self.assertEqual(result["bollinger_adjustment_side"], "CALL")
+    def test_false_breakout_does_not_reward_failed_direction(self):
+        result = self.evaluate(bollinger_false_breakout_side="CALL")
+        vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
+        self.assertEqual(vote["points"], 0)
+        self.assertEqual(vote["max_points"], 12)
 
-    def test_squeeze_does_not_create_directional_vote_or_bonus(self):
+    def test_squeeze_does_not_create_directional_vote(self):
         result = self.evaluate(
             bollinger_position="ABOVE_MIDDLE",
             bollinger_expanding=False,
@@ -58,7 +64,6 @@ class BollingerJudgmentTests(unittest.TestCase):
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
         self.assertEqual(vote["direction"], "WAIT")
         self.assertEqual(vote["points"], 0)
-        self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
         self.assertTrue(result["bollinger_squeeze"])
 
     def test_settings_are_ten_period_and_one_point_nine(self):
