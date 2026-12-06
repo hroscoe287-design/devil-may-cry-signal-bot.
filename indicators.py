@@ -81,6 +81,15 @@ def early_fractals(df, period=3):
         down_arrow = bool(pl == lows.min() and (lows == pl).sum() == 1)
     return up_arrow, down_arrow
 
+def bollinger(close, period=10, deviation=1.9):
+    """Bollinger Bands using a 10-period SMA and population standard deviation."""
+    middle = close.rolling(period, min_periods=period).mean()
+    sigma = close.rolling(period, min_periods=period).std(ddof=0)
+    upper = middle + deviation * sigma
+    lower = middle - deviation * sigma
+    return upper, middle, lower
+
+
 def vortex(df, period=9):
     """Vortex Indicator: rolling positive/negative movement over true range."""
     high, low = df.high.astype(float), df.low.astype(float)
@@ -144,6 +153,10 @@ def calculate(candles, tf):
     ema9, ema21 = ema(c, 9), ema(c, 21)
     plus_di, minus_di, adx = directional_indicators(df)
     vi_plus, vi_minus = vortex(df, vortex_n)
+    bb_period, bb_deviation = 10, 1.9
+    bb_upper, bb_middle, bb_lower = bollinger(c, bb_period, bb_deviation)
+    bb_width_series = (bb_upper - bb_lower) / bb_middle.abs().replace(0, np.nan)
+    bb_width_median = bb_width_series.rolling(20, min_periods=10).median()
     fractal_period = 3
     up_arrow, down_arrow = fractals(df, fractal_period)
     early_up_arrow, early_down_arrow = early_fractals(df, fractal_period)
@@ -170,6 +183,39 @@ def calculate(candles, tf):
     else:
         opposing_wick = candle_range
     wick_ratio = opposing_wick/candle_range
+
+    # Bollinger state uses the latest closed candle, matching candle-quality timing.
+    bb_close = float(c.iloc[quality_idx])
+    bb_upper_now = float(bb_upper.iloc[quality_idx]) if pd.notna(bb_upper.iloc[quality_idx]) else None
+    bb_middle_now = float(bb_middle.iloc[quality_idx]) if pd.notna(bb_middle.iloc[quality_idx]) else None
+    bb_lower_now = float(bb_lower.iloc[quality_idx]) if pd.notna(bb_lower.iloc[quality_idx]) else None
+    bb_width_now = float(bb_width_series.iloc[quality_idx]) if pd.notna(bb_width_series.iloc[quality_idx]) else None
+    bb_prev_idx = quality_idx - 1
+    bb_width_prev = float(bb_width_series.iloc[bb_prev_idx]) if pd.notna(bb_width_series.iloc[bb_prev_idx]) else None
+    bb_middle_prev = float(bb_middle.iloc[bb_prev_idx]) if pd.notna(bb_middle.iloc[bb_prev_idx]) else None
+    bb_upper_prev = float(bb_upper.iloc[bb_prev_idx]) if pd.notna(bb_upper.iloc[bb_prev_idx]) else None
+    bb_lower_prev = float(bb_lower.iloc[bb_prev_idx]) if pd.notna(bb_lower.iloc[bb_prev_idx]) else None
+    bb_close_prev = float(c.iloc[bb_prev_idx])
+    bb_middle_slope = (bb_middle_now - bb_middle_prev) if bb_middle_now is not None and bb_middle_prev is not None else None
+    bb_expanding = bool(bb_width_now is not None and bb_width_prev is not None and bb_width_now > bb_width_prev * 1.05)
+    bb_median_now = float(bb_width_median.iloc[quality_idx]) if pd.notna(bb_width_median.iloc[quality_idx]) else None
+    bb_squeeze = bool(bb_width_now is not None and bb_median_now is not None and bb_width_now <= bb_median_now * 0.75)
+    bb_false_breakout_side = None
+    if bb_upper_prev is not None and bb_lower_prev is not None and bb_upper_now is not None and bb_lower_now is not None:
+        if bb_close_prev > bb_upper_prev and bb_close <= bb_upper_now:
+            bb_false_breakout_side = "PUT"
+        elif bb_close_prev < bb_lower_prev and bb_close >= bb_lower_now:
+            bb_false_breakout_side = "CALL"
+    if bb_upper_now is not None and bb_close > bb_upper_now:
+        bb_position = "ABOVE_UPPER"
+    elif bb_lower_now is not None and bb_close < bb_lower_now:
+        bb_position = "BELOW_LOWER"
+    elif bb_middle_now is not None and bb_close >= bb_middle_now:
+        bb_position = "ABOVE_MIDDLE"
+    elif bb_middle_now is not None:
+        bb_position = "BELOW_MIDDLE"
+    else:
+        bb_position = "WARMING_UP"
 
     plus_now, minus_now = last(plus_di), last(minus_di)
     plus_prev, minus_prev = prev(plus_di), prev(minus_di)
@@ -198,6 +244,12 @@ def calculate(candles, tf):
         "vortex_plus_prev": prev(vi_plus), "vortex_minus_prev": prev(vi_minus),
         "vortex_spread": (last(vi_plus)-last(vi_minus)) if last(vi_plus) is not None and last(vi_minus) is not None else None,
         "vortex_spread_prev": (prev(vi_plus)-prev(vi_minus)) if prev(vi_plus) is not None and prev(vi_minus) is not None else None,
+        "bollinger_upper": bb_upper_now, "bollinger_middle": bb_middle_now, "bollinger_lower": bb_lower_now,
+        "bollinger_period": bb_period, "bollinger_deviation": bb_deviation,
+        "bollinger_width": bb_width_now, "bollinger_width_prev": bb_width_prev,
+        "bollinger_middle_slope": bb_middle_slope, "bollinger_expanding": bb_expanding,
+        "bollinger_squeeze": bb_squeeze, "bollinger_position": bb_position,
+        "bollinger_false_breakout_side": bb_false_breakout_side,
         "plus_di_prev": plus_prev, "minus_di_prev": minus_prev,
         "di_spread": di_spread, "di_spread_prev": di_spread_prev,
         "di_velocity": di_velocity, "di_acceleration": di_acceleration,
