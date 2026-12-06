@@ -11,6 +11,7 @@ class DMCSignalEngine:
         "OsMA": 15,
         "Vortex": 10,
         "Williams Alligator": 10,
+        "Bollinger Bands": 10,
     }
 
     @staticmethod
@@ -103,6 +104,66 @@ class DMCSignalEngine:
         vortex_points = (10 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0)
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 9)} | wider spread = stronger vote")
+        # Bollinger Bands: 10-point directional vote, plus a bounded market-regime
+        # adjustment to the side total. A squeeze is a breakout watch, not a direction.
+        bb_upper, bb_middle, bb_lower = (v.get("bollinger_upper"), v.get("bollinger_middle"),
+                                         v.get("bollinger_lower"))
+        price = v.get("price")
+        middle_slope = v.get("bollinger_middle_slope")
+        bb_position = v.get("bollinger_position", "WARMING_UP")
+        bb_side = "WAIT"
+        if price is not None and bb_middle is not None and middle_slope is not None:
+            if bb_position == "ABOVE_UPPER":
+                bb_side = "CALL"
+            elif bb_position == "BELOW_LOWER":
+                bb_side = "PUT"
+            elif price > bb_middle and middle_slope > 0:
+                bb_side = "CALL"
+            elif price < bb_middle and middle_slope < 0:
+                bb_side = "PUT"
+        bb_false_side = v.get("bollinger_false_breakout_side")
+        bb_squeeze = bool(v.get("bollinger_squeeze"))
+        bb_expanding = bool(v.get("bollinger_expanding"))
+        bb_points = 10 if bb_side != "WAIT" else 0
+        award("Bollinger Bands", bb_side, bb_points,
+              f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
+              f"position {bb_position} | expanding {bb_expanding} | squeeze {bb_squeeze} | "
+              f"false-breakout reversal {bb_false_side or 'none'}")
+
+        # Bounded dynamic adjustment (maximum +/-3 points) modifies the overall
+        # directional confluence: expansion +2, middle-band trend alignment +1,
+        # while a failed outside-band breakout subtracts 3 from its failed side.
+        dynamic_side, dynamic_adjustment = bb_side, 0.0
+        if bb_false_side in ("CALL", "PUT"):
+            dynamic_side = "PUT" if bb_false_side == "CALL" else "CALL"
+            dynamic_adjustment = -3.0
+            failed_breakout_side = "CALL" if dynamic_side == "PUT" else "PUT"
+            adjustment_detail = f"false breakout: -3 from failed {failed_breakout_side} breakout"
+        elif bb_side != "WAIT":
+            if bb_expanding and bb_position in ("ABOVE_UPPER", "BELOW_LOWER"):
+                dynamic_adjustment += 2.0
+            if ((bb_side == "CALL" and price is not None and bb_middle is not None and
+                 price > bb_middle and (middle_slope or 0) > 0) or
+                (bb_side == "PUT" and price is not None and bb_middle is not None and
+                 price < bb_middle and (middle_slope or 0) < 0)):
+                dynamic_adjustment += 1.0
+            adjustment_detail = ("band expansion +2; middle-band alignment +1"
+                                 if dynamic_adjustment == 3 else
+                                 "band expansion +2" if dynamic_adjustment == 2 else
+                                 "middle-band alignment +1" if dynamic_adjustment == 1 else
+                                 "no additional confirmation")
+        else:
+            adjustment_detail = "squeeze: breakout watch; no directional bonus"
+        dynamic_adjustment = self._clamp(dynamic_adjustment, -3.0, 3.0)
+        if dynamic_side == "CALL":
+            call += dynamic_adjustment
+        elif dynamic_side == "PUT":
+            put += dynamic_adjustment
+        votes.append({"indicator": "Bollinger Dynamic Adjustment",
+                      "direction": dynamic_side if dynamic_adjustment else "WAIT",
+                      "points": dynamic_adjustment, "max_points": 3,
+                      "detail": adjustment_detail})
+
         # Alligator contributes trend order plus mouth expansion.
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
         alligator_side = "WAIT"
@@ -132,10 +193,16 @@ class DMCSignalEngine:
             "call_score": round(call, 1), "put_score": round(put, 1),
             "score_threshold": 55, "directional_margin": round(abs(call - put), 1),
             "aligned_components": aligned,
-            "reason": (f"{aligned}/9 scored components favor {side}; independent weighted scoring"
+            "reason": (f"{aligned}/10 scored components favor {side}; Bollinger market-regime adjustment included"
                        if signal != "WAIT" else
                        f"WAIT: leading side has {round(score, 1)}/55 points; indicators still accumulate independently"),
             "votes": votes, "automatic_execution": False, "mode": "SIGNAL_ONLY",
+            "bollinger_dynamic_adjustment": round(dynamic_adjustment, 1),
+            "bollinger_adjustment_side": dynamic_side if dynamic_adjustment else "WAIT",
+            "bollinger_squeeze": bb_squeeze,
+            "bollinger_expanding": bb_expanding,
+            "bollinger_false_breakout_side": bb_false_side,
             "settings": {k: v[k] for k in ("fractal_period", "aroon_period", "osma_fast",
-                         "osma_slow", "osma_signal_period", "vortex_period") if k in v},
+                         "osma_slow", "osma_signal_period", "vortex_period",
+                         "bollinger_period", "bollinger_deviation") if k in v},
         }
