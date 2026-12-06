@@ -2,56 +2,63 @@
 
 Independent Pocket Option signal-only service. Automatic execution is hard-disabled.
 
-## Original eight-indicator agreement judge
+## Fixed 100-point judgment system
 
-Dante evaluates eight directional indicator families, one vote per family:
+Dante uses a fixed 100-point weighted budget. The maximum point allocations are:
 
-1. ADX / DI — primary directional leader; +DI over -DI = CALL/BUY, -DI over +DI = PUT/SELL. ADX main line is used only as an activity check and is not plotted as a signal line.
-2. Fractal — downward/lower arrow = bullish CALL/BUY; upward/upper arrow = bearish PUT/SELL. Period 3 confirmed fractals; early candidates are labelled provisional.
-3. Williams Alligator — Lips/Teeth/Jaw alignment.
-4. Aroon — paired with OsMA; they vote only when both agree.
-5. OsMA — paired with Aroon; they vote only when both agree.
-6. EMA 9/21 alignment.
-7. MACD histogram direction.
-8. RSI(5) directional band.
+| Component | Maximum |
+|---|---:|
+| ADX/DI direction and strength | 15 |
+| DI separation / X width | 10 |
+| DI velocity | 7 |
+| DI acceleration | 3 |
+| Confirmed Fractal (period 3) | 20 |
+| **Primary Fractal + ADX/DI strategy** | **55** |
+| Williams Alligator | 10 |
+| Bollinger Bands | 12 |
+| Vortex (period 9) | 9 |
+| Aroon Up/Down | 5 |
+| OsMA | 5 |
+| EMA 9/21 | 2 |
+| MACD histogram | 2 |
+| **Total** | **100** |
 
-Each agreeing indicator contributes one of eight votes (12.5 percentage points). The score is agreement count / 8, expressed as a percentage. Aroon and OsMA remain two visible indicator votes, but both abstain unless the pair agrees; they are not allowed to contradict one another or independently veto the primary DI direction.
+The score for either direction is capped at 100. There are no bonus points outside the table. Bollinger expansion and trend alignment are scored inside its 12-point allocation; a failed breakout cannot earn points for the failed direction.
 
-### Agreement levels
+### Primary Fractal + ADX/DI strategy
 
-- 8/8 = UNANIMOUS — 100%
-- 7/8 = EXTREME CONFLUENCE — 87.5%
-- 6/8 = STRONG CONFLUENCE — 75%
-- 5/8 = CONFIRMED — 62.5% (minimum qualifying agreement)
-- 4/8 or fewer = WAIT
+- +DI above -DI favors CALL/BUY; -DI above +DI favors PUT/SELL.
+- ADX measures trend strength; the ADX main line is not plotted as a directional signal line.
+- DI separation, velocity, and acceleration measure the size and development of the X.
+- A wide, expanding X receives more DI points than a narrow or weakening X.
+- Period-3 confirmed fractals: lower/down arrow = bullish CALL/BUY; upper/up arrow = bearish PUT/SELL.
+- The Fractal + ADX/DI components together have exactly 55 points.
 
-The selected signal direction follows the primary DI leader. A valid direction requires at least 5/8 votes; 7/8 and 8/8 are the strongest agreement levels. The displayed score is indicator agreement, not a measured win probability.
+### Supporting indicators
 
-## DI crossover strength and duration guidance
+- Williams Alligator scores trend order and expanding mouth.
+- Bollinger Bands use period 10, SMA, close price, and 1.9 standard deviations. Expansion and middle-band alignment fit within its 12-point cap; a squeeze is a watch state, not a direction.
+- Vortex uses period 9. The +VI/−VI spread controls the strength of its 9-point vote.
+- Aroon and OsMA are a confirmation pair. They earn their 5 points each only when they agree; mixed readings earn no pair points and do not veto the primary Fractal/DI setup.
+- EMA 9/21 and MACD histogram provide small supporting votes.
 
-- Wide DI separation (15+) that is expanding with aligned momentum produces **BIG X INCOMING** and a higher-quality setup.
-- A small developing X remains eligible to pass the agreement judge, but receives a shorter recommended duration and a reversal caution.
-- Weakening or reversing DI momentum raises the caution level.
-- Duration guidance is informational only. It does not execute trades or guarantee a trade outcome.
+### Candle quality and fakeout protection
 
-## Aroon and OsMA settings
+Candle quality and rejection-wick checks are safeguards, not extra points. A very small candle body or an extreme opposing wick blocks the signal while leaving the indicator score visible for diagnosis. A candle that points against the leading setup raises the fakeout caution.
 
-The original one-minute reference settings are Aroon 10 and OsMA 10 / 20 / 10. Periods scale proportionally with selected candle timeframe (with a minimum period of 2).
+## Signal grades
 
-## Live data and safety
+- 0–69: NOT STRONG
+- 70–74: GOOD
+- 75–79: GREAT
+- 80–89: EXCELLENT
+- 90–100: DEVIL TRIGGER
 
-- Signal-only mode; automatic execution is hard-disabled.
+A score is a weighted indicator-confluence score, not a measured win probability or a guarantee of profit.
+
+## Settings and live data
+
+- Aroon and OsMA retain the one-minute reference settings of Aroon 10 and OsMA 10 / 20 / 10; periods scale with selected candle timeframe, with a minimum period of 2.
 - No synthetic candles are generated. Signals use available Pocket Option feed data.
-- The broker asset catalog is loaded dynamically with a seed fallback.
 - Set `PO_AUTH_JSON` in the Render environment; credentials are not committed.
-- The displayed win-probability field is explicitly uncalibrated and is not a measured historical win rate. Signals are not guarantees of profit.
-
-
-## Bollinger Bands judgment integration
-
-- Settings: period 10, SMA, close price, standard-deviation multiplier 1.9.
-- Bollinger Bands add a directional vote worth up to 10 points when price position and middle-band slope establish a direction.
-- A confirmed close outside the upper/lower band can vote with the breakout direction; otherwise the middle-band position and slope must agree.
-- Dynamic market-regime adjustment is bounded to +/-3 points: expanding bands can add up to 2 points to a confirmed breakout direction, middle-band trend alignment adds 1 point, and a failed outside-band breakout subtracts 3 points from the failed breakout direction.
-- A narrow band squeeze is a breakout watch only; it does not invent a BUY/SELL direction.
-- Band values and state are calculated from the latest closed candle. This is a confirmation aid, not a guarantee or a standalone trade instruction.
+- Signal-only mode; automatic execution is hard-disabled.
