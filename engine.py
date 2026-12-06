@@ -109,10 +109,11 @@ class DMCSignalEngine:
         bb_squeeze = bool(v.get("bollinger_squeeze"))
         bb_false_side = v.get("bollinger_false_breakout_side")
         bb_points = 0.0
-        if bb_side != "WAIT":
+        if bb_false_side in ("CALL", "PUT"):
+            # A rejected band breakout is a warning, not a fresh directional vote.
+            bb_side = "WAIT"
+        elif bb_side != "WAIT":
             bb_points = 8.0 + (4.0 if bb_expanding else 0.0)
-        if bb_false_side in ("CALL", "PUT") and bb_side == bb_false_side:
-            bb_points = 0.0
         award("Bollinger Bands", bb_side, bb_points,
               f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
               f"position {bb_position} | expanding {bb_expanding} | squeeze {bb_squeeze} | "
