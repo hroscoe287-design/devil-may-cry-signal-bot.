@@ -133,10 +133,8 @@ class DMCSignalEngine:
                       "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT")
         widening = (aroon_spread is not None and previous_spread is not None and
                     abs(aroon_spread) > abs(previous_spread))
-        aroon_points = (5 * self._clamp(abs(aroon_spread) / 100.0) *
-                        (1.0 if widening else 0.8)) if aroon_side != "WAIT" else 0
-        award("Aroon Up / Down", aroon_side, aroon_points,
-              f"Up {au} | Down {ad} | spread {aroon_spread} | widening {widening}")
+        aroon_raw_points = (5 * self._clamp(abs(aroon_spread) / 100.0) *
+                            (1.0 if widening else 0.8)) if aroon_side != "WAIT" else 0
 
         hist, previous_hist = v.get("osma_hist"), v.get("osma_hist_prev")
         osma_side = ("CALL" if hist is not None and hist > 0 else
@@ -144,9 +142,16 @@ class DMCSignalEngine:
         strengthening = (hist is not None and previous_hist is not None and
                          ((hist > 0 and hist > previous_hist) or
                           (hist < 0 and hist < previous_hist)))
-        osma_points = (5 if strengthening else 3) if osma_side != "WAIT" else 0
+        osma_raw_points = (5 if strengthening else 3) if osma_side != "WAIT" else 0
+        aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
+        aroon_points = aroon_raw_points if aroon_osma_agree else 0
+        osma_points = osma_raw_points if aroon_osma_agree else 0
+        award("Aroon Up / Down", aroon_side, aroon_points,
+              f"Up {au} | Down {ad} | spread {aroon_spread} | widening {widening} | "
+              f"Aroon/OsMA pair {'ALIGNED' if aroon_osma_agree else 'MIXED / NO POINTS'}")
         award("OsMA", osma_side, osma_points,
-              f"Histogram {hist} | previous {previous_hist}; supporting confirmation only")
+              f"Histogram {hist} | previous {previous_hist}; paired confirmation only | "
+              f"{'ALIGNED' if aroon_osma_agree else 'MIXED / NO POINTS'}")
 
         ema9, ema21 = v.get("ema9"), v.get("ema21")
         ema_side = ("CALL" if ema9 is not None and ema21 is not None and ema9 > ema21 else
