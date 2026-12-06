@@ -110,14 +110,13 @@ def vortex(df, period=9):
 def calculate(candles, tf):
     # Preserve the original 1-minute settings and scale periods proportionally
     # with chart candle duration so each setting covers a similar wall-clock span.
-    # Example: 10s -> Aroon 2 / OsMA 2-3-2; 1m -> 10 / 10-20-10;
-    # 5m -> 50 / 50-100-50. Aroon requires a minimum period of 2.
+    # Aroon is fixed at period 3 on every chart timeframe; OsMA scales from its 1m baseline.
     selected_tf_seconds = max(1.0, float(tf))
     reference_tf_seconds = 60.0
     scale = selected_tf_seconds / reference_tf_seconds
     available = len(candles)
     scaled_period = lambda base: max(2, int(base * scale + 0.5))
-    aroon_n = scaled_period(10)
+    aroon_n = 3
     osma_fast = scaled_period(10)
     osma_slow = max(osma_fast + 1, scaled_period(20))
     osma_signal = scaled_period(10)
