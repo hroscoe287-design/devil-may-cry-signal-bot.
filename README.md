@@ -8,17 +8,17 @@ Dante uses a fixed 100-point weighted budget. The maximum point allocations are:
 
 | Component | Maximum |
 |---|---:|
-| ADX/DI direction and strength | 15 |
-| DI separation / X width | 10 |
+| ADX/DI direction and strength | 20 |
+| DI separation / X width | 15 |
 | DI velocity | 7 |
 | DI acceleration | 3 |
-| Confirmed Fractal (period 3) | 20 |
-| **Primary Fractal + ADX/DI strategy** | **55** |
-| Williams Alligator | 10 |
-| Bollinger Bands | 12 |
-| Vortex (period 9) | 9 |
-| Aroon Up/Down | 5 |
-| OsMA | 5 |
+| Confirmed Fractal (period 3) | 16 |
+| **Primary Fractal + ADX/DI strategy** | **61** |
+| Williams Alligator | 9 |
+| Bollinger Bands | 10 |
+| Vortex (period 9) | 8 |
+| Aroon Up/Down | 4 |
+| OsMA | 4 |
 | EMA 9/21 | 2 |
 | MACD histogram | 2 |
 | **Total** | **100** |
@@ -32,13 +32,13 @@ The score for either direction is capped at 100. There are no bonus points outsi
 - DI separation, velocity, and acceleration measure the size and development of the X.
 - A wide, expanding X receives more DI points than a narrow or weakening X.
 - Period-3 confirmed fractals: lower/down arrow = bullish CALL/BUY; upper/up arrow = bearish PUT/SELL.
-- The Fractal + ADX/DI components together have exactly 55 points.
+- The Fractal + ADX/DI components together have exactly 61 points.
 
 ### Supporting indicators
 
 - Williams Alligator scores trend order and expanding mouth.
-- Bollinger Bands use period 10, SMA, close price, and 1.9 standard deviations. Expansion and middle-band alignment fit within its 12-point cap; a squeeze is a watch state, not a direction.
-- Vortex uses period 9. The +VI/−VI spread controls the strength of its 9-point vote.
+- Bollinger Bands use period 10, SMA, close price, and 1.9 standard deviations. Expansion and middle-band alignment fit within its 10-point cap; a squeeze is a watch state, not a direction.
+- Vortex uses period 9. The +VI/−VI spread controls the strength of its 8-point vote.
 - Aroon and OsMA are a confirmation pair. They earn their 5 points each only when they agree; mixed readings earn no pair points and do not veto the primary Fractal/DI setup.
 - EMA 9/21 and MACD histogram provide small supporting votes.
 
