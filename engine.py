@@ -108,7 +108,7 @@ class DMCSignalEngine:
         # adjustment to the side total. A squeeze is a breakout watch, not a direction.
         bb_upper, bb_middle, bb_lower = (v.get("bollinger_upper"), v.get("bollinger_middle"),
                                          v.get("bollinger_lower"))
-        price = v.get("price")
+        price = v.get("bollinger_close", v.get("price"))
         middle_slope = v.get("bollinger_middle_slope")
         bb_position = v.get("bollinger_position", "WARMING_UP")
         bb_side = "WAIT"
