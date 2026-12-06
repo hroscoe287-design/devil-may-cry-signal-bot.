@@ -2,11 +2,11 @@ class DMCSignalEngine:
     """Independent, exactly 100-point weighted confluence engine; signal-only."""
 
     WEIGHTS = {
-        "ADX DI direction / strength": 15,
-        "DI separation": 10,
+        "ADX DI direction / strength": 20,
+        "DI separation": 15,
         "DI velocity": 7,
         "DI acceleration": 3,
-        "Fractal": 20,
+        "Fractal": 16,
         "Williams Alligator": 10,
         "Bollinger Bands": 12,
         "Vortex": 9,
@@ -43,17 +43,17 @@ class DMCSignalEngine:
             votes.append({"indicator": name, "direction": side or "WAIT",
                           "points": points, "max_points": maximum, "detail": detail})
 
-        # Primary strategy: these five components total exactly 55 points.
+        # Primary strategy: these five components total exactly 61 points.
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
         di_side = ("CALL" if spread is not None and spread > 0 else
                    "PUT" if spread is not None and spread < 0 else "WAIT")
         adx = v.get("adx") or 0.0
         award("ADX DI direction / strength", di_side,
-              15 * self._clamp(adx / 25.0) if di_side != "WAIT" else 0,
+              20 * self._clamp(adx / 25.0) if di_side != "WAIT" else 0,
               f"+DI {plus_di} | -DI {minus_di} | ADX {adx}")
         award("DI separation", di_side,
-              10 * self._clamp(abs(spread or 0.0) / 25.0) if di_side != "WAIT" else 0,
+              15 * self._clamp(abs(spread or 0.0) / 25.0) if di_side != "WAIT" else 0,
               f"DI spread {spread}; wider separation earns more")
         velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
         velocity_side = ("CALL" if velocity is not None and velocity > 0 else
@@ -70,10 +70,10 @@ class DMCSignalEngine:
         # PocketOption mapping requested: upper/up fractal = bearish; lower/down = bullish.
         fractal_side = "PUT" if v.get("fractal_up_arrow") else (
                        "CALL" if v.get("fractal_down_arrow") else "WAIT")
-        award("Fractal", fractal_side, 20 if fractal_side != "WAIT" else 0,
+        award("Fractal", fractal_side, 16 if fractal_side != "WAIT" else 0,
               "Setting 3; confirmed pivot; up arrow=SELL, down arrow=BUY")
 
-        # Supporting indicators share the remaining 45 points.
+        # Supporting indicators share the remaining 39 points.
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
         alligator_side = "WAIT"
         if None not in (jaw, teeth, lips):
