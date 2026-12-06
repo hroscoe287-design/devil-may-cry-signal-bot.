@@ -7,11 +7,11 @@ class DMCSignalEngine:
         "DI velocity": 7,
         "DI acceleration": 3,
         "Fractal": 16,
-        "Williams Alligator": 10,
-        "Bollinger Bands": 12,
-        "Vortex": 9,
-        "Aroon Up / Down": 5,
-        "OsMA": 5,
+        "Williams Alligator": 9,
+        "Bollinger Bands": 10,
+        "Vortex": 8,
+        "Aroon Up / Down": 4,
+        "OsMA": 4,
         "EMA": 2,
         "MACD": 2,
     }
@@ -84,7 +84,7 @@ class DMCSignalEngine:
         mouth = abs(lips - jaw) if alligator_side != "WAIT" else 0
         previous_mouth = v.get("alligator_mouth_prev")
         expanding = previous_mouth is not None and mouth > previous_mouth
-        alligator_points = (6 + (4 if expanding else 0)) if alligator_side != "WAIT" else 0
+        alligator_points = (5 + (4 if expanding else 0)) if alligator_side != "WAIT" else 0
         award("Williams Alligator", alligator_side, alligator_points,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | expanding {expanding}")
 
@@ -113,7 +113,7 @@ class DMCSignalEngine:
             # A rejected band breakout is a warning, not a fresh directional vote.
             bb_side = "WAIT"
         elif bb_side != "WAIT":
-            bb_points = 8.0 + (4.0 if bb_expanding else 0.0)
+            bb_points = 6.0 + (4.0 if bb_expanding else 0.0)
         award("Bollinger Bands", bb_side, bb_points,
               f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
               f"position {bb_position} | expanding {bb_expanding} | squeeze {bb_squeeze} | "
@@ -123,7 +123,7 @@ class DMCSignalEngine:
         vortex_spread = vi_plus - vi_minus if vi_plus is not None and vi_minus is not None else None
         vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
                        "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
-        vortex_points = 9 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
+        vortex_points = 8 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 9)}")
 
@@ -134,7 +134,7 @@ class DMCSignalEngine:
                       "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT")
         widening = (aroon_spread is not None and previous_spread is not None and
                     abs(aroon_spread) > abs(previous_spread))
-        aroon_raw_points = (5 * self._clamp(abs(aroon_spread) / 100.0) *
+        aroon_raw_points = (4 * self._clamp(abs(aroon_spread) / 100.0) *
                             (1.0 if widening else 0.8)) if aroon_side != "WAIT" else 0
 
         hist, previous_hist = v.get("osma_hist"), v.get("osma_hist_prev")
@@ -143,7 +143,7 @@ class DMCSignalEngine:
         strengthening = (hist is not None and previous_hist is not None and
                          ((hist > 0 and hist > previous_hist) or
                           (hist < 0 and hist < previous_hist)))
-        osma_raw_points = (5 if strengthening else 3) if osma_side != "WAIT" else 0
+        osma_raw_points = (4 if strengthening else 2.4) if osma_side != "WAIT" else 0
         aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
         aroon_points = aroon_raw_points if aroon_osma_agree else 0
         osma_points = osma_raw_points if aroon_osma_agree else 0
