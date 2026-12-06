@@ -45,3 +45,13 @@ The original one-minute reference settings are Aroon 10 and OsMA 10 / 20 / 10. P
 - The broker asset catalog is loaded dynamically with a seed fallback.
 - Set `PO_AUTH_JSON` in the Render environment; credentials are not committed.
 - The displayed win-probability field is explicitly uncalibrated and is not a measured historical win rate. Signals are not guarantees of profit.
+
+
+## Bollinger Bands judgment integration
+
+- Settings: period 10, SMA, close price, standard-deviation multiplier 1.9.
+- Bollinger Bands add a directional vote worth up to 10 points when price position and middle-band slope establish a direction.
+- A confirmed close outside the upper/lower band can vote with the breakout direction; otherwise the middle-band position and slope must agree.
+- Dynamic market-regime adjustment is bounded to +/-3 points: expanding bands can add up to 2 points to a confirmed breakout direction, middle-band trend alignment adds 1 point, and a failed outside-band breakout subtracts 3 points from the failed breakout direction.
+- A narrow band squeeze is a breakout watch only; it does not invent a BUY/SELL direction.
+- Band values and state are calculated from the latest closed candle. This is a confirmation aid, not a guarantee or a standalone trade instruction.
