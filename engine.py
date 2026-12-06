@@ -6,11 +6,11 @@ class DMCSignalEngine:
         "DI separation": 15,
         "DI velocity": 7,
         "DI acceleration": 3,
-        "Fractal": 14,
-        "Williams Alligator": 9,
-        "Bollinger Bands": 10,
-        "Vortex": 8,
-        "Aroon Up / Down": 6,
+        "Fractal": 16,
+        "Williams Alligator": 8,
+        "Bollinger Bands": 7,
+        "Vortex": 7,
+        "Aroon Up / Down": 9,
         "OsMA": 4,
         "EMA": 2,
         "MACD": 2,
@@ -43,7 +43,7 @@ class DMCSignalEngine:
             votes.append({"indicator": name, "direction": side or "WAIT",
                           "points": points, "max_points": maximum, "detail": detail})
 
-        # Primary strategy: these five components total exactly 59 points.
+        # Primary strategy: these five components total exactly 61 points.
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
         di_side = ("CALL" if spread is not None and spread > 0 else
@@ -70,10 +70,10 @@ class DMCSignalEngine:
         # PocketOption mapping requested: upper/up fractal = bearish; lower/down = bullish.
         fractal_side = "PUT" if v.get("fractal_up_arrow") else (
                        "CALL" if v.get("fractal_down_arrow") else "WAIT")
-        award("Fractal", fractal_side, 14 if fractal_side != "WAIT" else 0,
+        award("Fractal", fractal_side, 16 if fractal_side != "WAIT" else 0,
               "Setting 3; confirmed pivot; up arrow=SELL, down arrow=BUY")
 
-        # Supporting indicators share the remaining 41 points.
+        # Supporting indicators share the remaining 39 points.
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
         alligator_side = "WAIT"
         if None not in (jaw, teeth, lips):
@@ -84,11 +84,11 @@ class DMCSignalEngine:
         mouth = abs(lips - jaw) if alligator_side != "WAIT" else 0
         previous_mouth = v.get("alligator_mouth_prev")
         expanding = previous_mouth is not None and mouth > previous_mouth
-        alligator_points = (5 + (4 if expanding else 0)) if alligator_side != "WAIT" else 0
+        alligator_points = (5 + (3 if expanding else 0)) if alligator_side != "WAIT" else 0
         award("Williams Alligator", alligator_side, alligator_points,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | expanding {expanding}")
 
-        # Bollinger's full 12-point budget includes trend position and volatility
+        # Bollinger's 7-point budget includes trend position and volatility
         # confirmation. No separate bonus can push the 100-point system over budget.
         bb_upper, bb_middle, bb_lower = (v.get("bollinger_upper"), v.get("bollinger_middle"),
                                          v.get("bollinger_lower"))
@@ -113,7 +113,7 @@ class DMCSignalEngine:
             # A rejected band breakout is a warning, not a fresh directional vote.
             bb_side = "WAIT"
         elif bb_side != "WAIT":
-            bb_points = 6.0 + (4.0 if bb_expanding else 0.0)
+            bb_points = 4.0 + (3.0 if bb_expanding else 0.0)
         award("Bollinger Bands", bb_side, bb_points,
               f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
               f"position {bb_position} | expanding {bb_expanding} | squeeze {bb_squeeze} | "
@@ -123,7 +123,7 @@ class DMCSignalEngine:
         vortex_spread = vi_plus - vi_minus if vi_plus is not None and vi_minus is not None else None
         vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
                        "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
-        vortex_points = 8 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
+        vortex_points = 7 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 9)}")
 
@@ -134,7 +134,7 @@ class DMCSignalEngine:
                       "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT")
         widening = (aroon_spread is not None and previous_spread is not None and
                     abs(aroon_spread) > abs(previous_spread))
-        aroon_raw_points = (6 * self._clamp(abs(aroon_spread) / 100.0) *
+        aroon_raw_points = (9 * self._clamp(abs(aroon_spread) / 100.0) *
                             (1.0 if widening else 0.8)) if aroon_side != "WAIT" else 0
 
         hist, previous_hist = v.get("osma_hist"), v.get("osma_hist_prev")
