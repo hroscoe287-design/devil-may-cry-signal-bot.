@@ -245,6 +245,7 @@ def calculate(candles, tf):
         "vortex_spread": (last(vi_plus)-last(vi_minus)) if last(vi_plus) is not None and last(vi_minus) is not None else None,
         "vortex_spread_prev": (prev(vi_plus)-prev(vi_minus)) if prev(vi_plus) is not None and prev(vi_minus) is not None else None,
         "bollinger_upper": bb_upper_now, "bollinger_middle": bb_middle_now, "bollinger_lower": bb_lower_now,
+        "bollinger_close": bb_close,
         "bollinger_period": bb_period, "bollinger_deviation": bb_deviation,
         "bollinger_width": bb_width_now, "bollinger_width_prev": bb_width_prev,
         "bollinger_middle_slope": bb_middle_slope, "bollinger_expanding": bb_expanding,
