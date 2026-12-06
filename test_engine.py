@@ -60,6 +60,14 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
         self.assertLessEqual(result["score"], 100)
 
+    def test_aroon_and_osma_only_score_when_the_pair_agrees(self):
+        result = self.evaluate(aroon_up=10.0, aroon_down=90.0)
+        aroon = next(v for v in result["votes"] if v["indicator"] == "Aroon Up / Down")
+        osma = next(v for v in result["votes"] if v["indicator"] == "OsMA")
+        self.assertEqual(aroon["points"], 0)
+        self.assertEqual(osma["points"], 0)
+        self.assertIn("MIXED / NO POINTS", aroon["detail"])
+
     def test_vortex_has_9_points_and_uses_spread_strength(self):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
