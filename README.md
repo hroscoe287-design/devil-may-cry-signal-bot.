@@ -23,7 +23,7 @@ Dante uses a fixed 100-point weighted budget. The maximum point allocations are:
 | MACD histogram | 2 |
 | **Total** | **100** |
 
-The score for either direction is capped at 100. There are no bonus points outside the table. Bollinger expansion and trend alignment are scored inside its 12-point allocation; a failed breakout cannot earn points for the failed direction.
+The score for either direction is capped at 100. There are no bonus points outside the table. Bollinger expansion and trend alignment are scored inside its 10-point allocation; a failed breakout cannot earn points for the failed direction.
 
 ### Primary Fractal + ADX/DI strategy
 
@@ -39,7 +39,7 @@ The score for either direction is capped at 100. There are no bonus points outsi
 - Williams Alligator scores trend order and expanding mouth.
 - Bollinger Bands use period 10, SMA, close price, and 1.9 standard deviations. Expansion and middle-band alignment fit within its 10-point cap; a squeeze is a watch state, not a direction.
 - Vortex uses period 9. The +VI/−VI spread controls the strength of its 8-point vote.
-- Aroon and OsMA are a confirmation pair. They earn their 5 points each only when they agree; mixed readings earn no pair points and do not veto the primary Fractal/DI setup.
+- Aroon and OsMA are a confirmation pair. They earn their 4 points each only when they agree; mixed readings earn no pair points and do not veto the primary Fractal/DI setup.
 - EMA 9/21 and MACD histogram provide small supporting votes.
 
 ### Candle quality and fakeout protection
