@@ -6,11 +6,11 @@ class DMCSignalEngine:
         "DI separation": 15,
         "DI velocity": 7,
         "DI acceleration": 3,
-        "Fractal": 16,
+        "Fractal": 14,
         "Williams Alligator": 9,
         "Bollinger Bands": 10,
         "Vortex": 8,
-        "Aroon Up / Down": 4,
+        "Aroon Up / Down": 6,
         "OsMA": 4,
         "EMA": 2,
         "MACD": 2,
@@ -43,7 +43,7 @@ class DMCSignalEngine:
             votes.append({"indicator": name, "direction": side or "WAIT",
                           "points": points, "max_points": maximum, "detail": detail})
 
-        # Primary strategy: these five components total exactly 61 points.
+        # Primary strategy: these five components total exactly 59 points.
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
         di_side = ("CALL" if spread is not None and spread > 0 else
@@ -70,10 +70,10 @@ class DMCSignalEngine:
         # PocketOption mapping requested: upper/up fractal = bearish; lower/down = bullish.
         fractal_side = "PUT" if v.get("fractal_up_arrow") else (
                        "CALL" if v.get("fractal_down_arrow") else "WAIT")
-        award("Fractal", fractal_side, 16 if fractal_side != "WAIT" else 0,
+        award("Fractal", fractal_side, 14 if fractal_side != "WAIT" else 0,
               "Setting 3; confirmed pivot; up arrow=SELL, down arrow=BUY")
 
-        # Supporting indicators share the remaining 39 points.
+        # Supporting indicators share the remaining 41 points.
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
         alligator_side = "WAIT"
         if None not in (jaw, teeth, lips):
@@ -134,7 +134,7 @@ class DMCSignalEngine:
                       "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT")
         widening = (aroon_spread is not None and previous_spread is not None and
                     abs(aroon_spread) > abs(previous_spread))
-        aroon_raw_points = (4 * self._clamp(abs(aroon_spread) / 100.0) *
+        aroon_raw_points = (6 * self._clamp(abs(aroon_spread) / 100.0) *
                             (1.0 if widening else 0.8)) if aroon_side != "WAIT" else 0
 
         hist, previous_hist = v.get("osma_hist"), v.get("osma_hist_prev")
