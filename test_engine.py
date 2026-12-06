@@ -5,108 +5,84 @@ from engine import DMCSignalEngine
 
 def sample_values(**overrides):
     values = {
-        "plus_di": 30.0, "minus_di": 10.0, "adx": 30.0,
-        "di_velocity": 0.8, "di_acceleration": 0.1,
-        "di_spread_prev": 18.0,
+        "plus_di": 30.0, "minus_di": 5.0, "adx": 25.0,
+        "di_velocity": 2.5, "di_acceleration": 1.5,
         "fractal_up_arrow": False, "fractal_down_arrow": True,
-        "fractal_early_up_arrow": False, "fractal_early_down_arrow": False,
+        "aroon_up": 100.0, "aroon_down": 0.0, "aroon_spread_prev": 90.0,
         "osma_hist": 1.2, "osma_hist_prev": 0.8,
-        "aroon_up": 90.0, "aroon_down": 10.0, "aroon_spread_prev": 70.0,
         "jaw": 1.0, "teeth": 2.0, "lips": 3.0,
-        "alligator_mouth_prev": 1.5, "price": 4.0,
-        "candle_direction": "CALL", "candle_body_ratio": 0.6,
-        "opposing_wick_ratio": 0.2,
-        "ema9": 3.0, "ema21": 2.0,
-        "macd_hist": 0.9, "macd_hist_prev": 0.4,
-        "selected_timeframe_seconds": 10,
-        "vortex_plus": 1.2, "vortex_minus": 0.8,
-        "vortex_plus_prev": 0.9, "vortex_minus_prev": 0.8, "vortex_period": 9,
+        "alligator_mouth_prev": 1.5,
+        "vortex_plus": 1.5, "vortex_minus": 1.0, "vortex_period": 9,
+        "bollinger_upper": 108.0, "bollinger_middle": 105.0,
+        "bollinger_lower": 102.0, "bollinger_close": 110.0,
+        "bollinger_middle_slope": 0.5, "bollinger_position": "ABOVE_UPPER",
+        "bollinger_expanding": True, "bollinger_squeeze": False,
+        "bollinger_false_breakout_side": None,
+        "ema9": 3.0, "ema21": 2.0, "macd_hist": 0.9,
+        "candle_direction": "CALL", "candle_body_ratio": 0.65,
+        "opposing_wick_ratio": 0.10,
+        "fractal_period": 3, "aroon_period": 2,
+        "osma_fast": 2, "osma_slow": 3, "osma_signal_period": 2,
+        "bollinger_period": 10, "bollinger_deviation": 1.9,
     }
     values.update(overrides)
     return values
 
 
-class DanteAgreementJudgmentTests(unittest.TestCase):
+class DanteHundredPointTests(unittest.TestCase):
     def evaluate(self, **overrides):
         return DMCSignalEngine().evaluate({
             "ready": True, "values": sample_values(**overrides)
         })
 
-    def test_unanimous_eight_of_eight_is_100(self):
+    def test_weight_budget_is_exactly_100(self):
+        self.assertEqual(sum(DMCSignalEngine.WEIGHTS.values()), 100)
+
+    def test_primary_fractal_di_strategy_is_55_points(self):
+        primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
+            "ADX DI direction / strength", "DI separation", "DI velocity",
+            "DI acceleration", "Fractal"))
+        self.assertEqual(primary, 55)
+
+    def test_full_aligned_setup_scores_exactly_100(self):
         result = self.evaluate()
         self.assertEqual(result["signal"], "CALL")
-        self.assertEqual(result["agreement_count"], 8)
-        self.assertEqual(result["score"], 100.0)
-
-    def test_seven_of_eight_is_87_5(self):
-        result = self.evaluate(vortex_plus=0.7, vortex_minus=1.3)
-        self.assertEqual(result["signal"], "CALL")
-        self.assertEqual(result["agreement_count"], 7)
-        self.assertEqual(result["score"], 87.5)
-
-    def test_five_of_eight_is_62_5_and_eligible(self):
-        result = self.evaluate(aroon_up=10.0, aroon_down=90.0,
-                               osma_hist=-1.2, macd_hist=-0.9, vortex_plus=1.2, vortex_minus=0.8)
-        self.assertEqual(result["signal"], "CALL")
-        self.assertEqual(result["agreement_count"], 5)
-        self.assertEqual(result["score"], 62.5)
-
-    def test_four_of_eight_waits(self):
-        result = self.evaluate(aroon_up=10.0, aroon_down=90.0,
-                               osma_hist=-1.2, vortex_plus=0.7, vortex_minus=1.3,
-                               macd_hist=-0.9)
-        self.assertEqual(result["signal"], "WAIT")
-        self.assertEqual(result["agreement_count"], 4)
-        self.assertEqual(result["score"], 50.0)
-
-    def test_opposite_di_direction_does_not_flip_vote_majority(self):
-        result = self.evaluate(plus_di=10.0, minus_di=30.0,
-                               fractal_up_arrow=True,
-                               fractal_down_arrow=False,
-                               aroon_up=10.0, aroon_down=90.0,
-                               osma_hist=-1.2, osma_hist_prev=-0.8,
-                               jaw=3.0, teeth=2.0, lips=1.0,
-                               price=0.5, ema9=2.0, ema21=3.0,
-                               macd_hist=-0.9, macd_hist_prev=-0.4,
-                               vortex_plus=0.7, vortex_minus=1.3, candle_direction="PUT")
-        self.assertEqual(result["signal"], "PUT")
-        self.assertEqual(result["agreement_count"], 8)
+        self.assertEqual(result["score"], 100)
+        self.assertEqual(result["score_max"], 100)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 100)
         self.assertFalse(result["automatic_execution"])
 
-    def test_vortex_is_the_eighth_core_vote(self):
+    def test_bollinger_has_12_points_and_no_extra_adjustment(self):
         result = self.evaluate()
-        vortex = next(v for v in result["votes"] if v["indicator"] == "Vortex")
-        self.assertEqual(len(result["votes"]), 8)
-        self.assertEqual(result["agreement_count"], 8)
-        self.assertEqual(result["agreement_total"], 8)
-        self.assertEqual(result["score"], 100.0)
-        self.assertEqual(vortex["points"], 12.5)
+        vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
+        self.assertEqual(vote["max_points"], 12)
+        self.assertEqual(vote["points"], 12)
+        self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
+        self.assertLessEqual(result["score"], 100)
 
-    def test_opposing_vortex_reduces_agreement_by_one(self):
-        result = self.evaluate(vortex_plus=0.7, vortex_minus=1.3,
-                               vortex_plus_prev=0.8, vortex_minus_prev=1.2)
-        self.assertEqual(result["agreement_count"], 7)
-        self.assertEqual(result["score"], 87.5)
-        self.assertEqual(result["vortex_direction"], "PUT")
+    def test_vortex_has_9_points_and_uses_spread_strength(self):
+        result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
+        vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
+        self.assertEqual(vote["max_points"], 9)
+        self.assertAlmostEqual(vote["points"], 3.6)
 
-    def test_candle_quality_blocks_doji_fakeout(self):
+    def test_opposing_indicators_do_not_add_to_leading_side(self):
+        result = self.evaluate(vortex_plus=1.0, vortex_minus=1.5,
+                               ema9=1.0, ema21=2.0, macd_hist=-0.5)
+        self.assertEqual(result["signal"], "CALL")
+        self.assertLessEqual(result["score"], 100)
+        self.assertGreater(result["call_score"], result["put_score"])
+
+    def test_doji_is_blocked_without_bonus_or_penalty_points(self):
         result = self.evaluate(candle_body_ratio=0.05)
         self.assertEqual(result["signal"], "WAIT")
         self.assertEqual(result["fakeout_protection"], "BLOCKED")
-        self.assertEqual(result["fakeout_risk"], "HIGH")
+        self.assertEqual(result["score"], 100)
 
-    def test_candle_quality_blocks_extreme_rejection_wick(self):
+    def test_extreme_rejection_wick_is_blocked(self):
         result = self.evaluate(opposing_wick_ratio=0.90)
         self.assertEqual(result["signal"], "WAIT")
         self.assertEqual(result["fakeout_protection"], "BLOCKED")
-
-    def test_clean_aligned_candle_passes_quality_filter(self):
-        result = self.evaluate(candle_body_ratio=0.65,
-                               opposing_wick_ratio=0.10,
-                               candle_direction="CALL")
-        self.assertEqual(result["signal"], "CALL")
-        self.assertEqual(result["candle_quality"], "HIGH")
-        self.assertEqual(result["fakeout_protection"], "CLEAR")
 
     def test_signal_only_is_always_preserved(self):
         result = self.evaluate()
