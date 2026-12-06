@@ -12,12 +12,12 @@ Dante uses a fixed 100-point weighted budget. The maximum point allocations are:
 | DI separation / X width | 15 |
 | DI velocity | 7 |
 | DI acceleration | 3 |
-| Confirmed Fractal (period 3) | 16 |
-| **Primary Fractal + ADX/DI strategy** | **61** |
+| Confirmed Fractal (period 3) | 14 |
+| **Primary Fractal + ADX/DI strategy** | **59** |
 | Williams Alligator | 9 |
 | Bollinger Bands | 10 |
 | Vortex (period 9) | 8 |
-| Aroon Up/Down | 4 |
+| Aroon Up/Down (period 3) | 6 |
 | OsMA | 4 |
 | EMA 9/21 | 2 |
 | MACD histogram | 2 |
@@ -32,14 +32,14 @@ The score for either direction is capped at 100. There are no bonus points outsi
 - DI separation, velocity, and acceleration measure the size and development of the X.
 - A wide, expanding X receives more DI points than a narrow or weakening X.
 - Period-3 confirmed fractals: lower/down arrow = bullish CALL/BUY; upper/up arrow = bearish PUT/SELL.
-- The Fractal + ADX/DI components together have exactly 61 points.
+- The Fractal + ADX/DI components together have exactly 59 points.
 
 ### Supporting indicators
 
 - Williams Alligator scores trend order and expanding mouth.
 - Bollinger Bands use period 10, SMA, close price, and 1.9 standard deviations. Expansion and middle-band alignment fit within its 10-point cap; a squeeze is a watch state, not a direction.
 - Vortex uses period 9. The +VI/−VI spread controls the strength of its 8-point vote.
-- Aroon and OsMA are a confirmation pair. They earn their 4 points each only when they agree; mixed readings earn no pair points and do not veto the primary Fractal/DI setup.
+- Aroon (period 3, 6 points) and OsMA (4 points) are a confirmation pair. They earn points only when they agree; mixed readings earn no pair points and do not veto the primary Fractal/DI setup.
 - EMA 9/21 and MACD histogram provide small supporting votes.
 
 ### Candle quality and fakeout protection
@@ -58,7 +58,7 @@ A score is a weighted indicator-confluence score, not a measured win probability
 
 ## Settings and live data
 
-- Aroon and OsMA retain the one-minute reference settings of Aroon 10 and OsMA 10 / 20 / 10; periods scale with selected candle timeframe, with a minimum period of 2.
+- Aroon is fixed at period 3 on every selected timeframe. OsMA retains its one-minute reference settings of 10 / 20 / 10 and scales with selected candle timeframe.
 - No synthetic candles are generated. Signals use available Pocket Option feed data.
 - Set `PO_AUTH_JSON` in the Render environment; credentials are not committed.
 - Signal-only mode; automatic execution is hard-disabled.
