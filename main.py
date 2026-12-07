@@ -320,7 +320,7 @@ function updateCharts(candles,signal){
  const valid=candles.filter(c=>Number.isFinite(+c.ts)&&['open','high','low','close'].every(k=>Number.isFinite(+c[k])));if(!valid.length)return;
  candleSeries.setData(valid.map(c=>({time:+c.ts,open:+c.open,high:+c.high,low:+c.low,close:+c.close})));
  const d=chartDmi(valid),pd=[],md=[];valid.forEach((c,i)=>{if(Number.isFinite(d.p[i]))pd.push({time:+c.ts,value:d.p[i]});if(Number.isFinite(d.m[i]))md.push({time:+c.ts,value:d.m[i]})});plusSeries.setData(pd);minusSeries.setData(md);
- const marks=[],period=3;for(let i=period;i<valid.length-period;i++){let hi=true,lo=true,ph=+valid[i].high,pl=+valid[i].low;for(let j=i-period;j<=i+period;j++){if(j===i)continue;if(+valid[j].high>=ph)hi=false;if(+valid[j].low<=pl)lo=false}if(i+period<valid.length-1){if(hi)marks.push({time:+valid[i].ts,position:'aboveBar',color:'#ff5964',shape:'arrowDown',text:'SELL'});if(lo)marks.push({time:+valid[i].ts,position:'belowBar',color:'#4fe08b',shape:'arrowUp',text:'BUY'})}}
+ const marks=[],period=3;for(let i=period;i<valid.length-period;i++){let hi=true,lo=true,ph=+valid[i].high,pl=+valid[i].low;for(let j=i-period;j<=i+period;j++){if(j===i)continue;if(+valid[j].high>=ph)hi=false;if(+valid[j].low<=pl)lo=false}if(i+period<valid.length-1){if(hi)marks.push({time:+valid[i].ts,position:'aboveBar',color:'#ff5964',shape:'arrowUp',text:'SELL'});if(lo)marks.push({time:+valid[i].ts,position:'belowBar',color:'#4fe08b',shape:'arrowDown',text:'BUY'})}}
  const last=valid[valid.length-1],side=signal&&signal.signal;if(side==='CALL'||side==='BUY'||side==='UP')marks.push({time:+last.ts,position:'belowBar',color:'#4fe08b',shape:'arrowUp',text:'BUY SIGNAL'});if(side==='PUT'||side==='SELL'||side==='DOWN')marks.push({time:+last.ts,position:'aboveBar',color:'#ff5964',shape:'arrowDown',text:'SELL SIGNAL'});
  marks.sort((a,b)=>a.time-b.time);fractalMarkers.setMarkers(marks);priceChart.timeScale().fitContent();diChart.timeScale().fitContent();
  document.getElementById('chartStatus').textContent=valid.length+' real candles • period-3 confirmed fractals • DI lines calculated from OHLC • '+(side==='CALL'?'BUY bias':side==='PUT'?'SELL bias':'no active signal');
@@ -368,8 +368,11 @@ function renderSignal(s){
  auth.style.color=leader==='CALL'?'#4fe08b':leader==='PUT'?'#ff5964':'#ffd36a';
  if(leader!=='WAIT'&&di!==leader)auth.textContent+=' • DI DISAGREES — LOWER CONFIDENCE';
  const projection=(s.di_projection||'DI_UNCLEAR').replaceAll('_',' ');
+ const stage=(s.setup_stage||'WAITING FOR DI SETUP').replaceAll('_',' ');
+ const direction=(s.di_direction||'WAIT').replaceAll('CALL','BUY').replaceAll('PUT','SELL');
+ const spread=s.di_spread==null?'':' • DI spread '+Number(s.di_spread).toFixed(2);
  const cross=s.projected_crossing_candles==null?'':' • estimated cross in '+s.projected_crossing_candles+' candles if current DI velocity persists';
- document.getElementById('diProjection').textContent=projection+cross+' • DI is primary; agreement votes confirm';
+ document.getElementById('diProjection').textContent=stage+' • '+direction+spread+' • '+projection+cross+' • DI chooses direction; other indicators confirm';
  document.getElementById('reason').textContent=s.reason||'';
 }
 async function poll(){
