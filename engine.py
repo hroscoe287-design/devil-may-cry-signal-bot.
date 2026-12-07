@@ -80,8 +80,10 @@ class DMCSignalEngine:
             ((di_side == "CALL" and acceleration < 0) or
              (di_side == "PUT" and acceleration > 0))
         )
-        reversal_penalty = (4.0 if opposing_velocity else 0.0) + (
-            2.0 if opposing_acceleration else 0.0
+        # A developing reversal must materially reduce the current
+        # leader's score; otherwise DI dominance can drown out Supreme.
+        reversal_penalty = (8.0 if opposing_velocity else 0.0) + (
+            4.0 if opposing_acceleration else 0.0
         )
         di_direction_points = max(
             0.0, direction_points + dominance_points + persistence_points - reversal_penalty
@@ -90,26 +92,31 @@ class DMCSignalEngine:
               f"DI direction {direction_points:.1f}/8 | DI dominance {dominance_points:.1f}/8 "
               f"(leader +DI/-DI magnitude {leader_di:.2f}; 30+ = max) | "
               f"DI persistence {persistence_points:.1f}/4 ({matching_di_bars}/3 recent spreads agree) | "
-              f"reversal warning -{reversal_penalty:.1f}/6 "
+              f"reversal warning -{reversal_penalty:.1f}/12 "
               f"(opposing velocity {bool(opposing_velocity)}, opposing acceleration {bool(opposing_acceleration)}) | "
               f"+DI {plus_di} | -DI {minus_di}")
         award("DI separation", di_side,
               15 * self._clamp(abs(spread or 0.0) / 25.0) if di_side != "WAIT" else 0,
               f"DI spread {spread}; wider separation earns more")
         velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
-        # Velocity is only a directional confirmation when it widens the
-        # currently leading DI side. Movement toward the opposite line is
-        # convergence, not an opposite trade signal; keep it at WAIT until
-        # the DI lines actually cross.
+        # DI spread velocity is directional even before the lines cross:
+        # positive movement favors CALL; negative movement favors PUT.
+        # This lets momentum score an emerging reversal instead of hiding it.
         velocity_side = (
-            "CALL" if di_side == "CALL" and velocity is not None and velocity > 0 else
-            "PUT" if di_side == "PUT" and velocity is not None and velocity < 0 else
+            "CALL" if velocity is not None and velocity > 0 else
+            "PUT" if velocity is not None and velocity < 0 else
             "WAIT"
         )
-        acceleration_side = (velocity_side if (
-            (velocity_side == "CALL" and acceleration is not None and acceleration > 0) or
-            (velocity_side == "PUT" and acceleration is not None and acceleration < 0)
-        ) else "WAIT")
+        acceleration_side = (
+            "CALL" if acceleration is not None and acceleration > 0 else
+            "PUT" if acceleration is not None and acceleration < 0 else
+            "WAIT"
+        )
+        # Acceleration only earns points when it reinforces the current
+        # velocity direction, preventing a one-bar acceleration blip from
+        # becoming an independent opposite vote.
+        if acceleration_side != velocity_side:
+            acceleration_side = "WAIT"
         award("DI velocity", velocity_side,
               7 * self._clamp(abs(velocity or 0.0) / 2.5) if velocity_side != "WAIT" else 0,
               f"DI spread change per live candle {velocity}; positive=CALL prediction, negative=PUT prediction")
@@ -230,18 +237,27 @@ class DMCSignalEngine:
         # Aroon pressure, price ROC, and persistence into one predictor vote.
         supreme_side = v.get("supreme_side", "WAIT")
         supreme_strength = self._clamp(v.get("supreme_strength", 0.0))
-        # Supreme may vote before the crossover when its composite momentum
-        # and live DI-spread velocity agree on direction.
+        # Supreme may predict a reversal before the DI lines cross.
+        # Require its composite direction and DI-spread velocity to agree;
+        # do NOT require them to agree with the current DI leader.
         early_prediction = (
             supreme_side in ("CALL", "PUT") and
+            supreme_side != di_side and
             velocity_side == supreme_side and
             supreme_strength >= 0.15
+        )
+        reversal_warning = bool(
+            di_side in ("CALL", "PUT") and
+            supreme_side in ("CALL", "PUT") and
+            supreme_side != di_side and
+            velocity_side == supreme_side
         )
         supreme_points = 20 * supreme_strength if early_prediction or supreme_side == di_side else 0
         award("SUPREME INDICATOR", supreme_side, supreme_points,
               f"{v.get('supreme_stage', 'NO CLEAR LEAD')} | strength {supreme_strength:.2f} | "
               f"live DI-spread MACD {v.get('supreme_spread_macd')} | ROC {v.get('supreme_roc')} | "
-              f"velocity {'ALIGNED' if velocity_side == supreme_side else 'NOT ALIGNED'}")
+              f"velocity {'ALIGNED' if velocity_side == supreme_side else 'NOT ALIGNED'} | "
+              f"opposes current DI leader {reversal_warning}")
 
         # Preserve the 100-point budget. Use the actual DI leader normally;
         # allow an early predicted side only when Supreme and DI velocity agree.
@@ -269,7 +285,7 @@ class DMCSignalEngine:
                        (di_side == "PUT" and velocity is not None and velocity < 0))
         wide_x = spread_now is not None and abs(spread_now) >= 15
         if early_prediction and side == supreme_side and side != di_side:
-            setup_stage = "EARLY CALL PREDICTION" if side == "CALL" else "EARLY PUT PREDICTION"
+            setup_stage = "REVERSAL DEVELOPING — EARLY CALL" if side == "CALL" else "REVERSAL DEVELOPING — EARLY PUT"
         elif di_side == "WAIT":
             setup_stage = "WAITING FOR DI CROSS"
         elif wide_x and widening_di and fractal_agrees:
@@ -287,7 +303,7 @@ class DMCSignalEngine:
         elif signal == "WAIT":
             reason = f"WAIT: leading side has {score}/100 points; minimum threshold is {signal_threshold}"
         else:
-            reason = (f"EARLY {side} prediction: Supreme momentum and live DI velocity agree; "
+            reason = (f"REVERSAL DEVELOPING: Supreme and DI velocity predict {side} before DI crossover; "
                       f"{score}/100 points (early threshold {signal_threshold})"
                       if early_prediction and side == supreme_side and side != di_side else
                       f"{sum(1 for vote in votes if vote['direction'] == side)}/13 scored components favor {side}")
@@ -309,6 +325,7 @@ class DMCSignalEngine:
             "directional_margin": round(abs(call - put), 1),
             "agreement_count": aligned, "agreement_total": len(self.WEIGHTS),
             "supreme_direction": v.get("supreme_side", "WAIT"),
+            "reversal_warning": reversal_warning,
             "supreme_strength": v.get("supreme_strength", 0.0),
             "supreme_stage": v.get("supreme_stage", "NO CLEAR LEAD"),
             "aligned_components": aligned,
