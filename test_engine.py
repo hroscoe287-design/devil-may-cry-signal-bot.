@@ -40,7 +40,7 @@ class DanteHundredPointTests(unittest.TestCase):
     def test_weight_budget_is_exactly_100(self):
         self.assertEqual(sum(DMCSignalEngine.WEIGHTS.values()), 100)
 
-    def test_primary_fractal_di_strategy_is_61_points(self):
+    def test_primary_fractal_di_strategy_is_59_points(self):
         primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
             "ADX DI direction / strength", "DI separation", "DI velocity",
             "DI acceleration", "Fractal"))
@@ -56,11 +56,11 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(supreme["max_points"], 20)
         self.assertFalse(result["automatic_execution"])
 
-    def test_bollinger_has_7_points_and_no_extra_adjustment(self):
+    def test_bollinger_has_4_points_and_no_extra_adjustment(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
-        self.assertEqual(vote["max_points"], 7)
-        self.assertEqual(vote["points"], 7)
+        self.assertEqual(vote["max_points"], 4)
+        self.assertEqual(vote["points"], 4)
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
         self.assertLessEqual(result["score"], 100)
 
@@ -72,11 +72,11 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(osma["points"], 0)
         self.assertIn("MIXED / NO POINTS", aroon["detail"])
 
-    def test_vortex_has_7_points_and_uses_spread_strength(self):
+    def test_vortex_has_4_points_and_uses_spread_strength(self):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
-        self.assertEqual(vote["max_points"], 7)
-        self.assertAlmostEqual(vote["points"], 2.8)
+        self.assertEqual(vote["max_points"], 4)
+        self.assertAlmostEqual(vote["points"], 1.6)
 
     def test_opposing_indicators_do_not_add_to_leading_side(self):
         result = self.evaluate(vortex_plus=1.0, vortex_minus=1.5,
