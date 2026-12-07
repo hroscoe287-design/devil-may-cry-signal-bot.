@@ -190,14 +190,14 @@ class DMCSignalEngine:
         supreme_side = v.get("supreme_side", "WAIT")
         supreme_strength = self._clamp(v.get("supreme_strength", 0.0))
         supreme_points = 20 * supreme_strength if supreme_side in ("CALL", "PUT") else 0
-        award("SUPREME INDICATOR", supreme_side, supreme_points,
+        award("SUPREME INDICATOR", supreme_side, supreme_points if supreme_side == di_side else 0,
               f"{v.get('supreme_stage', 'NO CLEAR LEAD')} | strength {supreme_strength:.2f} | "
               f"DI-spread MACD {v.get('supreme_spread_macd')} | ROC {v.get('supreme_roc')}")
 
         # The weights are a hard budget: a side can never earn more than 100.
         # DI+ / DI- alone chooses direction. Every other indicator is confirmation only.
         side = di_side
-        raw_score = max(call, put)
+        raw_score = call if di_side == "CALL" else put if di_side == "PUT" else 0.0
         score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
 
         # Candle quality/fakeout protection is a safety filter, not bonus points.
@@ -233,7 +233,7 @@ class DMCSignalEngine:
         elif signal == "WAIT":
             reason = f"WAIT: leading side has {score}/100 points; minimum signal threshold is 55"
         else:
-            reason = f"{sum(1 for vote in votes if vote['direction'] == side)}/12 scored components favor {side}"
+            reason = f"{sum(1 for vote in votes if vote['direction'] == side)}/13 scored components favor {side}"
 
         aligned = sum(1 for vote in votes if vote["direction"] == side) if side != "WAIT" else 0
         confidence = round(score)
