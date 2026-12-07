@@ -50,9 +50,30 @@ class DMCSignalEngine:
         di_side = ("CALL" if spread is not None and spread > 0 else
                    "PUT" if spread is not None and spread < 0 else "WAIT")
         adx = v.get("adx") or 0.0
-        award("ADX DI direction / strength", di_side,
-              20 * self._clamp(adx / 25.0) if di_side != "WAIT" else 0,
-              f"+DI {plus_di} | -DI {minus_di} | ADX {adx}")
+        adx_prev = v.get("adx_prev")
+        adx_rise = (adx - adx_prev) if adx_prev is not None else None
+        spread_prev = v.get("di_spread_prev")
+        spread_prev2 = v.get("di_spread_prev2")
+        di_history = [spread, spread_prev, spread_prev2]
+        matching_di_bars = sum(
+            1 for x in di_history
+            if x is not None and ((di_side == "CALL" and x > 0) or
+                                  (di_side == "PUT" and x < 0))
+        ) if di_side != "WAIT" else 0
+        direction_points = 8.0 if di_side != "WAIT" else 0.0
+        adx_strength_points = 6.0 * self._clamp(adx / 25.0) if di_side != "WAIT" else 0.0
+        adx_momentum_points = (
+            3.0 * self._clamp(adx_rise / 1.5)
+            if di_side != "WAIT" and adx_rise is not None and adx_rise > 0 else 0.0
+        )
+        di_consistency_points = 3.0 * matching_di_bars / 3.0 if di_side != "WAIT" else 0.0
+        adx_direction_points = (direction_points + adx_strength_points +
+                                adx_momentum_points + di_consistency_points)
+        award("ADX DI direction / strength", di_side, adx_direction_points,
+              f"DI leader {direction_points:.1f}/8 | ADX strength {adx_strength_points:.1f}/6 "
+              f"(ADX {adx}, 25+ = max) | ADX rising {adx_momentum_points:.1f}/3 "
+              f"(change {adx_rise}) | DI consistency {di_consistency_points:.1f}/3 "
+              f"({matching_di_bars}/3 recent spreads agree) | +DI {plus_di} | -DI {minus_di}")
         award("DI separation", di_side,
               15 * self._clamp(abs(spread or 0.0) / 25.0) if di_side != "WAIT" else 0,
               f"DI spread {spread}; wider separation earns more")
