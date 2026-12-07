@@ -12,15 +12,15 @@ Dante uses a fixed 100-point weighted budget. The maximum point allocations are:
 | DI separation / X width | 15 |
 | DI velocity | 7 |
 | DI acceleration | 3 |
-| Confirmed Fractal (period 3) | 16 |
+| Confirmed Fractal (period 3) | 14 |
 | **Primary Fractal + ADX/DI strategy** | **61** |
-| Williams Alligator | 8 |
-| Bollinger Bands | 7 |
-| Vortex (period 9) | 7 |
-| Aroon Up/Down (period 3) | 9 |
-| OsMA | 4 |
-| EMA 9/21 | 2 |
-| MACD histogram | 2 |
+| **SUPREME INDICATOR** | **20** |\n| Williams Alligator | 4 |
+| Bollinger Bands | 4 |
+| Vortex (period 9) | 4 |
+| Aroon Up/Down (period 5) | 5 |
+| OsMA | 2 |
+| EMA 9/21 | 1 |
+| MACD histogram | 1 |
 | **Total** | **100** |
 
 The score for either direction is capped at 100. There are no bonus points outside the table. Bollinger expansion and trend alignment are scored inside its 7-point allocation; a failed breakout cannot earn points for the failed direction.
