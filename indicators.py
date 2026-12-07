@@ -157,13 +157,15 @@ def calculate(candles, tf):
     bb_width_series = (bb_upper - bb_lower) / bb_middle.abs().replace(0, np.nan)
     bb_width_median = bb_width_series.rolling(20, min_periods=10).median()
     fractal_period = 3
-    up_arrow, down_arrow = fractals(df, fractal_period)
-    early_up_arrow, early_down_arrow = early_fractals(df, fractal_period)
     atrv = atr(df)
     # Score the most recent CLOSED candle. The last candle in the live feed may
-    # still be forming, so using it would classify temporary dojis/wicks as fakeouts.
+    # still be forming, so all indicator votes and fractal confirmation use the
+    # same closed-candle snapshot.
     now_bucket = int(time.time() // selected_tf_seconds) * selected_tf_seconds
     quality_idx = -2 if int(float(df.ts.iloc[-1]) // selected_tf_seconds) * selected_tf_seconds >= now_bucket else -1
+    closed_df = df.iloc[:quality_idx + 1].copy()
+    up_arrow, down_arrow = fractals(closed_df, fractal_period)
+    early_up_arrow, early_down_arrow = early_fractals(closed_df, fractal_period)
     q_open = float(df.open.iloc[quality_idx])
     q_high = float(df.high.iloc[quality_idx])
     q_low = float(df.low.iloc[quality_idx])
