@@ -6,6 +6,8 @@ from engine import DMCSignalEngine
 def sample_values(**overrides):
     values = {
         "plus_di": 30.0, "minus_di": 5.0, "adx": 25.0,
+        "adx_prev": 23.5, "adx_prev2": 22.5,
+        "di_spread_prev": 24.0, "di_spread_prev2": 22.0,
         "di_velocity": 2.5, "di_acceleration": 1.5,
         "fractal_up_arrow": False, "fractal_down_arrow": True,
         "aroon_up": 100.0, "aroon_down": 0.0, "aroon_spread_prev": 90.0,
@@ -45,6 +47,29 @@ class DanteHundredPointTests(unittest.TestCase):
             "ADX DI direction / strength", "DI separation", "DI velocity",
             "DI acceleration", "Fractal"))
         self.assertEqual(primary, 59)
+
+    def test_adx_direction_strength_is_split_into_four_checks(self):
+        result = self.evaluate()
+        vote = next(v for v in result["votes"] if v["indicator"] == "ADX DI direction / strength")
+        self.assertEqual(vote["points"], 20)
+        self.assertIn("DI leader 8.0/8", vote["detail"])
+        self.assertIn("ADX strength 6.0/6", vote["detail"])
+        self.assertIn("ADX rising 3.0/3", vote["detail"])
+        self.assertIn("DI consistency 3.0/3", vote["detail"])
+
+    def test_high_adx_alone_does_not_receive_full_direction_strength_score(self):
+        result = self.evaluate(adx=40.0, adx_prev=42.0, adx_prev2=43.0,
+                               di_spread_prev=-2.0, di_spread_prev2=-3.0)
+        vote = next(v for v in result["votes"] if v["indicator"] == "ADX DI direction / strength")
+        self.assertEqual(vote["points"], 15.0)
+        self.assertIn("ADX rising 0.0/3", vote["detail"])
+        self.assertIn("DI consistency 1.0/3", vote["detail"])
+
+    def test_adx_falling_reduces_strength_vote_even_with_di_leader(self):
+        result = self.evaluate(adx=24.0, adx_prev=26.0, adx_prev2=27.0)
+        vote = next(v for v in result["votes"] if v["indicator"] == "ADX DI direction / strength")
+        self.assertLess(vote["points"], 20.0)
+        self.assertIn("ADX rising 0.0/3", vote["detail"])
 
     def test_full_aligned_setup_scores_exactly_100(self):
         result = self.evaluate()
