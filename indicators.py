@@ -277,19 +277,34 @@ def calculate(candles, tf):
                if pd.notna(atrv.iloc[quality_idx]) and float(c.iloc[quality_idx]) != 0 else 0.0)
     roc_scale = max(0.02, float(atr_pct) * 1.5)
     norm = lambda x, scale: max(-1.0, min(1.0, float(x) / scale)) if x is not None else 0.0
+    # Separation is directional pressure: when the current DI gap contracts,
+    # pressure points toward the opposite leader; when it widens, it reinforces
+    # the current leader. This lets Supreme detect a crossover building early.
+    previous_abs_gap = abs(di_spread_prev) if di_spread_prev is not None else None
+    current_abs_gap = abs(di_spread) if di_spread is not None else None
+    separation_change = (previous_abs_gap - current_abs_gap
+                         if previous_abs_gap is not None and current_abs_gap is not None else None)
+    separation_scale = adaptive_abs_scale(di_spread_series.diff().abs(), 1.0)
+    separation_direction = (-1.0 if (di_spread or 0.0) > 0 else
+                            1.0 if (di_spread or 0.0) < 0 else 0.0)
+    separation_pressure_raw = (
+        separation_direction * separation_change if separation_change is not None else 0.0
+    )
     supreme_components = {
         "di_velocity": norm(di_velocity, velocity_scale),
         "di_acceleration": norm(di_acceleration, acceleration_scale),
+        "di_separation_pressure": norm(separation_pressure_raw, separation_scale),
         "di_spread_macd": norm(supreme_spread_macd, spread_macd_scale),
         "aroon_pressure": norm(aroon_spread, 100.0),
         "price_roc": norm(supreme_roc, roc_scale),
         "di_persistence": supreme_persistence,
     }
-    # DI momentum leads: velocity 40%, acceleration 25%; other DI/context
-    # components are reduced so the Supreme weights remain exactly 100%.
+    # DI velocity and acceleration lead; separation pressure explicitly
+    # measures whether the existing gap is closing toward a crossover.
     supreme_composite = (
-        0.40 * supreme_components["di_velocity"] +
-        0.25 * supreme_components["di_acceleration"] +
+        0.30 * supreme_components["di_velocity"] +
+        0.20 * supreme_components["di_acceleration"] +
+        0.15 * supreme_components["di_separation_pressure"] +
         0.15 * supreme_components["di_spread_macd"] +
         0.05 * supreme_components["aroon_pressure"] +
         0.02 * supreme_components["price_roc"] +
@@ -298,16 +313,24 @@ def calculate(candles, tf):
     supreme_side = "CALL" if supreme_composite >= 0.15 else "PUT" if supreme_composite <= -0.15 else "WAIT"
     supreme_strength = min(1.0, abs(supreme_composite))
     live_di_side = "CALL" if di_spread is not None and di_spread > 0 else "PUT" if di_spread is not None and di_spread < 0 else "WAIT"
-    if supreme_side == "WAIT":
+    gap_now = abs(di_spread or 0.0)
+    gap_was = abs(di_spread_prev) if di_spread_prev is not None else gap_now
+    gap_is_closing = gap_now < gap_was
+    gap_is_widening = gap_now > gap_was
+    if live_di_side != "WAIT" and gap_now >= 15 and gap_is_widening and not gap_is_closing:
+        supreme_stage = "WIDE X — CURRENT LEADER STRENGTHENING"
+    elif live_di_side != "WAIT" and gap_now >= 8 and gap_is_closing and supreme_side != live_di_side:
+        supreme_stage = "BIG X BUILDING — REVERSAL PRESSURE"
+    elif live_di_side != "WAIT" and gap_now <= 3:
+        supreme_stage = "CROSSOVER IMMINENT"
+    elif supreme_side == "WAIT":
         supreme_stage = "NO CLEAR LEAD"
-    elif supreme_side != live_di_side:
-        supreme_stage = "EARLY PRESSURE"
-    elif abs(di_spread or 0.0) <= 3:
-        supreme_stage = "CROSSOVER FORMING"
-    elif abs(di_spread or 0.0) >= 15 and (di_velocity or 0) * (di_spread or 0) > 0:
-        supreme_stage = "WIDE X CONFIRMED"
-    else:
+    elif supreme_side != live_di_side and gap_is_closing:
+        supreme_stage = "EARLY REVERSAL PRESSURE"
+    elif gap_is_widening:
         supreme_stage = "LEAD BUILDING"
+    else:
+        supreme_stage = "SEPARATION STALLING"
 
     return {"ready": True, "values": {
         "price": float(c.iloc[-1]), "jaw": last(jaw), "teeth": last(teeth), "lips": last(lips),
@@ -346,6 +369,9 @@ def calculate(candles, tf):
         "supreme_spread_macd_scale": spread_macd_scale,
         "supreme_roc_scale": roc_scale,
         "supreme_stage": supreme_stage, "supreme_spread_macd": supreme_spread_macd,
+        "supreme_separation_change": separation_change,
+        "supreme_separation_pressure": supreme_components["di_separation_pressure"],
+        "supreme_gap_closing": gap_is_closing, "supreme_gap_widening": gap_is_widening,
         "supreme_roc": supreme_roc, "supreme_components": supreme_components,
         "fractal_up_arrow": up_arrow, "fractal_down_arrow": down_arrow,
         "fractal_early_up_arrow": early_up_arrow, "fractal_early_down_arrow": early_down_arrow,
