@@ -10,6 +10,7 @@ def sample_values(**overrides):
         "di_spread_prev": 24.0, "di_spread_prev2": 22.0,
         "di_velocity": 2.5, "di_acceleration": 1.5,
         "fractal_up_arrow": False, "fractal_down_arrow": True,
+        "fractal_early_up_arrow": False, "fractal_early_down_arrow": False,
         "aroon_up": 100.0, "aroon_down": 0.0, "aroon_spread_prev": 90.0,
         "osma_hist": 1.2, "osma_hist_prev": 0.8,
         "jaw": 1.0, "teeth": 2.0, "lips": 3.0,
@@ -47,6 +48,26 @@ class DanteHundredPointTests(unittest.TestCase):
             "DI direction / strength", "DI separation", "DI velocity",
             "DI acceleration", "Fractal"))
         self.assertEqual(primary, 59)
+
+    def test_early_fractal_gets_half_credit_when_aligned_with_di(self):
+        result = self.evaluate(
+            fractal_down_arrow=False, fractal_early_down_arrow=True,
+            fractal_early_up_arrow=False,
+        )
+        vote = next(v for v in result["votes"] if v["indicator"] == "Fractal")
+        self.assertEqual(vote["direction"], "CALL")
+        self.assertEqual(vote["points"], 7)
+        self.assertEqual(vote["max_points"], 14)
+        self.assertIn("EARLY / PROVISIONAL", vote["detail"])
+
+    def test_confirmed_fractal_supersedes_early_candidate_for_full_credit(self):
+        result = self.evaluate(
+            fractal_down_arrow=True, fractal_early_down_arrow=True,
+        )
+        vote = next(v for v in result["votes"] if v["indicator"] == "Fractal")
+        self.assertEqual(vote["direction"], "CALL")
+        self.assertEqual(vote["points"], 14)
+        self.assertIn("CONFIRMED pivot", vote["detail"])
 
     def test_di_only_direction_strength_uses_direction_dominance_and_persistence(self):
         result = self.evaluate(adx=0.0, adx_prev=99.0, adx_prev2=100.0)
