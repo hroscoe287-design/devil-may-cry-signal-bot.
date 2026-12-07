@@ -162,14 +162,18 @@ def calculate(candles, tf):
     # still be forming, so all indicator votes and fractal confirmation use the
     # same closed-candle snapshot.
     now_bucket = int(time.time() // selected_tf_seconds) * selected_tf_seconds
-    quality_idx = -2 if int(float(df.ts.iloc[-1]) // selected_tf_seconds) * selected_tf_seconds >= now_bucket else -1
-    closed_df = df.iloc[:len(df) + quality_idx + 1].copy()
+    closed_idx = -2 if int(float(df.ts.iloc[-1]) // selected_tf_seconds) * selected_tf_seconds >= now_bucket else -1
+    # DI, Supreme, and supporting indicator calculations use the live forming
+    # candle for early momentum detection. Candle-quality protection and fractals
+    # remain based on the latest fully closed candle.
+    quality_idx = -1
+    closed_df = df.iloc[:len(df) + closed_idx + 1].copy()
     up_arrow, down_arrow = fractals(closed_df, fractal_period)
     early_up_arrow, early_down_arrow = early_fractals(closed_df, fractal_period)
-    q_open = float(df.open.iloc[quality_idx])
-    q_high = float(df.high.iloc[quality_idx])
-    q_low = float(df.low.iloc[quality_idx])
-    q_close = float(df.close.iloc[quality_idx])
+    q_open = float(df.open.iloc[closed_idx])
+    q_high = float(df.high.iloc[closed_idx])
+    q_low = float(df.low.iloc[closed_idx])
+    q_close = float(df.close.iloc[closed_idx])
     candle_range = max(1e-12, q_high-q_low)
     body_ratio = abs(q_close-q_open)/candle_range
     direction = "CALL" if q_close > q_open else "PUT" if q_close < q_open else "WAIT"
@@ -345,7 +349,7 @@ def calculate(candles, tf):
         "fractal_early_up_arrow": early_up_arrow, "fractal_early_down_arrow": early_down_arrow,
         "fractal_period": fractal_period,
         "fractal_mapping": {"up_arrow": "PUT", "down_arrow": "CALL"},
-        "candle_direction": direction, "candle_body_ratio": body_ratio, "candle_quality_timestamp": int(float(df.ts.iloc[quality_idx])),
+        "candle_direction": direction, "candle_body_ratio": body_ratio, "candle_quality_timestamp": int(float(df.ts.iloc[closed_idx])),
         "opposing_wick_ratio": wick_ratio, "atr": last(atrv),
         **settings,
         "reference_trade_duration_seconds": 120,
