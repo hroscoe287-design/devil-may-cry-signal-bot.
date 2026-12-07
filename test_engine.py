@@ -44,13 +44,13 @@ class DanteHundredPointTests(unittest.TestCase):
 
     def test_primary_fractal_di_strategy_is_59_points(self):
         primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
-            "ADX DI direction / strength", "DI separation", "DI velocity",
+            "DI direction / strength", "DI separation", "DI velocity",
             "DI acceleration", "Fractal"))
         self.assertEqual(primary, 59)
 
     def test_di_only_direction_strength_uses_direction_dominance_and_persistence(self):
         result = self.evaluate(adx=0.0, adx_prev=99.0, adx_prev2=100.0)
-        vote = next(v for v in result["votes"] if v["indicator"] == "ADX DI direction / strength")
+        vote = next(v for v in result["votes"] if v["indicator"] == "DI direction / strength")
         self.assertEqual(vote["points"], 20.0)
         self.assertIn("DI direction 8.0/8", vote["detail"])
         self.assertIn("DI dominance 8.0/8", vote["detail"])
@@ -61,18 +61,18 @@ class DanteHundredPointTests(unittest.TestCase):
         high = self.evaluate(adx=50.0, adx_prev=48.0)
         low = self.evaluate(adx=5.0, adx_prev=30.0)
         get_vote = lambda result: next(v for v in result["votes"]
-                                       if v["indicator"] == "ADX DI direction / strength")
+                                       if v["indicator"] == "DI direction / strength")
         self.assertEqual(get_vote(high)["points"], get_vote(low)["points"])
 
     def test_opposing_di_velocity_and_acceleration_warn_of_reversal(self):
         result = self.evaluate(di_velocity=-1.0, di_acceleration=-0.5)
-        vote = next(v for v in result["votes"] if v["indicator"] == "ADX DI direction / strength")
+        vote = next(v for v in result["votes"] if v["indicator"] == "DI direction / strength")
         self.assertEqual(vote["points"], 14.0)
         self.assertIn("reversal warning -6.0/6", vote["detail"])
 
     def test_opposing_di_velocity_warns_even_before_di_lines_cross(self):
         result = self.evaluate(di_velocity=-1.0, di_acceleration=0.5)
-        vote = next(v for v in result["votes"] if v["indicator"] == "ADX DI direction / strength")
+        vote = next(v for v in result["votes"] if v["indicator"] == "DI direction / strength")
         self.assertEqual(vote["points"], 16.0)
         self.assertIn("opposing velocity True", vote["detail"])
 
