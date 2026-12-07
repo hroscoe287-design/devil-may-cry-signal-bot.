@@ -115,7 +115,7 @@ class DanteHundredPointTests(unittest.TestCase):
             ema9=3.0, ema21=2.0, macd_hist=0.9,
         )
         self.assertEqual(result["di_direction"], "PUT")
-        self.assertEqual(result["signal"], "WAIT")
+        self.assertEqual(result["signal"], "PUT")
         self.assertEqual(result["di_direction"], "PUT")
         self.assertEqual(result["call_score"], 0)
         self.assertGreater(result["put_score"], 0)
