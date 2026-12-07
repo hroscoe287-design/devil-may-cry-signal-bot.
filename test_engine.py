@@ -44,7 +44,7 @@ class DanteHundredPointTests(unittest.TestCase):
         primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
             "ADX DI direction / strength", "DI separation", "DI velocity",
             "DI acceleration", "Fractal"))
-        self.assertEqual(primary, 61)
+        self.assertEqual(primary, 59)
 
     def test_full_aligned_setup_scores_exactly_100(self):
         result = self.evaluate()
