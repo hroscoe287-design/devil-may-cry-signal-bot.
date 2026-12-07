@@ -240,7 +240,7 @@ class DMCSignalEngine:
         if signal == "WAIT" and blocked:
             reason = "WAIT: candle-quality/fakeout protection blocked this setup; score remains informational"
         elif signal == "WAIT":
-            reason = f"WAIT: leading side has {score}/100 points; minimum signal threshold is 55"
+            reason = f"WAIT: leading side has {score}/100 points; minimum threshold is {signal_threshold}"
         else:
             reason = (f"EARLY {side} prediction: Supreme momentum and live DI velocity agree; "
                       f"{score}/100 points (early threshold {signal_threshold})"
