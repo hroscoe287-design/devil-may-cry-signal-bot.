@@ -6,14 +6,15 @@ class DMCSignalEngine:
         "DI separation": 15,
         "DI velocity": 7,
         "DI acceleration": 3,
-        "Fractal": 16,
-        "Williams Alligator": 8,
-        "Bollinger Bands": 7,
-        "Vortex": 7,
-        "Aroon Up / Down": 9,
-        "OsMA": 4,
-        "EMA": 2,
-        "MACD": 2,
+        "Fractal": 14,
+        "SUPREME INDICATOR": 20,
+        "Williams Alligator": 4,
+        "Bollinger Bands": 4,
+        "Vortex": 4,
+        "Aroon Up / Down": 5,
+        "OsMA": 2,
+        "EMA": 1,
+        "MACD": 1,
     }
     TOTAL_POINTS = 100
 
@@ -181,8 +182,17 @@ class DMCSignalEngine:
         macd_side = ("CALL" if macd_hist is not None and macd_hist > 0 else
                      "PUT" if macd_hist is not None and macd_hist < 0 else "WAIT")
         macd_side = macd_side if macd_side == di_side else "WAIT"
-        award("MACD", macd_side, 2 if macd_side != "WAIT" else 0,
+        award("MACD", macd_side, 1 if macd_side != "WAIT" else 0,
               f"MACD histogram {macd_hist}")
+
+        # SUPREME combines DI-spread momentum, acceleration, DI-spread MACD,
+        # Aroon pressure, price ROC, and persistence into one predictor vote.
+        supreme_side = v.get("supreme_side", "WAIT")
+        supreme_strength = self._clamp(v.get("supreme_strength", 0.0))
+        supreme_points = 20 * supreme_strength if supreme_side in ("CALL", "PUT") else 0
+        award("SUPREME INDICATOR", supreme_side, supreme_points,
+              f"{v.get('supreme_stage', 'NO CLEAR LEAD')} | strength {supreme_strength:.2f} | "
+              f"DI-spread MACD {v.get('supreme_spread_macd')} | ROC {v.get('supreme_roc')}")
 
         # The weights are a hard budget: a side can never earn more than 100.
         # DI+ / DI- alone chooses direction. Every other indicator is confirmation only.
@@ -240,6 +250,9 @@ class DMCSignalEngine:
             "call_score": round(call, 1), "put_score": round(put, 1),
             "score_threshold": 55, "directional_margin": round(abs(call - put), 1),
             "agreement_count": aligned, "agreement_total": len(self.WEIGHTS),
+            "supreme_direction": v.get("supreme_side", "WAIT"),
+            "supreme_strength": v.get("supreme_strength", 0.0),
+            "supreme_stage": v.get("supreme_stage", "NO CLEAR LEAD"),
             "aligned_components": aligned,
             "reason": reason,
             "votes": votes, "automatic_execution": False, "mode": "SIGNAL_ONLY",
