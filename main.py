@@ -368,8 +368,11 @@ function renderSignal(s){
  auth.style.color=leader==='CALL'?'#4fe08b':leader==='PUT'?'#ff5964':'#ffd36a';
  if(leader!=='WAIT'&&di!==leader)auth.textContent+=' • DI DISAGREES — LOWER CONFIDENCE';
  const projection=(s.di_projection||'DI_UNCLEAR').replaceAll('_',' ');
+ const stage=(s.setup_stage||'WAITING FOR DI SETUP').replaceAll('_',' ');
+ const direction=(s.di_direction||'WAIT').replaceAll('CALL','BUY').replaceAll('PUT','SELL');
+ const spread=s.di_spread==null?'':' • DI spread '+Number(s.di_spread).toFixed(2);
  const cross=s.projected_crossing_candles==null?'':' • estimated cross in '+s.projected_crossing_candles+' candles if current DI velocity persists';
- document.getElementById('diProjection').textContent=projection+cross+' • DI is primary; agreement votes confirm';
+ document.getElementById('diProjection').textContent=stage+' • '+direction+spread+' • '+projection+cross+' • DI chooses direction; other indicators confirm';
  document.getElementById('reason').textContent=s.reason||'';
 }
 async function poll(){
