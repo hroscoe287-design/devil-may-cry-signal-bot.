@@ -21,9 +21,9 @@ state = {
     "indicators": {},
 }
 def candle_capacity(tf_seconds):
-    # Aroon stays fixed at period 3; OsMA scales from its 1m baseline.
+    # Aroon stays fixed at period 5; OsMA scales from its 1m baseline.
     scale = max(1.0, float(tf_seconds)) / 60.0
-    aroon_period = 3
+    aroon_period = 5
     osma_fast = max(2, int(10 * scale + 0.5))
     osma_slow = max(osma_fast + 1, int(20 * scale + 0.5))
     osma_signal = max(2, int(10 * scale + 0.5))
