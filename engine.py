@@ -49,9 +49,6 @@ class DMCSignalEngine:
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
         di_side = ("CALL" if spread is not None and spread > 0 else
                    "PUT" if spread is not None and spread < 0 else "WAIT")
-        adx = v.get("adx") or 0.0
-        adx_prev = v.get("adx_prev")
-        adx_rise = (adx - adx_prev) if adx_prev is not None else None
         spread_prev = v.get("di_spread_prev")
         spread_prev2 = v.get("di_spread_prev2")
         di_history = [spread, spread_prev, spread_prev2]
@@ -60,20 +57,42 @@ class DMCSignalEngine:
             if x is not None and ((di_side == "CALL" and x > 0) or
                                   (di_side == "PUT" and x < 0))
         ) if di_side != "WAIT" else 0
+
+        # DI-only direction/strength: never consult the main ADX line.
+        # Direction identifies the leader; dominance uses the leader's own DI
+        # magnitude; persistence checks recent spread signs. Reversal warnings
+        # discount this component when spread momentum turns against the leader.
+        leader_di = (plus_di if di_side == "CALL" else
+                     minus_di if di_side == "PUT" else 0.0) or 0.0
         direction_points = 8.0 if di_side != "WAIT" else 0.0
-        adx_strength_points = 6.0 * self._clamp(adx / 25.0) if di_side != "WAIT" else 0.0
-        adx_momentum_points = (
-            3.0 * self._clamp(adx_rise / 1.5)
-            if di_side != "WAIT" and adx_rise is not None and adx_rise > 0 else 0.0
+        dominance_points = 8.0 * self._clamp(leader_di / 30.0) if di_side != "WAIT" else 0.0
+        persistence_points = 4.0 * matching_di_bars / 3.0 if di_side != "WAIT" else 0.0
+
+        velocity = v.get("di_velocity")
+        acceleration = v.get("di_acceleration")
+        opposing_velocity = (
+            di_side == "CALL" and velocity is not None and velocity < 0
+        ) or (
+            di_side == "PUT" and velocity is not None and velocity > 0
         )
-        di_consistency_points = 3.0 * matching_di_bars / 3.0 if di_side != "WAIT" else 0.0
-        adx_direction_points = (direction_points + adx_strength_points +
-                                adx_momentum_points + di_consistency_points)
-        award("ADX DI direction / strength", di_side, adx_direction_points,
-              f"DI leader {direction_points:.1f}/8 | ADX strength {adx_strength_points:.1f}/6 "
-              f"(ADX {adx}, 25+ = max) | ADX rising {adx_momentum_points:.1f}/3 "
-              f"(change {adx_rise}) | DI consistency {di_consistency_points:.1f}/3 "
-              f"({matching_di_bars}/3 recent spreads agree) | +DI {plus_di} | -DI {minus_di}")
+        opposing_acceleration = (
+            opposing_velocity and acceleration is not None and
+            ((di_side == "CALL" and acceleration < 0) or
+             (di_side == "PUT" and acceleration > 0))
+        )
+        reversal_penalty = (4.0 if opposing_velocity else 0.0) + (
+            2.0 if opposing_acceleration else 0.0
+        )
+        di_direction_points = max(
+            0.0, direction_points + dominance_points + persistence_points - reversal_penalty
+        )
+        award("ADX DI direction / strength", di_side, di_direction_points,
+              f"DI direction {direction_points:.1f}/8 | DI dominance {dominance_points:.1f}/8 "
+              f"(leader +DI/-DI magnitude {leader_di:.2f}; 30+ = max) | "
+              f"DI persistence {persistence_points:.1f}/4 ({matching_di_bars}/3 recent spreads agree) | "
+              f"reversal warning -{reversal_penalty:.1f}/6 "
+              f"(opposing velocity {bool(opposing_velocity)}, opposing acceleration {bool(opposing_acceleration)}) | "
+              f"+DI {plus_di} | -DI {minus_di}")
         award("DI separation", di_side,
               15 * self._clamp(abs(spread or 0.0) / 25.0) if di_side != "WAIT" else 0,
               f"DI spread {spread}; wider separation earns more")
