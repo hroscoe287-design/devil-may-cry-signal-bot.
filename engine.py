@@ -63,8 +63,10 @@ class DMCSignalEngine:
             (di_side == "PUT" and velocity is not None and velocity < 0)
         ) else "WAIT")
         acceleration_side = (di_side if (
-            (di_side == "CALL" and acceleration is not None and acceleration > 0) or
-            (di_side == "PUT" and acceleration is not None and acceleration < 0)
+            velocity_side == di_side and (
+                (di_side == "CALL" and acceleration is not None and acceleration > 0) or
+                (di_side == "PUT" and acceleration is not None and acceleration < 0)
+            )
         ) else "WAIT")
         award("DI velocity", velocity_side,
               7 * self._clamp(abs(velocity or 0.0) / 2.5) if velocity_side != "WAIT" else 0,
