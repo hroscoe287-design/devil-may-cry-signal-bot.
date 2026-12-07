@@ -34,15 +34,15 @@ class BollingerJudgmentTests(unittest.TestCase):
         values.update(overrides)
         return self.engine.evaluate({"ready": True, "values": values})
 
-    def test_bollinger_has_twelve_budgeted_points(self):
+    def test_bollinger_has_four_budgeted_points(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
-        self.assertEqual(vote["points"], 12)
-        self.assertEqual(vote["max_points"], 12)
+        self.assertEqual(vote["points"], 4)
+        self.assertEqual(vote["max_points"], 4)
         self.assertEqual(vote["direction"], "CALL")
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
 
-    def test_expansion_is_inside_bollinger_budget(self):
+    def test_expansion_is_inside_four_point_bollinger_budget(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
         self.assertEqual(vote["points"], 12)
