@@ -48,28 +48,33 @@ class DanteHundredPointTests(unittest.TestCase):
             "DI acceleration", "Fractal"))
         self.assertEqual(primary, 59)
 
-    def test_adx_direction_strength_is_split_into_four_checks(self):
-        result = self.evaluate()
+    def test_di_only_direction_strength_uses_direction_dominance_and_persistence(self):
+        result = self.evaluate(adx=0.0, adx_prev=99.0, adx_prev2=100.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "ADX DI direction / strength")
-        self.assertEqual(vote["points"], 20)
-        self.assertIn("DI leader 8.0/8", vote["detail"])
-        self.assertIn("ADX strength 6.0/6", vote["detail"])
-        self.assertIn("ADX rising 3.0/3", vote["detail"])
-        self.assertIn("DI consistency 3.0/3", vote["detail"])
+        self.assertEqual(vote["points"], 20.0)
+        self.assertIn("DI direction 8.0/8", vote["detail"])
+        self.assertIn("DI dominance 8.0/8", vote["detail"])
+        self.assertIn("DI persistence 4.0/4", vote["detail"])
+        self.assertNotIn("ADX strength", vote["detail"])
 
-    def test_high_adx_alone_does_not_receive_full_direction_strength_score(self):
-        result = self.evaluate(adx=40.0, adx_prev=42.0, adx_prev2=43.0,
-                               di_spread_prev=-2.0, di_spread_prev2=-3.0)
-        vote = next(v for v in result["votes"] if v["indicator"] == "ADX DI direction / strength")
-        self.assertEqual(vote["points"], 15.0)
-        self.assertIn("ADX rising 0.0/3", vote["detail"])
-        self.assertIn("DI consistency 1.0/3", vote["detail"])
+    def test_main_adx_values_do_not_change_di_direction_strength_score(self):
+        high = self.evaluate(adx=50.0, adx_prev=48.0)
+        low = self.evaluate(adx=5.0, adx_prev=30.0)
+        get_vote = lambda result: next(v for v in result["votes"]
+                                       if v["indicator"] == "ADX DI direction / strength")
+        self.assertEqual(get_vote(high)["points"], get_vote(low)["points"])
 
-    def test_adx_falling_reduces_strength_vote_even_with_di_leader(self):
-        result = self.evaluate(adx=24.0, adx_prev=26.0, adx_prev2=27.0)
+    def test_opposing_di_velocity_and_acceleration_warn_of_reversal(self):
+        result = self.evaluate(di_velocity=-1.0, di_acceleration=-0.5)
         vote = next(v for v in result["votes"] if v["indicator"] == "ADX DI direction / strength")
-        self.assertLess(vote["points"], 20.0)
-        self.assertIn("ADX rising 0.0/3", vote["detail"])
+        self.assertEqual(vote["points"], 14.0)
+        self.assertIn("reversal warning -6.0/6", vote["detail"])
+
+    def test_opposing_di_velocity_warns_even_before_di_lines_cross(self):
+        result = self.evaluate(di_velocity=-1.0, di_acceleration=0.5)
+        vote = next(v for v in result["votes"] if v["indicator"] == "ADX DI direction / strength")
+        self.assertEqual(vote["points"], 16.0)
+        self.assertIn("opposing velocity True", vote["detail"])
 
     def test_full_aligned_setup_scores_exactly_100(self):
         result = self.evaluate()
