@@ -2,7 +2,7 @@ class DMCSignalEngine:
     """Independent, exactly 100-point weighted confluence engine; signal-only."""
 
     WEIGHTS = {
-        "ADX DI direction / strength": 20,
+        "DI direction / strength": 20,
         "DI separation": 15,
         "DI velocity": 7,
         "DI acceleration": 3,
@@ -86,7 +86,7 @@ class DMCSignalEngine:
         di_direction_points = max(
             0.0, direction_points + dominance_points + persistence_points - reversal_penalty
         )
-        award("ADX DI direction / strength", di_side, di_direction_points,
+        award("DI direction / strength", di_side, di_direction_points,
               f"DI direction {direction_points:.1f}/8 | DI dominance {dominance_points:.1f}/8 "
               f"(leader +DI/-DI magnitude {leader_di:.2f}; 30+ = max) | "
               f"DI persistence {persistence_points:.1f}/4 ({matching_di_bars}/3 recent spreads agree) | "
