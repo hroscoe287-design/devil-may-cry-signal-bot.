@@ -45,14 +45,14 @@ class BollingerJudgmentTests(unittest.TestCase):
     def test_expansion_is_inside_four_point_bollinger_budget(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
-        self.assertEqual(vote["points"], 12)
+        self.assertEqual(vote["points"], 4)
         self.assertLessEqual(result["score"], 100)
 
     def test_false_breakout_does_not_reward_failed_direction(self):
         result = self.evaluate(bollinger_false_breakout_side="CALL")
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
         self.assertEqual(vote["points"], 0)
-        self.assertEqual(vote["max_points"], 12)
+        self.assertEqual(vote["max_points"], 4)
 
     def test_squeeze_does_not_create_directional_vote(self):
         result = self.evaluate(
