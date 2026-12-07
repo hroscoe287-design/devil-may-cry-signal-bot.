@@ -281,14 +281,15 @@ def calculate(candles, tf):
         "price_roc": norm(supreme_roc, roc_scale),
         "di_persistence": supreme_persistence,
     }
-    # DI behavior supplies 90% of the vote; Aroon and price are secondary context.
+    # DI momentum leads: velocity 40%, acceleration 25%; other DI/context
+    # components are reduced so the Supreme weights remain exactly 100%.
     supreme_composite = (
-        0.30 * supreme_components["di_velocity"] +
-        0.15 * supreme_components["di_acceleration"] +
-        0.30 * supreme_components["di_spread_macd"] +
-        0.07 * supreme_components["aroon_pressure"] +
-        0.03 * supreme_components["price_roc"] +
-        0.15 * supreme_components["di_persistence"]
+        0.40 * supreme_components["di_velocity"] +
+        0.25 * supreme_components["di_acceleration"] +
+        0.15 * supreme_components["di_spread_macd"] +
+        0.05 * supreme_components["aroon_pressure"] +
+        0.02 * supreme_components["price_roc"] +
+        0.13 * supreme_components["di_persistence"]
     )
     supreme_side = "CALL" if supreme_composite >= 0.15 else "PUT" if supreme_composite <= -0.15 else "WAIT"
     supreme_strength = min(1.0, abs(supreme_composite))
