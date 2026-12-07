@@ -78,10 +78,15 @@ class DMCSignalEngine:
               15 * self._clamp(abs(spread or 0.0) / 25.0) if di_side != "WAIT" else 0,
               f"DI spread {spread}; wider separation earns more")
         velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
-        # Positive DI-spread velocity predicts CALL; negative predicts PUT,
-        # even before the DI lines have crossed. Acceleration must reinforce it.
-        velocity_side = ("CALL" if velocity is not None and velocity > 0 else
-                         "PUT" if velocity is not None and velocity < 0 else "WAIT")
+        # Velocity is only a directional confirmation when it widens the
+        # currently leading DI side. Movement toward the opposite line is
+        # convergence, not an opposite trade signal; keep it at WAIT until
+        # the DI lines actually cross.
+        velocity_side = (
+            "CALL" if di_side == "CALL" and velocity is not None and velocity > 0 else
+            "PUT" if di_side == "PUT" and velocity is not None and velocity < 0 else
+            "WAIT"
+        )
         acceleration_side = (velocity_side if (
             (velocity_side == "CALL" and acceleration is not None and acceleration > 0) or
             (velocity_side == "PUT" and acceleration is not None and acceleration < 0)
