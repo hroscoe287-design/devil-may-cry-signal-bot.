@@ -56,10 +56,16 @@ class DMCSignalEngine:
               15 * self._clamp(abs(spread or 0.0) / 25.0) if di_side != "WAIT" else 0,
               f"DI spread {spread}; wider separation earns more")
         velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
-        velocity_side = ("CALL" if velocity is not None and velocity > 0 else
-                         "PUT" if velocity is not None and velocity < 0 else "WAIT")
-        acceleration_side = ("CALL" if acceleration is not None and acceleration > 0 else
-                             "PUT" if acceleration is not None and acceleration < 0 else "WAIT")
+        # Positive/negative changes are meaningful only relative to the dominant
+        # DI side. Reward widening; convergence must never vote the other way.
+        velocity_side = (di_side if (
+            (di_side == "CALL" and velocity is not None and velocity > 0) or
+            (di_side == "PUT" and velocity is not None and velocity < 0)
+        ) else "WAIT")
+        acceleration_side = (di_side if (
+            (di_side == "CALL" and acceleration is not None and acceleration > 0) or
+            (di_side == "PUT" and acceleration is not None and acceleration < 0)
+        ) else "WAIT")
         award("DI velocity", velocity_side,
               7 * self._clamp(abs(velocity or 0.0) / 2.5) if velocity_side != "WAIT" else 0,
               f"DI spread change per candle {velocity}")
@@ -70,8 +76,11 @@ class DMCSignalEngine:
         # PocketOption mapping requested: upper/up fractal = bearish; lower/down = bullish.
         fractal_side = "PUT" if v.get("fractal_up_arrow") else (
                        "CALL" if v.get("fractal_down_arrow") else "WAIT")
-        award("Fractal", fractal_side, 16 if fractal_side != "WAIT" else 0,
-              "Setting 3; confirmed pivot; up arrow=SELL, down arrow=BUY")
+        fractal_agrees = fractal_side == di_side and di_side != "WAIT"
+        award("Fractal", fractal_side if fractal_agrees else "WAIT",
+              16 if fractal_agrees else 0,
+              "Setting 3; confirmed pivot; down arrow=BUY, up arrow=SELL; " +
+              ("confirms DI" if fractal_agrees else "waiting for DI-aligned fractal"))
 
         # Supporting indicators share the remaining 39 points.
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
@@ -85,7 +94,8 @@ class DMCSignalEngine:
         previous_mouth = v.get("alligator_mouth_prev")
         expanding = previous_mouth is not None and mouth > previous_mouth
         alligator_points = (5 + (3 if expanding else 0)) if alligator_side != "WAIT" else 0
-        award("Williams Alligator", alligator_side, alligator_points,
+        alligator_side = alligator_side if alligator_side == di_side else "WAIT"
+        award("Williams Alligator", alligator_side, alligator_points if alligator_side != "WAIT" else 0,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | expanding {expanding}")
 
         # Bollinger's 7-point budget includes trend position and volatility
@@ -114,7 +124,8 @@ class DMCSignalEngine:
             bb_side = "WAIT"
         elif bb_side != "WAIT":
             bb_points = 4.0 + (3.0 if bb_expanding else 0.0)
-        award("Bollinger Bands", bb_side, bb_points,
+        bb_side = bb_side if bb_side == di_side else "WAIT"
+        award("Bollinger Bands", bb_side, bb_points if bb_side != "WAIT" else 0,
               f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
               f"position {bb_position} | expanding {bb_expanding} | squeeze {bb_squeeze} | "
               f"failed breakout {bb_false_side or 'none'}")
@@ -123,6 +134,7 @@ class DMCSignalEngine:
         vortex_spread = vi_plus - vi_minus if vi_plus is not None and vi_minus is not None else None
         vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
                        "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
+        vortex_side = vortex_side if vortex_side == di_side else "WAIT"
         vortex_points = 7 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 9)}")
@@ -134,6 +146,7 @@ class DMCSignalEngine:
                       "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT")
         widening = (aroon_spread is not None and previous_spread is not None and
                     abs(aroon_spread) > abs(previous_spread))
+        aroon_side = aroon_side if aroon_side == di_side else "WAIT"
         aroon_raw_points = (9 * self._clamp(abs(aroon_spread) / 100.0) *
                             (1.0 if widening else 0.8)) if aroon_side != "WAIT" else 0
 
@@ -143,6 +156,7 @@ class DMCSignalEngine:
         strengthening = (hist is not None and previous_hist is not None and
                          ((hist > 0 and hist > previous_hist) or
                           (hist < 0 and hist < previous_hist)))
+        osma_side = osma_side if osma_side == di_side else "WAIT"
         osma_raw_points = (4 if strengthening else 2.4) if osma_side != "WAIT" else 0
         aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
         aroon_points = aroon_raw_points if aroon_osma_agree else 0
@@ -157,17 +171,20 @@ class DMCSignalEngine:
         ema9, ema21 = v.get("ema9"), v.get("ema21")
         ema_side = ("CALL" if ema9 is not None and ema21 is not None and ema9 > ema21 else
                     "PUT" if ema9 is not None and ema21 is not None and ema9 < ema21 else "WAIT")
+        ema_side = ema_side if ema_side == di_side else "WAIT"
         award("EMA", ema_side, 2 if ema_side != "WAIT" else 0,
               f"EMA 9 {ema9} | EMA 21 {ema21}")
 
         macd_hist = v.get("macd_hist")
         macd_side = ("CALL" if macd_hist is not None and macd_hist > 0 else
                      "PUT" if macd_hist is not None and macd_hist < 0 else "WAIT")
+        macd_side = macd_side if macd_side == di_side else "WAIT"
         award("MACD", macd_side, 2 if macd_side != "WAIT" else 0,
               f"MACD histogram {macd_hist}")
 
         # The weights are a hard budget: a side can never earn more than 100.
-        side = "CALL" if call > put else "PUT" if put > call else "WAIT"
+        # DI+ / DI- alone chooses direction. Every other indicator is confirmation only.
+        side = di_side
         raw_score = max(call, put)
         score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
 
@@ -181,7 +198,24 @@ class DMCSignalEngine:
                           "GOOD" if body_ratio >= 0.30 and wick_ratio <= 0.45 else "FAIR")
         fakeout_risk = "HIGH" if blocked else "MEDIUM" if (
             candle_direction not in ("WAIT", side) or wick_ratio > 0.55) else "LOW"
-        signal = side if score >= 55 and not blocked else "WAIT"
+        signal = side if side != "WAIT" and score >= 55 and not blocked else "WAIT"
+        spread_now = spread
+        spread_before = v.get("di_spread_prev")
+        widening_di = ((di_side == "CALL" and velocity is not None and velocity > 0) or
+                       (di_side == "PUT" and velocity is not None and velocity < 0))
+        wide_x = spread_now is not None and abs(spread_now) >= 15
+        if di_side == "WAIT":
+            setup_stage = "WAITING FOR DI CROSS"
+        elif wide_x and widening_di and fractal_agrees:
+            setup_stage = "WIDE X CONFIRMED"
+        elif wide_x and widening_di:
+            setup_stage = "WIDE X DEVELOPING"
+        elif widening_di:
+            setup_stage = "X DEVELOPING"
+        elif spread_now is not None and abs(spread_now) <= 3:
+            setup_stage = "X FORMING"
+        else:
+            setup_stage = "X WEAKENING / WAIT"
         if signal == "WAIT" and blocked:
             reason = "WAIT: candle-quality/fakeout protection blocked this setup; score remains informational"
         elif signal == "WAIT":
@@ -193,7 +227,11 @@ class DMCSignalEngine:
         confidence = round(score)
         win_probability = max(50, min(85, round(50 + max(0, score - 55) * 0.6))) if signal != "WAIT" else 50
         return {
-            "signal": signal, "score": score, "confidence": confidence,
+            "signal": signal, "setup_stage": setup_stage,
+            "di_direction": di_side, "di_spread": spread_now,
+            "di_widening": widening_di, "wide_x": bool(wide_x),
+            "fractal_confirms_di": fractal_agrees,
+            "score": score, "confidence": confidence,
             "score_max": self.TOTAL_POINTS,
             "win_probability": win_probability,
             "probability_label": "UNCALIBRATED MODEL ESTIMATE",
