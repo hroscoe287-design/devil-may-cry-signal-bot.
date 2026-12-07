@@ -21,7 +21,9 @@ def sample_values(**overrides):
         "ema9": 3.0, "ema21": 2.0, "macd_hist": 0.9,
         "candle_direction": "CALL", "candle_body_ratio": 0.65,
         "opposing_wick_ratio": 0.10,
-        "fractal_period": 3, "aroon_period": 3,
+        "supreme_side": "CALL", "supreme_strength": 1.0, "supreme_stage": "WIDE X CONFIRMED",
+        "supreme_spread_macd": 1.0, "supreme_roc": 0.1, "aroon_spread": 100.0,
+        "fractal_period": 3, "aroon_period": 5,
         "osma_fast": 2, "osma_slow": 3, "osma_signal_period": 2,
         "bollinger_period": 10, "bollinger_deviation": 1.9,
     }
@@ -50,6 +52,8 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(result["score"], 100)
         self.assertEqual(result["score_max"], 100)
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 100)
+        supreme = next(v for v in result["votes"] if v["indicator"] == "SUPREME INDICATOR")
+        self.assertEqual(supreme["max_points"], 20)
         self.assertFalse(result["automatic_execution"])
 
     def test_bollinger_has_7_points_and_no_extra_adjustment(self):
