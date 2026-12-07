@@ -163,7 +163,7 @@ def calculate(candles, tf):
     # same closed-candle snapshot.
     now_bucket = int(time.time() // selected_tf_seconds) * selected_tf_seconds
     quality_idx = -2 if int(float(df.ts.iloc[-1]) // selected_tf_seconds) * selected_tf_seconds >= now_bucket else -1
-    closed_df = df.iloc[:quality_idx + 1].copy()
+    closed_df = df.iloc[:len(df) + quality_idx + 1].copy()
     up_arrow, down_arrow = fractals(closed_df, fractal_period)
     early_up_arrow, early_down_arrow = early_fractals(closed_df, fractal_period)
     q_open = float(df.open.iloc[quality_idx])
