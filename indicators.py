@@ -305,10 +305,10 @@ def calculate(candles, tf):
         0.30 * supreme_components["di_velocity"] +
         0.20 * supreme_components["di_acceleration"] +
         0.15 * supreme_components["di_separation_pressure"] +
-        0.15 * supreme_components["di_spread_macd"] +
+        0.13 * supreme_components["di_spread_macd"] +
         0.05 * supreme_components["aroon_pressure"] +
         0.02 * supreme_components["price_roc"] +
-        0.13 * supreme_components["di_persistence"]
+        0.15 * supreme_components["di_persistence"]
     )
     supreme_side = "CALL" if supreme_composite >= 0.15 else "PUT" if supreme_composite <= -0.15 else "WAIT"
     supreme_strength = min(1.0, abs(supreme_composite))
