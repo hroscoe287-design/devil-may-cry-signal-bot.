@@ -272,6 +272,9 @@ class DMCSignalEngine:
         supreme_points = 20 * supreme_strength if early_prediction or supreme_side == di_side else 0
         award("SUPREME INDICATOR", supreme_side, supreme_points,
               f"{v.get('supreme_stage', 'NO CLEAR LEAD')} | strength {supreme_strength:.2f} | "
+              f"DI gap change {v.get('supreme_separation_change')} | "
+              f"separation pressure {v.get('supreme_separation_pressure')} | "
+              f"gap closing {v.get('supreme_gap_closing')} | gap widening {v.get('supreme_gap_widening')} | "
               f"live DI-spread MACD {v.get('supreme_spread_macd')} | ROC {v.get('supreme_roc')} | "
               f"velocity {'ALIGNED' if velocity_side == supreme_side else 'NOT ALIGNED'} | "
               f"opposes current DI leader {reversal_warning}")
