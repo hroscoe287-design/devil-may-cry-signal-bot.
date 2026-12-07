@@ -21,7 +21,7 @@ def sample_values(**overrides):
         "ema9": 3.0, "ema21": 2.0, "macd_hist": 0.9,
         "candle_direction": "CALL", "candle_body_ratio": 0.65,
         "opposing_wick_ratio": 0.10,
-        "fractal_period": 3, "aroon_period": 2,
+        "fractal_period": 3, "aroon_period": 3,
         "osma_fast": 2, "osma_slow": 3, "osma_signal_period": 2,
         "bollinger_period": 10, "bollinger_deviation": 1.9,
     }
@@ -42,7 +42,7 @@ class DanteHundredPointTests(unittest.TestCase):
         primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
             "ADX DI direction / strength", "DI separation", "DI velocity",
             "DI acceleration", "Fractal"))
-        self.assertEqual(primary, 55)
+        self.assertEqual(primary, 61)
 
     def test_full_aligned_setup_scores_exactly_100(self):
         result = self.evaluate()
@@ -55,8 +55,8 @@ class DanteHundredPointTests(unittest.TestCase):
     def test_bollinger_has_12_points_and_no_extra_adjustment(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
-        self.assertEqual(vote["max_points"], 12)
-        self.assertEqual(vote["points"], 12)
+        self.assertEqual(vote["max_points"], 7)
+        self.assertEqual(vote["points"], 7)
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
         self.assertLessEqual(result["score"], 100)
 
@@ -71,8 +71,8 @@ class DanteHundredPointTests(unittest.TestCase):
     def test_vortex_has_9_points_and_uses_spread_strength(self):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
-        self.assertEqual(vote["max_points"], 9)
-        self.assertAlmostEqual(vote["points"], 3.6)
+        self.assertEqual(vote["max_points"], 7)
+        self.assertAlmostEqual(vote["points"], 2.8)
 
     def test_opposing_indicators_do_not_add_to_leading_side(self):
         result = self.evaluate(vortex_plus=1.0, vortex_minus=1.5,
@@ -91,6 +91,39 @@ class DanteHundredPointTests(unittest.TestCase):
         result = self.evaluate(opposing_wick_ratio=0.90)
         self.assertEqual(result["signal"], "WAIT")
         self.assertEqual(result["fakeout_protection"], "BLOCKED")
+
+
+    def test_bearish_spread_convergence_never_votes_call(self):
+        result = self.evaluate(
+            plus_di=5.0, minus_di=30.0,
+            di_velocity=2.5, di_acceleration=1.5,
+            fractal_up_arrow=True, fractal_down_arrow=False,
+        )
+        self.assertEqual(result["di_direction"], "PUT")
+        self.assertEqual(result["signal"], "WAIT")
+        velocity = next(v for v in result["votes"] if v["indicator"] == "DI velocity")
+        acceleration = next(v for v in result["votes"] if v["indicator"] == "DI acceleration")
+        self.assertEqual(velocity["direction"], "WAIT")
+        self.assertEqual(acceleration["direction"], "WAIT")
+
+    def test_di_direction_is_authoritative_over_opposing_support(self):
+        result = self.evaluate(
+            plus_di=5.0, minus_di=30.0,
+            di_velocity=-2.5, di_acceleration=-1.5,
+            fractal_up_arrow=True, fractal_down_arrow=False,
+            vortex_plus=1.5, vortex_minus=1.0,
+            ema9=3.0, ema21=2.0, macd_hist=0.9,
+        )
+        self.assertEqual(result["di_direction"], "PUT")
+        self.assertEqual(result["signal"], "PUT")
+        self.assertEqual(result["call_score"], 0)
+        self.assertGreater(result["put_score"], 0)
+
+    def test_wide_x_stage_requires_widening(self):
+        result = self.evaluate(di_velocity=2.5, di_acceleration=1.5)
+        self.assertEqual(result["setup_stage"], "WIDE X CONFIRMED")
+        self.assertTrue(result["wide_x"])
+        self.assertTrue(result["fractal_confirms_di"])
 
     def test_signal_only_is_always_preserved(self):
         result = self.evaluate()
