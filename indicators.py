@@ -232,32 +232,63 @@ def calculate(candles, tf):
     aroon_spread_prev = prev(au)-prev(ad) if prev(au) is not None and prev(ad) is not None else None
     alligator_mouth_prev = abs(prev(lips)-prev(jaw)) if prev(lips) is not None and prev(jaw) is not None else None
 
-    # SUPREME: a single composite DI-lead predictor, using only the latest
-    # closed candle. MACD is calculated on the DI spread, not just price.
+    # SUPREME: adaptive DI-lead predictor. All calculations use the same
+    # latest CLOSED candle; MACD is applied to the DI spread, not price.
+    # A faster 3/8/3 spread-MACD plus volatility-adaptive scaling avoids using
+    # one fixed threshold for every asset and chart timeframe.
+    supreme_macd_fast, supreme_macd_slow, supreme_macd_signal = 3, 8, 3
+    supreme_roc_lookback, supreme_persistence_lookback = 3, 5
+    supreme_normalization_lookback = 20
     di_spread_series = plus_di - minus_di
-    _, _, spread_macd_hist = macd(di_spread_series, 5, 13, 4)
+    _, _, spread_macd_hist = macd(
+        di_spread_series, supreme_macd_fast, supreme_macd_slow, supreme_macd_signal
+    )
     supreme_spread_macd = last(spread_macd_hist)
-    supreme_roc = ((float(c.iloc[quality_idx]) / float(c.iloc[quality_idx-5]) - 1.0) * 100.0
-                   if quality_idx >= 5 and float(c.iloc[quality_idx-5]) != 0 else None)
-    recent_spreads = [float(x) for x in di_spread_series.iloc[quality_idx-2:quality_idx+1] if pd.notna(x)]
-    supreme_persistence = (sum(1 if x > 0 else -1 if x < 0 else 0 for x in recent_spreads) /
-                           max(1, len(recent_spreads))) if recent_spreads else 0.0
+    roc_base = float(c.iloc[quality_idx-supreme_roc_lookback]) if quality_idx >= supreme_roc_lookback else 0.0
+    supreme_roc = ((float(c.iloc[quality_idx]) / roc_base - 1.0) * 100.0
+                   if roc_base else None)
+    recent_spreads = [
+        float(x) for x in di_spread_series.iloc[
+            quality_idx-supreme_persistence_lookback+1:quality_idx+1
+        ] if pd.notna(x)
+    ]
+    supreme_persistence = (
+        sum(1 if x > 0 else -1 if x < 0 else 0 for x in recent_spreads) /
+        max(1, len(recent_spreads))
+    ) if recent_spreads else 0.0
+
+    def adaptive_abs_scale(series, floor):
+        baseline = series.abs().rolling(
+            supreme_normalization_lookback,
+            min_periods=max(5, supreme_normalization_lookback // 3)
+        ).median().iloc[quality_idx]
+        return max(floor, float(baseline) * 2.0) if pd.notna(baseline) else floor
+
+    velocity_series = di_spread_series.diff()
+    acceleration_series = velocity_series.diff()
+    velocity_scale = adaptive_abs_scale(velocity_series, 0.75)
+    acceleration_scale = adaptive_abs_scale(acceleration_series, 0.35)
+    spread_macd_scale = adaptive_abs_scale(spread_macd_hist, 0.35)
+    atr_pct = (atrv.iloc[quality_idx] / abs(float(c.iloc[quality_idx])) * 100.0
+               if pd.notna(atrv.iloc[quality_idx]) and float(c.iloc[quality_idx]) != 0 else 0.0)
+    roc_scale = max(0.02, float(atr_pct) * 1.5)
     norm = lambda x, scale: max(-1.0, min(1.0, float(x) / scale)) if x is not None else 0.0
     supreme_components = {
-        "di_velocity": norm(di_velocity, 2.5),
-        "di_acceleration": norm(di_acceleration, 1.5),
-        "di_spread_macd": norm(supreme_spread_macd, 2.0),
+        "di_velocity": norm(di_velocity, velocity_scale),
+        "di_acceleration": norm(di_acceleration, acceleration_scale),
+        "di_spread_macd": norm(supreme_spread_macd, spread_macd_scale),
         "aroon_pressure": norm(aroon_spread, 100.0),
-        "price_roc": norm(supreme_roc, 0.15),
+        "price_roc": norm(supreme_roc, roc_scale),
         "di_persistence": supreme_persistence,
     }
+    # DI behavior supplies 90% of the vote; Aroon and price are secondary context.
     supreme_composite = (
-        0.25 * supreme_components["di_velocity"] +
+        0.30 * supreme_components["di_velocity"] +
         0.15 * supreme_components["di_acceleration"] +
-        0.25 * supreme_components["di_spread_macd"] +
-        0.15 * supreme_components["aroon_pressure"] +
-        0.10 * supreme_components["price_roc"] +
-        0.10 * supreme_components["di_persistence"]
+        0.30 * supreme_components["di_spread_macd"] +
+        0.07 * supreme_components["aroon_pressure"] +
+        0.03 * supreme_components["price_roc"] +
+        0.15 * supreme_components["di_persistence"]
     )
     supreme_side = "CALL" if supreme_composite >= 0.15 else "PUT" if supreme_composite <= -0.15 else "WAIT"
     supreme_strength = min(1.0, abs(supreme_composite))
@@ -298,6 +329,15 @@ def calculate(candles, tf):
         "di_spread": di_spread, "di_spread_prev": di_spread_prev,
         "di_velocity": di_velocity, "di_acceleration": di_acceleration,
         "supreme_side": supreme_side, "supreme_strength": supreme_strength,
+        "supreme_macd_fast": supreme_macd_fast, "supreme_macd_slow": supreme_macd_slow,
+        "supreme_macd_signal": supreme_macd_signal,
+        "supreme_roc_lookback": supreme_roc_lookback,
+        "supreme_persistence_lookback": supreme_persistence_lookback,
+        "supreme_normalization_lookback": supreme_normalization_lookback,
+        "supreme_velocity_scale": velocity_scale,
+        "supreme_acceleration_scale": acceleration_scale,
+        "supreme_spread_macd_scale": spread_macd_scale,
+        "supreme_roc_scale": roc_scale,
         "supreme_stage": supreme_stage, "supreme_spread_macd": supreme_spread_macd,
         "supreme_roc": supreme_roc, "supreme_components": supreme_components,
         "fractal_up_arrow": up_arrow, "fractal_down_arrow": down_arrow,
