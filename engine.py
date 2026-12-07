@@ -138,7 +138,7 @@ class DMCSignalEngine:
         vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
                        "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
         vortex_side = vortex_side if vortex_side == di_side else "WAIT"
-        vortex_points = 7 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
+        vortex_points = 4 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 9)}")
 
