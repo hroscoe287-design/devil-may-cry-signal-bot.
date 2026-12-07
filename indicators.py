@@ -232,6 +232,47 @@ def calculate(candles, tf):
     aroon_spread_prev = prev(au)-prev(ad) if prev(au) is not None and prev(ad) is not None else None
     alligator_mouth_prev = abs(prev(lips)-prev(jaw)) if prev(lips) is not None and prev(jaw) is not None else None
 
+    # SUPREME: a single composite DI-lead predictor, using only the latest
+    # closed candle. MACD is calculated on the DI spread, not just price.
+    di_spread_series = plus_di - minus_di
+    _, _, spread_macd_hist = macd(di_spread_series, 5, 13, 4)
+    supreme_spread_macd = last(spread_macd_hist)
+    supreme_roc = ((float(c.iloc[quality_idx]) / float(c.iloc[quality_idx-5]) - 1.0) * 100.0
+                   if quality_idx >= 5 and float(c.iloc[quality_idx-5]) != 0 else None)
+    recent_spreads = [float(x) for x in di_spread_series.iloc[quality_idx-2:quality_idx+1] if pd.notna(x)]
+    supreme_persistence = (sum(1 if x > 0 else -1 if x < 0 else 0 for x in recent_spreads) /
+                           max(1, len(recent_spreads))) if recent_spreads else 0.0
+    norm = lambda x, scale: max(-1.0, min(1.0, float(x) / scale)) if x is not None else 0.0
+    supreme_components = {
+        "di_velocity": norm(di_velocity, 2.5),
+        "di_acceleration": norm(di_acceleration, 1.5),
+        "di_spread_macd": norm(supreme_spread_macd, 2.0),
+        "aroon_pressure": norm(aroon_spread, 100.0),
+        "price_roc": norm(supreme_roc, 0.15),
+        "di_persistence": supreme_persistence,
+    }
+    supreme_composite = (
+        0.25 * supreme_components["di_velocity"] +
+        0.15 * supreme_components["di_acceleration"] +
+        0.25 * supreme_components["di_spread_macd"] +
+        0.15 * supreme_components["aroon_pressure"] +
+        0.10 * supreme_components["price_roc"] +
+        0.10 * supreme_components["di_persistence"]
+    )
+    supreme_side = "CALL" if supreme_composite >= 0.15 else "PUT" if supreme_composite <= -0.15 else "WAIT"
+    supreme_strength = min(1.0, abs(supreme_composite))
+    live_di_side = "CALL" if di_spread is not None and di_spread > 0 else "PUT" if di_spread is not None and di_spread < 0 else "WAIT"
+    if supreme_side == "WAIT":
+        supreme_stage = "NO CLEAR LEAD"
+    elif supreme_side != live_di_side:
+        supreme_stage = "EARLY PRESSURE"
+    elif abs(di_spread or 0.0) <= 3:
+        supreme_stage = "CROSSOVER FORMING"
+    elif abs(di_spread or 0.0) >= 15 and (di_velocity or 0) * (di_spread or 0) > 0:
+        supreme_stage = "WIDE X CONFIRMED"
+    else:
+        supreme_stage = "LEAD BUILDING"
+
     return {"ready": True, "values": {
         "price": float(c.iloc[-1]), "jaw": last(jaw), "teeth": last(teeth), "lips": last(lips),
         "jaw_prev": prev(jaw), "teeth_prev": prev(teeth), "lips_prev": prev(lips),
@@ -256,6 +297,9 @@ def calculate(candles, tf):
         "plus_di_prev": plus_prev, "minus_di_prev": minus_prev,
         "di_spread": di_spread, "di_spread_prev": di_spread_prev,
         "di_velocity": di_velocity, "di_acceleration": di_acceleration,
+        "supreme_side": supreme_side, "supreme_strength": supreme_strength,
+        "supreme_stage": supreme_stage, "supreme_spread_macd": supreme_spread_macd,
+        "supreme_roc": supreme_roc, "supreme_components": supreme_components,
         "fractal_up_arrow": up_arrow, "fractal_down_arrow": down_arrow,
         "fractal_early_up_arrow": early_up_arrow, "fractal_early_down_arrow": early_down_arrow,
         "fractal_period": fractal_period,
