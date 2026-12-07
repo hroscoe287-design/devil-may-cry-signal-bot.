@@ -120,6 +120,18 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(result["call_score"], 0)
         self.assertGreater(result["put_score"], 0)
 
+
+    def test_acceleration_cannot_reward_a_converging_di_spread(self):
+        result = self.evaluate(
+            plus_di=30.0, minus_di=5.0,
+            di_velocity=-1.0, di_acceleration=2.0,
+            fractal_up_arrow=False, fractal_down_arrow=False,
+        )
+        velocity = next(v for v in result["votes"] if v["indicator"] == "DI velocity")
+        acceleration = next(v for v in result["votes"] if v["indicator"] == "DI acceleration")
+        self.assertEqual(velocity["direction"], "WAIT")
+        self.assertEqual(acceleration["direction"], "WAIT")
+
     def test_wide_x_stage_requires_widening(self):
         result = self.evaluate(di_velocity=2.5, di_acceleration=1.5)
         self.assertEqual(result["setup_stage"], "WIDE X CONFIRMED")
