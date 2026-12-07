@@ -57,24 +57,20 @@ class DMCSignalEngine:
               15 * self._clamp(abs(spread or 0.0) / 25.0) if di_side != "WAIT" else 0,
               f"DI spread {spread}; wider separation earns more")
         velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
-        # Positive/negative changes are meaningful only relative to the dominant
-        # DI side. Reward widening; convergence must never vote the other way.
-        velocity_side = (di_side if (
-            (di_side == "CALL" and velocity is not None and velocity > 0) or
-            (di_side == "PUT" and velocity is not None and velocity < 0)
-        ) else "WAIT")
-        acceleration_side = (di_side if (
-            velocity_side == di_side and (
-                (di_side == "CALL" and acceleration is not None and acceleration > 0) or
-                (di_side == "PUT" and acceleration is not None and acceleration < 0)
-            )
+        # Positive DI-spread velocity predicts CALL; negative predicts PUT,
+        # even before the DI lines have crossed. Acceleration must reinforce it.
+        velocity_side = ("CALL" if velocity is not None and velocity > 0 else
+                         "PUT" if velocity is not None and velocity < 0 else "WAIT")
+        acceleration_side = (velocity_side if (
+            (velocity_side == "CALL" and acceleration is not None and acceleration > 0) or
+            (velocity_side == "PUT" and acceleration is not None and acceleration < 0)
         ) else "WAIT")
         award("DI velocity", velocity_side,
               7 * self._clamp(abs(velocity or 0.0) / 2.5) if velocity_side != "WAIT" else 0,
-              f"DI spread change per candle {velocity}")
+              f"DI spread change per live candle {velocity}; positive=CALL prediction, negative=PUT prediction")
         award("DI acceleration", acceleration_side,
               3 * self._clamp(abs(acceleration or 0.0) / 1.5) if acceleration_side != "WAIT" else 0,
-              f"Change in DI velocity {acceleration}")
+              f"Change in DI velocity {acceleration}; must reinforce velocity direction")
 
         # PocketOption mapping requested: upper/up fractal = bearish; lower/down = bullish.
         fractal_side = "PUT" if v.get("fractal_up_arrow") else (
@@ -189,15 +185,25 @@ class DMCSignalEngine:
         # Aroon pressure, price ROC, and persistence into one predictor vote.
         supreme_side = v.get("supreme_side", "WAIT")
         supreme_strength = self._clamp(v.get("supreme_strength", 0.0))
-        supreme_points = 20 * supreme_strength if supreme_side in ("CALL", "PUT") else 0
-        award("SUPREME INDICATOR", supreme_side, supreme_points if supreme_side == di_side else 0,
+        # Supreme may vote before the crossover when its composite momentum
+        # and live DI-spread velocity agree on direction.
+        early_prediction = (
+            supreme_side in ("CALL", "PUT") and
+            velocity_side == supreme_side and
+            supreme_strength >= 0.15
+        )
+        supreme_points = 20 * supreme_strength if early_prediction or supreme_side == di_side else 0
+        award("SUPREME INDICATOR", supreme_side, supreme_points,
               f"{v.get('supreme_stage', 'NO CLEAR LEAD')} | strength {supreme_strength:.2f} | "
-              f"DI-spread MACD {v.get('supreme_spread_macd')} | ROC {v.get('supreme_roc')}")
+              f"live DI-spread MACD {v.get('supreme_spread_macd')} | ROC {v.get('supreme_roc')} | "
+              f"velocity {'ALIGNED' if velocity_side == supreme_side else 'NOT ALIGNED'}")
 
-        # The weights are a hard budget: a side can never earn more than 100.
-        # DI+ / DI- alone chooses direction. Every other indicator is confirmation only.
-        side = di_side
-        raw_score = call if di_side == "CALL" else put if di_side == "PUT" else 0.0
+        # Preserve the 100-point budget. Use the actual DI leader normally;
+        # allow an early predicted side only when Supreme and DI velocity agree.
+        side = di_side if di_side == supreme_side else (
+            supreme_side if early_prediction else di_side
+        )
+        raw_score = call if side == "CALL" else put if side == "PUT" else 0.0
         score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
 
         # Candle quality/fakeout protection is a safety filter, not bonus points.
@@ -210,13 +216,16 @@ class DMCSignalEngine:
                           "GOOD" if body_ratio >= 0.30 and wick_ratio <= 0.45 else "FAIR")
         fakeout_risk = "HIGH" if blocked else "MEDIUM" if (
             candle_direction not in ("WAIT", side) or wick_ratio > 0.55) else "LOW"
-        signal = side if side != "WAIT" and score >= 55 and not blocked else "WAIT"
+        signal_threshold = 25 if early_prediction and side == supreme_side and side != di_side else 55
+        signal = side if side != "WAIT" and score >= signal_threshold and not blocked else "WAIT"
         spread_now = spread
         spread_before = v.get("di_spread_prev")
         widening_di = ((di_side == "CALL" and velocity is not None and velocity > 0) or
                        (di_side == "PUT" and velocity is not None and velocity < 0))
         wide_x = spread_now is not None and abs(spread_now) >= 15
-        if di_side == "WAIT":
+        if early_prediction and side == supreme_side and side != di_side:
+            setup_stage = "EARLY CALL PREDICTION" if side == "CALL" else "EARLY PUT PREDICTION"
+        elif di_side == "WAIT":
             setup_stage = "WAITING FOR DI CROSS"
         elif wide_x and widening_di and fractal_agrees:
             setup_stage = "WIDE X CONFIRMED"
@@ -233,7 +242,10 @@ class DMCSignalEngine:
         elif signal == "WAIT":
             reason = f"WAIT: leading side has {score}/100 points; minimum signal threshold is 55"
         else:
-            reason = f"{sum(1 for vote in votes if vote['direction'] == side)}/13 scored components favor {side}"
+            reason = (f"EARLY {side} prediction: Supreme momentum and live DI velocity agree; "
+                      f"{score}/100 points (early threshold {signal_threshold})"
+                      if early_prediction and side == supreme_side and side != di_side else
+                      f"{sum(1 for vote in votes if vote['direction'] == side)}/13 scored components favor {side}")
 
         aligned = sum(1 for vote in votes if vote["direction"] == side) if side != "WAIT" else 0
         confidence = round(score)
@@ -248,7 +260,8 @@ class DMCSignalEngine:
             "win_probability": win_probability,
             "probability_label": "UNCALIBRATED MODEL ESTIMATE",
             "call_score": round(call, 1), "put_score": round(put, 1),
-            "score_threshold": 55, "directional_margin": round(abs(call - put), 1),
+            "score_threshold": signal_threshold, "early_prediction": bool(early_prediction and side == supreme_side and side != di_side),
+            "directional_margin": round(abs(call - put), 1),
             "agreement_count": aligned, "agreement_total": len(self.WEIGHTS),
             "supreme_direction": v.get("supreme_side", "WAIT"),
             "supreme_strength": v.get("supreme_strength", 0.0),
