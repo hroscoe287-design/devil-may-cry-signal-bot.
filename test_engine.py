@@ -88,13 +88,14 @@ class DanteHundredPointTests(unittest.TestCase):
     def test_opposing_di_velocity_and_acceleration_warn_of_reversal(self):
         result = self.evaluate(di_velocity=-1.0, di_acceleration=-0.5)
         vote = next(v for v in result["votes"] if v["indicator"] == "DI direction / strength")
-        self.assertEqual(vote["points"], 14.0)
-        self.assertIn("reversal warning -6.0/6", vote["detail"])
+        self.assertEqual(vote["points"], 8.0)
+        self.assertIn("reversal warning -12.0/12", vote["detail"])
 
     def test_opposing_di_velocity_warns_even_before_di_lines_cross(self):
         result = self.evaluate(di_velocity=-1.0, di_acceleration=0.5)
         vote = next(v for v in result["votes"] if v["indicator"] == "DI direction / strength")
-        self.assertEqual(vote["points"], 16.0)
+        self.assertEqual(vote["points"], 12.0)
+        self.assertIn("reversal warning -8.0/12", vote["detail"])
         self.assertIn("opposing velocity True", vote["detail"])
 
     def test_full_aligned_setup_scores_exactly_100(self):
@@ -148,18 +149,19 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(result["fakeout_protection"], "BLOCKED")
 
 
-    def test_bearish_spread_convergence_never_votes_call(self):
+    def test_supreme_predicts_call_before_di_cross_when_velocity_supports(self):
         result = self.evaluate(
             plus_di=5.0, minus_di=30.0,
             di_velocity=2.5, di_acceleration=1.5,
             fractal_up_arrow=True, fractal_down_arrow=False,
         )
         self.assertEqual(result["di_direction"], "PUT")
-        self.assertEqual(result["signal"], "WAIT")
+        self.assertEqual(result["signal"], "CALL")
+        self.assertTrue(result["early_prediction"])
         velocity = next(v for v in result["votes"] if v["indicator"] == "DI velocity")
         acceleration = next(v for v in result["votes"] if v["indicator"] == "DI acceleration")
-        self.assertEqual(velocity["direction"], "WAIT")
-        self.assertEqual(acceleration["direction"], "WAIT")
+        self.assertEqual(velocity["direction"], "CALL")
+        self.assertEqual(acceleration["direction"], "CALL")
 
     def test_di_direction_is_authoritative_over_opposing_support(self):
         result = self.evaluate(
@@ -184,7 +186,7 @@ class DanteHundredPointTests(unittest.TestCase):
         )
         velocity = next(v for v in result["votes"] if v["indicator"] == "DI velocity")
         acceleration = next(v for v in result["votes"] if v["indicator"] == "DI acceleration")
-        self.assertEqual(velocity["direction"], "WAIT")
+        self.assertEqual(velocity["direction"], "PUT")
         self.assertEqual(acceleration["direction"], "WAIT")
 
     def test_wide_x_stage_requires_widening(self):
