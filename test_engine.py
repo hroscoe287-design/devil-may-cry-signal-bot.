@@ -170,7 +170,7 @@ class DanteHundredPointTests(unittest.TestCase):
         result = self.evaluate(
             plus_di=5.0, minus_di=30.0,
             di_velocity=2.5, di_acceleration=1.5,
-            supreme_side="CALL", supreme_strength=0.12,
+            supreme_side="CALL", supreme_strength=0.30,
             supreme_early_threshold=0.11,
             volatility_state="EXPANDING", volatility_expanding=True,
             atr_expansion_ratio=1.18, volatility_score=0.45,
