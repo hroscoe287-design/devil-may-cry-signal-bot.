@@ -261,7 +261,7 @@ class DMCSignalEngine:
             supreme_side in ("CALL", "PUT") and
             supreme_side != di_side and
             velocity_side == supreme_side and
-            supreme_strength >= 0.15
+            supreme_strength >= float(v.get("supreme_early_threshold", 0.15))
         )
         reversal_warning = bool(
             di_side in ("CALL", "PUT") and
@@ -276,6 +276,9 @@ class DMCSignalEngine:
               f"separation pressure {v.get('supreme_separation_pressure')} | "
               f"gap closing {v.get('supreme_gap_closing')} | gap widening {v.get('supreme_gap_widening')} | "
               f"live DI-spread MACD {v.get('supreme_spread_macd')} | ROC {v.get('supreme_roc')} | "
+              f"ATR({v.get('atr_period', 7)}) {v.get('volatility_state', 'UNKNOWN')} "
+              f"(x{float(v.get('atr_expansion_ratio', 1.0)):.2f}; score {float(v.get('volatility_score', 0.0)):.2f}) | "
+              f"early threshold {v.get('supreme_early_threshold', 0.15)} | "
               f"velocity {'ALIGNED' if velocity_side == supreme_side else 'NOT ALIGNED'} | "
               f"opposes current DI leader {reversal_warning}")
 
@@ -347,6 +350,10 @@ class DMCSignalEngine:
             "supreme_direction": v.get("supreme_side", "WAIT"),
             "reversal_warning": reversal_warning,
             "supreme_strength": v.get("supreme_strength", 0.0),
+            "volatility_state": v.get("volatility_state", "UNKNOWN"),
+            "volatility_expanding": bool(v.get("volatility_expanding", False)),
+            "atr_expansion_ratio": v.get("atr_expansion_ratio", 1.0),
+            "volatility_score": v.get("volatility_score", 0.0),
             "supreme_stage": v.get("supreme_stage", "NO CLEAR LEAD"),
             "aligned_components": aligned,
             "reason": reason,
