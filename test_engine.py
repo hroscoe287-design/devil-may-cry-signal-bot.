@@ -26,6 +26,9 @@ def sample_values(**overrides):
         "opposing_wick_ratio": 0.10,
         "supreme_side": "CALL", "supreme_strength": 1.0, "supreme_stage": "WIDE X CONFIRMED",
         "supreme_spread_macd": 1.0, "supreme_roc": 0.1, "aroon_spread": 100.0,
+        "supreme_early_threshold": 0.15, "atr_period": 7,
+        "atr_expansion_ratio": 1.0, "volatility_score": 0.0,
+        "volatility_state": "NORMAL", "volatility_expanding": False,
         "fractal_period": 3, "aroon_period": 5,
         "osma_fast": 2, "osma_slow": 3, "osma_signal_period": 2,
         "bollinger_period": 10, "bollinger_deviation": 1.9,
@@ -162,6 +165,31 @@ class DanteHundredPointTests(unittest.TestCase):
         acceleration = next(v for v in result["votes"] if v["indicator"] == "DI acceleration")
         self.assertEqual(velocity["direction"], "CALL")
         self.assertEqual(acceleration["direction"], "CALL")
+
+    def test_volatility_expansion_allows_earlier_di_led_reversal_prediction(self):
+        result = self.evaluate(
+            plus_di=5.0, minus_di=30.0,
+            di_velocity=2.5, di_acceleration=1.5,
+            supreme_side="CALL", supreme_strength=0.12,
+            supreme_early_threshold=0.11,
+            volatility_state="EXPANDING", volatility_expanding=True,
+            atr_expansion_ratio=1.18, volatility_score=0.45,
+        )
+        self.assertEqual(result["signal"], "CALL")
+        self.assertTrue(result["early_prediction"])
+        supreme = next(v for v in result["votes"] if v["indicator"] == "SUPREME INDICATOR")
+        self.assertIn("ATR(7) EXPANDING", supreme["detail"])
+
+    def test_volatility_alone_cannot_create_directional_early_signal(self):
+        result = self.evaluate(
+            plus_di=5.0, minus_di=30.0,
+            di_velocity=-2.5, di_acceleration=-1.5,
+            supreme_side="CALL", supreme_strength=0.9,
+            supreme_early_threshold=0.11,
+            volatility_state="RAPID EXPANSION", volatility_expanding=True,
+        )
+        self.assertEqual(result["signal"], "PUT")
+        self.assertFalse(result["early_prediction"])
 
     def test_di_direction_is_authoritative_over_opposing_support(self):
         result = self.evaluate(
