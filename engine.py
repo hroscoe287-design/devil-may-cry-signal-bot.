@@ -300,7 +300,12 @@ class DMCSignalEngine:
                           "GOOD" if body_ratio >= 0.30 and wick_ratio <= 0.45 else "FAIR")
         fakeout_risk = "HIGH" if blocked else "MEDIUM" if (
             candle_direction not in ("WAIT", side) or wick_ratio > 0.55) else "LOW"
-        signal_threshold = 25 if early_prediction and side == supreme_side and side != di_side else 55
+        volatility_early = bool(v.get("volatility_expanding", False))
+        signal_threshold = (
+            15 if early_prediction and side == supreme_side and side != di_side and volatility_early
+            else 25 if early_prediction and side == supreme_side and side != di_side
+            else 55
+        )
         signal = side if side != "WAIT" and score >= signal_threshold and not blocked else "WAIT"
         spread_now = spread
         spread_before = v.get("di_spread_prev")
