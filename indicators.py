@@ -31,7 +31,7 @@ def macd(close, fast=12, slow=26, signal=9):
     signal_line = ema(line, signal)
     return line, signal_line, line-signal_line
 
-def atr(df, n=14):
+def atr(df, n=7):
     pc = df.close.shift()
     tr = pd.concat([df.high-df.low, (df.high-pc).abs(), (df.low-pc).abs()], axis=1).max(axis=1)
     return tr.ewm(alpha=1/n, adjust=False, min_periods=n).mean()
@@ -157,7 +157,10 @@ def calculate(candles, tf):
     bb_width_series = (bb_upper - bb_lower) / bb_middle.abs().replace(0, np.nan)
     bb_width_median = bb_width_series.rolling(20, min_periods=10).median()
     fractal_period = 3
-    atrv = atr(df)
+    # Faster ATR(7) feeds Supreme's volatility expansion detector.
+    atr_period = 7
+    atrv = atr(df, atr_period)
+    atr_baseline = atrv.rolling(20, min_periods=8).median()
     # Score the most recent CLOSED candle. The last candle in the live feed may
     # still be forming, so all indicator votes and fractal confirmation use the
     # same closed-candle snapshot.
@@ -273,8 +276,21 @@ def calculate(candles, tf):
     velocity_scale = adaptive_abs_scale(velocity_series, 0.75)
     acceleration_scale = adaptive_abs_scale(acceleration_series, 0.35)
     spread_macd_scale = adaptive_abs_scale(spread_macd_hist, 0.35)
-    atr_pct = (atrv.iloc[quality_idx] / abs(float(c.iloc[quality_idx])) * 100.0
-               if pd.notna(atrv.iloc[quality_idx]) and float(c.iloc[quality_idx]) != 0 else 0.0)
+    atr_now = float(atrv.iloc[quality_idx]) if pd.notna(atrv.iloc[quality_idx]) else 0.0
+    atr_base = float(atr_baseline.iloc[quality_idx]) if pd.notna(atr_baseline.iloc[quality_idx]) else None
+    atr_pct = (atr_now / abs(float(c.iloc[quality_idx])) * 100.0
+               if atr_now > 0 and float(c.iloc[quality_idx]) != 0 else 0.0)
+    atr_expansion_ratio = atr_now / atr_base if atr_base and atr_base > 0 else 1.0
+    # Volatility is deliberately non-directional: it can increase confidence
+    # only when DI velocity/acceleration already provide a direction.
+    volatility_expanding = atr_expansion_ratio >= 1.05
+    volatility_rapid = atr_expansion_ratio >= 1.25
+    volatility_score = max(0.0, min(1.0, (atr_expansion_ratio - 1.0) / 0.40))
+    if bb_expanding:
+        volatility_score = max(volatility_score, 0.65)
+    volatility_state = ("RAPID EXPANSION" if volatility_rapid else
+                        "EXPANDING" if volatility_expanding or bb_expanding else
+                        "CONTRACTING" if atr_expansion_ratio <= 0.92 else "NORMAL")
     roc_scale = max(0.02, float(atr_pct) * 1.5)
     norm = lambda x, scale: max(-1.0, min(1.0, float(x) / scale)) if x is not None else 0.0
     # Separation is directional pressure: when the current DI gap contracts,
@@ -298,19 +314,34 @@ def calculate(candles, tf):
         "aroon_pressure": norm(aroon_spread, 100.0),
         "price_roc": norm(supreme_roc, roc_scale),
         "di_persistence": supreme_persistence,
+        "volatility_impulse": (0.70 * norm(di_velocity, velocity_scale) +
+                               0.30 * norm(di_acceleration, acceleration_scale)) * volatility_score,
     }
-    # DI velocity and acceleration lead; separation pressure explicitly
-    # measures whether the existing gap is closing toward a crossover.
+    # ATR expansion boosts the direction already indicated by DI momentum;
+    # volatility itself never chooses CALL or PUT. The weights still total 1.00.
     supreme_composite = (
-        0.30 * supreme_components["di_velocity"] +
-        0.20 * supreme_components["di_acceleration"] +
-        0.15 * supreme_components["di_separation_pressure"] +
-        0.13 * supreme_components["di_spread_macd"] +
+        0.27 * supreme_components["di_velocity"] +
+        0.17 * supreme_components["di_acceleration"] +
+        0.14 * supreme_components["di_separation_pressure"] +
+        0.12 * supreme_components["di_spread_macd"] +
         0.05 * supreme_components["aroon_pressure"] +
         0.02 * supreme_components["price_roc"] +
-        0.15 * supreme_components["di_persistence"]
+        0.15 * supreme_components["di_persistence"] +
+        0.08 * supreme_components["volatility_impulse"]
     )
-    supreme_side = "CALL" if supreme_composite >= 0.15 else "PUT" if supreme_composite <= -0.15 else "WAIT"
+    # When ATR expands and the DI gap is actively closing, allow a modestly
+    # earlier prediction threshold, but keep velocity agreement mandatory.
+    gap_probe_now = abs(di_spread or 0.0)
+    gap_probe_prev = abs(di_spread_prev) if di_spread_prev is not None else gap_probe_now
+    early_reversal_setup = (
+        di_spread is not None and di_spread_prev is not None and
+        gap_probe_now < gap_probe_prev and di_velocity is not None and
+        ((di_spread > 0 and di_velocity < 0) or (di_spread < 0 and di_velocity > 0))
+    )
+    supreme_early_threshold = (0.11 if early_reversal_setup and
+                               (volatility_expanding or bb_expanding) else 0.15)
+    supreme_side = ("CALL" if supreme_composite >= supreme_early_threshold else
+                    "PUT" if supreme_composite <= -supreme_early_threshold else "WAIT")
     supreme_strength = min(1.0, abs(supreme_composite))
     live_di_side = "CALL" if di_spread is not None and di_spread > 0 else "PUT" if di_spread is not None and di_spread < 0 else "WAIT"
     gap_now = abs(di_spread or 0.0)
@@ -362,6 +393,11 @@ def calculate(candles, tf):
         "supreme_macd_fast": supreme_macd_fast, "supreme_macd_slow": supreme_macd_slow,
         "supreme_macd_signal": supreme_macd_signal,
         "supreme_roc_lookback": supreme_roc_lookback,
+        "supreme_early_threshold": supreme_early_threshold,
+        "atr_period": atr_period, "atr_expansion_ratio": atr_expansion_ratio,
+        "volatility_score": volatility_score, "volatility_state": volatility_state,
+        "volatility_expanding": volatility_expanding or bb_expanding,
+        "volatility_rapid": volatility_rapid,
         "supreme_persistence_lookback": supreme_persistence_lookback,
         "supreme_normalization_lookback": supreme_normalization_lookback,
         "supreme_velocity_scale": velocity_scale,
@@ -373,6 +409,11 @@ def calculate(candles, tf):
         "supreme_separation_pressure": supreme_components["di_separation_pressure"],
         "supreme_gap_closing": gap_is_closing, "supreme_gap_widening": gap_is_widening,
         "supreme_roc": supreme_roc, "supreme_components": supreme_components,
+        "supreme_early_threshold": supreme_early_threshold,
+        "atr_period": atr_period, "atr_expansion_ratio": atr_expansion_ratio,
+        "volatility_score": volatility_score, "volatility_state": volatility_state,
+        "volatility_expanding": volatility_expanding or bb_expanding,
+        "volatility_rapid": volatility_rapid,
         "fractal_up_arrow": up_arrow, "fractal_down_arrow": down_arrow,
         "fractal_early_up_arrow": early_up_arrow, "fractal_early_down_arrow": early_down_arrow,
         "fractal_period": fractal_period,
