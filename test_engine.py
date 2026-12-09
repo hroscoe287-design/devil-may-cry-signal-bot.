@@ -149,7 +149,7 @@ class DanteHundredPointTests(unittest.TestCase):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
         self.assertEqual(vote["max_points"], 1)
-        self.assertEqual(vote["points"], 0)
+        self.assertEqual(vote["points"], 1)
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
         self.assertLessEqual(result["score"], 100)
 
@@ -173,16 +173,16 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertIn("EMA(11)", bulls["detail"])
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 100)
 
-    def test_vortex_has_10_points_and_uses_spread_strength(self):
+    def test_vortex_has_six_points_and_uses_spread_strength(self):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
-        self.assertEqual(vote["max_points"], 10)
+        self.assertEqual(vote["max_points"], 6)
         self.assertAlmostEqual(vote["points"], 2.4)
 
-    def test_vortex_full_score_at_strong_spread(self):
+    def test_vortex_full_six_point_score_at_strong_spread(self):
         result = self.evaluate(vortex_plus=1.5, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
-        self.assertEqual(vote["points"], 10)
+        self.assertEqual(vote["points"], 6)
 
     def test_opposing_indicators_do_not_add_to_leading_side(self):
         result = self.evaluate(vortex_plus=1.0, vortex_minus=1.5,
