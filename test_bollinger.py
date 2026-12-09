@@ -34,25 +34,25 @@ class BollingerJudgmentTests(unittest.TestCase):
         values.update(overrides)
         return self.engine.evaluate({"ready": True, "values": values})
 
-    def test_bollinger_has_four_budgeted_points(self):
+    def test_bollinger_has_one_budgeted_point(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
-        self.assertEqual(vote["points"], 4)
-        self.assertEqual(vote["max_points"], 4)
+        self.assertEqual(vote["points"], 1)
+        self.assertEqual(vote["max_points"], 1)
         self.assertEqual(vote["direction"], "CALL")
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
 
-    def test_expansion_is_inside_four_point_bollinger_budget(self):
+    def test_expansion_is_inside_one_point_bollinger_budget(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
-        self.assertEqual(vote["points"], 4)
+        self.assertEqual(vote["points"], 1)
         self.assertLessEqual(result["score"], 100)
 
     def test_false_breakout_does_not_reward_failed_direction(self):
         result = self.evaluate(bollinger_false_breakout_side="CALL")
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
         self.assertEqual(vote["points"], 0)
-        self.assertEqual(vote["max_points"], 4)
+        self.assertEqual(vote["max_points"], 1)
 
     def test_squeeze_does_not_create_directional_vote(self):
         result = self.evaluate(
