@@ -245,12 +245,18 @@ class DMCSignalEngine:
 
         vi_plus, vi_minus = v.get("vortex_plus"), v.get("vortex_minus")
         vortex_spread = vi_plus - vi_minus if vi_plus is not None and vi_minus is not None else None
+        vortex_early_side = v.get("vortex_projected_side", "WAIT")
+        vortex_cross_approaching = bool(v.get("vortex_cross_approaching", False))
+        vortex_side_state = "CROSSOVER APPROACHING" if vortex_cross_approaching else "TREND CONFIRMED"
         vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
                        "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
         vortex_side = vortex_side if vortex_side == di_side else "WAIT"
         vortex_points = 50 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
-              f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 9)}")
+              f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 7)} | "
+              f"velocity {v.get('vortex_velocity')} | acceleration {v.get('vortex_acceleration')} | "
+              f"projected spread {v.get('vortex_projected_spread')} ({vortex_early_side}) | "
+              f"{vortex_side_state} | estimated cross {v.get('vortex_cross_eta_candles')} candles")
 
         au, ad = v.get("aroon_up"), v.get("aroon_down")
         aroon_spread = au - ad if au is not None and ad is not None else None
