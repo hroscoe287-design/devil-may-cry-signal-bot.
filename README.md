@@ -4,47 +4,38 @@ Independent Pocket Option signal-only service. Automatic execution is hard-disab
 
 ## Fixed 100-point judgment system
 
-Dante uses a fixed 100-point weighted budget. The maximum point allocations are:
+Dante uses a fixed 100-point weighted budget. The DI direction/strength, separation, velocity, and acceleration calculations are bundled into one **SUPREME DI VOTE (45 points)**. These remain separate internal measurements for diagnostics, but they do not cast separate votes or appear as competing scoreboard rows.
 
 | Component | Maximum |
 |---|---:|
-| ADX/DI direction and strength | 20 |
-| DI separation / X width | 15 |
-| DI velocity | 7 |
-| DI acceleration | 3 |
-| Confirmed Fractal (period 3) | 14 |
-| **Primary Fractal + ADX/DI strategy** | **61** |
-| **SUPREME INDICATOR** | **20** |\n| Williams Alligator | 4 |
-| Bollinger Bands | 4 |
-| Vortex (period 9) | 4 |
-| Aroon Up/Down (period 5) | 5 |
-| OsMA | 2 |
+| **SUPREME DI VOTE** (direction/strength, separation, velocity, acceleration, persistence) | **45** |
+| Confirmed / provisional Fractal (period 3) | 14 |
+| **Primary DI + Fractal strategy** | **59** |
+| SUPREME INDICATOR | 20 |
+| SUPREME FLOW DETECTOR | 10 |
+| Williams Alligator | 2 |
+| Bollinger Bands | 2 |
+| Vortex | 2 |
+| Aroon Up / Down | 2 |
+| OsMA | 1 |
 | EMA 9/21 | 1 |
 | MACD histogram | 1 |
 | **Total** | **100** |
 
-The score for either direction is capped at 100. There are no bonus points outside the table. Bollinger expansion and trend alignment are scored inside its 7-point allocation; a failed breakout cannot earn points for the failed direction.
-
-### Primary Fractal + ADX/DI strategy
-
-- +DI above -DI favors CALL/BUY; -DI above +DI favors PUT/SELL.
-- ADX measures trend strength; the ADX main line is not plotted as a directional signal line.
-- DI separation, velocity, and acceleration measure the size and development of the X.
-- A wide, expanding X receives more DI points than a narrow or weakening X.
-- Period-3 confirmed fractals: lower/down arrow = bullish CALL/BUY; upper/up arrow = bearish PUT/SELL.
-- The Fractal + ADX/DI components together have exactly 61 points.
+The composite DI ballot totals the directional points earned by each side from DI leadership, DI separation, spread velocity, and reinforcing acceleration. Only the side with the higher combined DI evidence receives the single 45-point vote. The ADX main line is not used as a directional vote. Fractal remains independent confirmation: lower/down arrow = bullish CALL/BUY; upper/up arrow = bearish PUT/SELL. Early DI velocity/acceleration can contribute before a crossover is fully established.
 
 ### Supporting indicators
 
 - Williams Alligator scores trend order and expanding mouth.
-- Bollinger Bands use period 10, SMA, close price, and 1.9 standard deviations. Expansion and middle-band alignment fit within its 7-point cap; a squeeze is a watch state, not a direction.
-- Vortex uses period 9. The +VI/−VI spread controls the strength of its 7-point vote.
-- Aroon (period 3, 9 points) and OsMA (4 points) are a confirmation pair. They earn points only when they agree; mixed readings earn no pair points and do not veto the primary Fractal/DI setup.
+- Bollinger Bands use period 10, SMA, close price, and 1.9 standard deviations.
+- Vortex uses period 9.
+- Aroon (period 5) and OsMA are a confirmation pair; mixed readings earn no pair points and do not veto the primary DI/Fractal setup.
 - EMA 9/21 and MACD histogram provide small supporting votes.
+- Supreme Flow Detector scores directional market quality using efficiency, choppiness, ATR expansion, and exhaustion; it does not veto a valid DI prediction.
 
 ### Candle quality and fakeout protection
 
-Candle quality and rejection-wick checks are safeguards, not extra points. A very small candle body or an extreme opposing wick blocks the signal while leaving the indicator score visible for diagnosis. A candle that points against the leading setup raises the fakeout caution.
+Candle quality and rejection-wick checks are safeguards, not extra points. A very small candle body or an extreme opposing wick blocks the signal while leaving the indicator score visible for diagnosis.
 
 ## Signal grades
 
