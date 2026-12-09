@@ -119,8 +119,8 @@ class DanteTwoHundredPointTests(unittest.TestCase):
     def test_flow_detector_rewards_clean_directional_market(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertEqual(vote["max_points"], 25)
-        self.assertEqual(vote["points"], 25)
+        self.assertEqual(vote["max_points"], 20)
+        self.assertEqual(vote["points"], 20)
         self.assertIn("ALIGNED", vote["detail"])
 
     def test_flow_detector_does_not_veto_when_market_is_choppy(self):
@@ -145,11 +145,11 @@ class DanteTwoHundredPointTests(unittest.TestCase):
         self.assertEqual(supreme["max_points"], 15)
         self.assertFalse(result["automatic_execution"])
 
-    def test_bollinger_uses_twenty_point_confirmation_budget(self):
+    def test_bollinger_uses_fifteen_point_confirmation_budget(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
-        self.assertEqual(vote["max_points"], 20)
-        self.assertEqual(vote["points"], 20)
+        self.assertEqual(vote["max_points"], 15)
+        self.assertEqual(vote["points"], 15)
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
         self.assertLessEqual(result["score"], 100)
         self.assertEqual(result["raw_score"], 200)
@@ -177,13 +177,13 @@ class DanteTwoHundredPointTests(unittest.TestCase):
     def test_vortex_has_twenty_five_points_and_uses_spread_strength(self):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
-        self.assertEqual(vote["max_points"], 15)
+        self.assertEqual(vote["max_points"], 25)
         self.assertAlmostEqual(vote["points"], 10.0)
 
     def test_vortex_full_twenty_five_point_score_at_strong_spread(self):
         result = self.evaluate(vortex_plus=1.5, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
-        self.assertEqual(vote["points"], 15)
+        self.assertEqual(vote["points"], 25)
 
     def test_opposing_indicators_do_not_add_to_leading_side(self):
         result = self.evaluate(vortex_plus=1.0, vortex_minus=1.5,
