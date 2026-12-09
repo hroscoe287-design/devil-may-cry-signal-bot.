@@ -143,7 +143,7 @@ def calculate(candles, tf):
     osma_signal = scaled_period(10)
     # Keep the 25-candle floor for the other fixed-lookback indicators
     # (DI/ATR and Alligator); Aroon/OsMA requirements grow with timeframe.
-    vortex_n = 10
+    vortex_n = 7
     williams_period = 9
     bulls_power_ema_period = 11
     required_candles = max(25, aroon_n + 1, osma_slow + osma_signal + 5, vortex_n + 1, williams_period + 1, bulls_power_ema_period + 1)
@@ -337,6 +337,38 @@ def calculate(candles, tf):
         (body_ratio < 0.20 and wick_ratio > 0.60)
     )
 
+    vortex_spread_series = vi_plus - vi_minus
+    vortex_spread_now = last(vortex_spread_series)
+    vortex_spread_previous = prev(vortex_spread_series)
+    vortex_spread_previous2 = prev2(vortex_spread_series)
+    vortex_velocity = (vortex_spread_now - vortex_spread_previous
+                       if vortex_spread_now is not None and vortex_spread_previous is not None else None)
+    vortex_velocity_previous = (vortex_spread_previous - vortex_spread_previous2
+                                if vortex_spread_previous is not None and vortex_spread_previous2 is not None else None)
+    vortex_acceleration = (vortex_velocity - vortex_velocity_previous
+                           if vortex_velocity is not None and vortex_velocity_previous is not None else None)
+    vortex_projection_delta = (vortex_velocity or 0.0) + 0.5 * (vortex_acceleration or 0.0)
+    vortex_projected_spread = (vortex_spread_now + vortex_projection_delta
+                               if vortex_spread_now is not None else None)
+    vortex_toward_cross = (
+        -vortex_projection_delta if vortex_spread_now is not None and vortex_spread_now > 0 else
+        vortex_projection_delta if vortex_spread_now is not None and vortex_spread_now < 0 else 0.0
+    )
+    vortex_cross_eta = (abs(vortex_spread_now) / vortex_toward_cross
+                        if vortex_spread_now is not None and vortex_toward_cross > 1e-9 else None)
+    vortex_cross_approaching = bool(
+        vortex_spread_now is not None and vortex_projected_spread is not None and
+        vortex_toward_cross > 1e-9 and (
+            (vortex_spread_now > 0 and vortex_projected_spread <= 0) or
+            (vortex_spread_now < 0 and vortex_projected_spread >= 0) or
+            (vortex_cross_eta is not None and vortex_cross_eta <= 1.5 and
+             abs(vortex_projected_spread) < abs(vortex_spread_now))
+        )
+    )
+    vortex_projected_side = (
+        "CALL" if vortex_projected_spread is not None and vortex_projected_spread > 0 else
+        "PUT" if vortex_projected_spread is not None and vortex_projected_spread < 0 else "WAIT"
+    )
     aroon_spread = last(au)-last(ad) if last(au) is not None and last(ad) is not None else None
     aroon_spread_prev = prev(au)-prev(ad) if prev(au) is not None and prev(ad) is not None else None
     alligator_mouth_prev = abs(prev(lips)-prev(jaw)) if prev(lips) is not None and prev(jaw) is not None else None
@@ -547,6 +579,12 @@ def calculate(candles, tf):
         "vortex_plus_prev": prev(vi_plus), "vortex_minus_prev": prev(vi_minus),
         "vortex_spread": (last(vi_plus)-last(vi_minus)) if last(vi_plus) is not None and last(vi_minus) is not None else None,
         "vortex_spread_prev": (prev(vi_plus)-prev(vi_minus)) if prev(vi_plus) is not None and prev(vi_minus) is not None else None,
+        "vortex_spread_prev2": vortex_spread_previous2,
+        "vortex_velocity": vortex_velocity, "vortex_acceleration": vortex_acceleration,
+        "vortex_projected_spread": vortex_projected_spread,
+        "vortex_projected_side": vortex_projected_side,
+        "vortex_cross_approaching": vortex_cross_approaching,
+        "vortex_cross_eta_candles": vortex_cross_eta,
         "bollinger_upper": bb_upper_now, "bollinger_middle": bb_middle_now, "bollinger_lower": bb_lower_now,
         "bollinger_close": bb_close,
         "bollinger_period": bb_period, "bollinger_deviation": bb_deviation,
