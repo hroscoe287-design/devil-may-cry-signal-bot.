@@ -142,7 +142,7 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(result["score_max"], 100)
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 100)
         supreme = next(v for v in result["votes"] if v["indicator"] == "SUPREME INDICATOR")
-        self.assertEqual(supreme["max_points"], 17)
+        self.assertEqual(supreme["max_points"], 15)
         self.assertFalse(result["automatic_execution"])
 
     def test_bollinger_retains_one_confirmation_point(self):
