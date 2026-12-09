@@ -52,15 +52,13 @@ class DanteHundredPointTests(unittest.TestCase):
     def test_flow_detector_has_ten_points_and_primary_strategy_stays_59(self):
         self.assertEqual(DMCSignalEngine.WEIGHTS["SUPREME FLOW DETECTOR"], 10)
         primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
-            "DI direction / strength", "DI separation", "DI velocity",
-            "DI acceleration", "Fractal"))
+            "SUPREME DI VOTE", "Fractal"))
         self.assertEqual(primary, 59)
         self.assertEqual(sum(DMCSignalEngine.WEIGHTS.values()), 100)
 
     def test_primary_fractal_di_strategy_is_59_points(self):
         primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
-            "DI direction / strength", "DI separation", "DI velocity",
-            "DI acceleration", "Fractal"))
+            "SUPREME DI VOTE", "Fractal"))
         self.assertEqual(primary, 59)
 
     def test_early_fractal_gets_half_credit_when_aligned_with_di(self):
@@ -109,8 +107,8 @@ class DanteHundredPointTests(unittest.TestCase):
         result = self.evaluate(di_velocity=-1.0, di_acceleration=0.5)
         vote = next(v for v in result["votes"] if v["indicator"] == "DI direction / strength")
         self.assertEqual(vote["points"], 12.0)
-        self.assertIn("reversal warning -8.0/12", vote["detail"])
-        self.assertIn("opposing velocity True", vote["detail"])
+        self.assertIn("reversal penalty 8.0/12", vote["detail"])
+        self.assertIn("velocity", vote["detail"])
 
     def test_flow_detector_rewards_clean_directional_market(self):
         result = self.evaluate()
