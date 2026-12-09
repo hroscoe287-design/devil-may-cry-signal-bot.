@@ -1,22 +1,22 @@
 class DMCSignalEngine:
-    """Independent, exactly 100-point weighted confluence engine; signal-only."""
+    """Independent, exactly 200-point weighted confluence engine; displayed strength normalized to 100; signal-only."""
 
     WEIGHTS = {
         "SUPREME DI VOTE": 45,
         "Fractal": 14,
         "SUPREME INDICATOR": 15,
-        "Williams Alligator": 1,
-        "Bollinger Bands": 1,
         "Vortex": 15,
-        "Aroon Up / Down": 1,
-        "OsMA": 1,
-        "SUPREME FLOW DETECTOR": 1,
         "Williams %R": 3,
-        "Bulls Power": 3,
+        "Bulls Power": 6,
+        "Williams Alligator": 21,
+        "Bollinger Bands": 20,
+        "Aroon Up / Down": 20,
+        "OsMA": 20,
+        "SUPREME FLOW DETECTOR": 21,
         "EMA": 0,
         "MACD": 0,
     }
-    TOTAL_POINTS = 100
+    TOTAL_POINTS = 200
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -27,7 +27,7 @@ class DMCSignalEngine:
             return {"signal": "WAIT", "score": 0, "confidence": 0,
                     "win_probability": 50, "reason": result.get("reason", "Waiting for data"),
                     "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
-                    "score_max": self.TOTAL_POINTS}
+                    "score_max": self.TOTAL_POINTS, "raw_score": 0}
 
         v = result["values"]
         call = put = 0.0
@@ -176,7 +176,7 @@ class DMCSignalEngine:
         mouth = abs(lips - jaw) if alligator_side != "WAIT" else 0
         previous_mouth = v.get("alligator_mouth_prev")
         expanding = previous_mouth is not None and mouth > previous_mouth
-        alligator_points = (5 + (3 if expanding else 0)) if alligator_side != "WAIT" else 0
+        alligator_points = (21 * (5 + (3 if expanding else 0)) / 8) if alligator_side != "WAIT" else 0
         alligator_side = alligator_side if alligator_side == di_side else "WAIT"
         award("Williams Alligator", alligator_side, alligator_points if alligator_side != "WAIT" else 0,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | expanding {expanding}")
@@ -206,7 +206,7 @@ class DMCSignalEngine:
             # A rejected band breakout is a warning, not a fresh directional vote.
             bb_side = "WAIT"
         elif bb_side != "WAIT":
-            bb_points = 4.0 + (3.0 if bb_expanding else 0.0)
+            bb_points = 20.0 * (4.0 + (3.0 if bb_expanding else 0.0)) / 7.0
         bb_side = bb_side if bb_side == di_side else "WAIT"
         award("Bollinger Bands", bb_side, bb_points if bb_side != "WAIT" else 0,
               f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
@@ -230,7 +230,7 @@ class DMCSignalEngine:
         widening = (aroon_spread is not None and previous_spread is not None and
                     abs(aroon_spread) > abs(previous_spread))
         aroon_side = aroon_side if aroon_side == di_side else "WAIT"
-        aroon_raw_points = (9 * self._clamp(abs(aroon_spread) / 100.0) *
+        aroon_raw_points = (20 * self._clamp(abs(aroon_spread) / 100.0) *
                             (1.0 if widening else 0.8)) if aroon_side != "WAIT" else 0
 
         hist, previous_hist = v.get("osma_hist"), v.get("osma_hist_prev")
@@ -240,7 +240,7 @@ class DMCSignalEngine:
                          ((hist > 0 and hist > previous_hist) or
                           (hist < 0 and hist < previous_hist)))
         osma_side = osma_side if osma_side == di_side else "WAIT"
-        osma_raw_points = (4 if strengthening else 2.4) if osma_side != "WAIT" else 0
+        osma_raw_points = (20 if strengthening else 12) if osma_side != "WAIT" else 0
         aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
         aroon_points = aroon_raw_points if aroon_osma_agree else 0
         osma_points = osma_raw_points if aroon_osma_agree else 0
@@ -255,14 +255,14 @@ class DMCSignalEngine:
         ema_side = ("CALL" if ema9 is not None and ema21 is not None and ema9 > ema21 else
                     "PUT" if ema9 is not None and ema21 is not None and ema9 < ema21 else "WAIT")
         ema_side = ema_side if ema_side == di_side else "WAIT"
-        award("EMA", ema_side, 2 if ema_side != "WAIT" else 0,
+        award("EMA", ema_side, 0,
               f"EMA 9 {ema9} | EMA 21 {ema21}")
 
         macd_hist = v.get("macd_hist")
         macd_side = ("CALL" if macd_hist is not None and macd_hist > 0 else
                      "PUT" if macd_hist is not None and macd_hist < 0 else "WAIT")
         macd_side = macd_side if macd_side == di_side else "WAIT"
-        award("MACD", macd_side, 1 if macd_side != "WAIT" else 0,
+        award("MACD", macd_side, 0,
               f"MACD histogram {macd_hist}")
 
         # SUPREME combines DI-spread momentum, acceleration, DI-spread MACD,
@@ -298,7 +298,7 @@ class DMCSignalEngine:
         williams_exit = ((williams is not None and williams_prev is not None and williams_prev <= -80 and williams > -80) or
                          (williams is not None and williams_prev is not None and williams_prev >= -20 and williams < -20))
         williams_side = williams_side if williams_side == di_side else "WAIT"
-        williams_points = 5.0 if williams_side != "WAIT" and (williams_exit or abs(williams - williams_prev) >= 3.0) else (2.5 if williams_side != "WAIT" else 0.0)
+        williams_points = 3.0 if williams_side != "WAIT" and (williams_exit or abs(williams - williams_prev) >= 3.0) else (1.5 if williams_side != "WAIT" else 0.0)
         award("Williams %R", williams_side, williams_points,
               f"Williams %R({v.get('williams_period', 9)}) {williams} | previous {williams_prev} | "
               f"{'extreme-zone exit' if williams_exit else 'momentum slope'}; supporting vote only")
@@ -312,8 +312,8 @@ class DMCSignalEngine:
         bulls_change = (bulls - bulls_prev) if bulls is not None and bulls_prev is not None else None
         bulls_strengthening = ((bulls_side == "CALL" and bulls_change is not None and bulls_change > 0) or
                                (bulls_side == "PUT" and bulls_change is not None and bulls_change < 0))
-        bulls_points = (5.0 if bulls_side != "WAIT" and bulls_strengthening else
-                        2.5 if bulls_side != "WAIT" else 0.0)
+        bulls_points = (6.0 if bulls_side != "WAIT" and bulls_strengthening else
+                        3.0 if bulls_side != "WAIT" else 0.0)
         award("Bulls Power", bulls_side, bulls_points,
               f"Bulls Power EMA({v.get('bulls_power_ema_period', 11)}) {bulls} | previous {bulls_prev} | "
               f"pressure change {bulls_change} | strengthening {bulls_strengthening}; supporting vote only")
@@ -332,7 +332,7 @@ class DMCSignalEngine:
         expansion_points = 0.25 * self._clamp((atr_ratio - 1.0) / 0.35) if flow_aligned else 0.0
         exhaustion = bool(v.get("flow_momentum_exhaustion", False))
         stability_points = 0.15 if flow_aligned and not exhaustion else 0.0
-        flow_points = er_points + chop_points + expansion_points + stability_points
+        flow_points = 21 * (er_points + chop_points + expansion_points + stability_points)
         award("SUPREME FLOW DETECTOR", flow_candidate_side if flow_aligned else "WAIT",
               flow_points,
               f"ER({v.get('flow_er_period', 10)}) {er} = {er_points:.2f}/0.35 | "
@@ -345,7 +345,7 @@ class DMCSignalEngine:
         # ATR expansion can strengthen a valid Supreme reversal forecast, but
         # never exceed its fixed 20-point budget.
         volatility_support = self._clamp(float(v.get("volatility_score", 0.0) or 0.0))
-        supreme_points = (20 * self._clamp(supreme_strength + 0.5 * volatility_support)
+        supreme_points = (15 * self._clamp(supreme_strength + 0.5 * volatility_support)
                           if early_prediction or supreme_side == di_side else 0)
         award("SUPREME INDICATOR", supreme_side, supreme_points,
               f"{v.get('supreme_stage', 'NO CLEAR LEAD')} | strength {supreme_strength:.2f} | "
@@ -370,7 +370,8 @@ class DMCSignalEngine:
             supreme_side if early_prediction else di_side
         )
         raw_score = call if side == "CALL" else put if side == "PUT" else 0.0
-        score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
+        raw_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
+        score = round(raw_score * 100.0 / self.TOTAL_POINTS, 1)
 
         # Candle quality/fakeout protection is a safety filter, not bonus points.
         body_ratio = float(v.get("candle_body_ratio") or 0.0)
@@ -415,7 +416,7 @@ class DMCSignalEngine:
         if signal == "WAIT" and blocked:
             reason = "WAIT: candle-quality/fakeout protection blocked this setup; score remains informational"
         elif signal == "WAIT":
-            reason = f"WAIT: leading side has {score}/100 points; minimum threshold is {signal_threshold}"
+            reason = f"WAIT: leading side has {score}/100 strength ({raw_score}/200 raw points); minimum threshold is {signal_threshold}"
         else:
             reason = (f"REVERSAL DEVELOPING: Supreme and DI velocity predict {side} before DI crossover; "
                       f"{score}/100 points (early threshold {signal_threshold})"
@@ -431,10 +432,11 @@ class DMCSignalEngine:
             "di_widening": widening_di, "wide_x": bool(wide_x),
             "fractal_confirms_di": fractal_agrees,
             "score": score, "confidence": confidence,
-            "score_max": self.TOTAL_POINTS,
+            "raw_score": raw_score, "score_max": self.TOTAL_POINTS,
             "win_probability": win_probability,
             "probability_label": "UNCALIBRATED MODEL ESTIMATE",
-            "call_score": round(call, 1), "put_score": round(put, 1),
+            "call_score": round(call * 100.0 / self.TOTAL_POINTS, 1), "put_score": round(put * 100.0 / self.TOTAL_POINTS, 1),
+            "raw_call_score": round(call, 1), "raw_put_score": round(put, 1),
             "score_threshold": signal_threshold, "early_prediction": bool(early_prediction and side == supreme_side and side != di_side),
             "directional_margin": round(abs(call - put), 1),
             "agreement_count": aligned, "agreement_total": len(self.WEIGHTS),
