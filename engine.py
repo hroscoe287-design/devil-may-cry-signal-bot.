@@ -5,14 +5,14 @@ class DMCSignalEngine:
         "SUPREME DI VOTE": 45,
         "Fractal": 14,
         "SUPREME INDICATOR": 15,
-        "Vortex": 15,
-        "Williams %R": 3,
-        "Bulls Power": 6,
-        "Williams Alligator": 21,
-        "Bollinger Bands": 20,
-        "Aroon Up / Down": 20,
-        "OsMA": 20,
-        "SUPREME FLOW DETECTOR": 21,
+        "Vortex": 25,
+        "Williams %R": 10,
+        "Bulls Power": 10,
+        "Williams Alligator": 16,
+        "Bollinger Bands": 15,
+        "Aroon Up / Down": 15,
+        "OsMA": 15,
+        "SUPREME FLOW DETECTOR": 20,
         "EMA": 0,
         "MACD": 0,
     }
@@ -176,7 +176,7 @@ class DMCSignalEngine:
         mouth = abs(lips - jaw) if alligator_side != "WAIT" else 0
         previous_mouth = v.get("alligator_mouth_prev")
         expanding = previous_mouth is not None and mouth > previous_mouth
-        alligator_points = (21 * (5 + (3 if expanding else 0)) / 8) if alligator_side != "WAIT" else 0
+        alligator_points = (16 * (5 + (3 if expanding else 0)) / 8) if alligator_side != "WAIT" else 0
         alligator_side = alligator_side if alligator_side == di_side else "WAIT"
         award("Williams Alligator", alligator_side, alligator_points if alligator_side != "WAIT" else 0,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | expanding {expanding}")
@@ -206,7 +206,7 @@ class DMCSignalEngine:
             # A rejected band breakout is a warning, not a fresh directional vote.
             bb_side = "WAIT"
         elif bb_side != "WAIT":
-            bb_points = 20.0 * (4.0 + (3.0 if bb_expanding else 0.0)) / 7.0
+            bb_points = 15.0 * (4.0 + (3.0 if bb_expanding else 0.0)) / 7.0
         bb_side = bb_side if bb_side == di_side else "WAIT"
         award("Bollinger Bands", bb_side, bb_points if bb_side != "WAIT" else 0,
               f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
@@ -218,7 +218,7 @@ class DMCSignalEngine:
         vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
                        "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
         vortex_side = vortex_side if vortex_side == di_side else "WAIT"
-        vortex_points = 15 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
+        vortex_points = 25 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 9)}")
 
@@ -230,7 +230,7 @@ class DMCSignalEngine:
         widening = (aroon_spread is not None and previous_spread is not None and
                     abs(aroon_spread) > abs(previous_spread))
         aroon_side = aroon_side if aroon_side == di_side else "WAIT"
-        aroon_raw_points = (20 * self._clamp(abs(aroon_spread) / 100.0) *
+        aroon_raw_points = (15 * self._clamp(abs(aroon_spread) / 100.0) *
                             (1.0 if widening else 0.8)) if aroon_side != "WAIT" else 0
 
         hist, previous_hist = v.get("osma_hist"), v.get("osma_hist_prev")
@@ -240,7 +240,7 @@ class DMCSignalEngine:
                          ((hist > 0 and hist > previous_hist) or
                           (hist < 0 and hist < previous_hist)))
         osma_side = osma_side if osma_side == di_side else "WAIT"
-        osma_raw_points = (20 if strengthening else 12) if osma_side != "WAIT" else 0
+        osma_raw_points = (15 if strengthening else 9) if osma_side != "WAIT" else 0
         aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
         aroon_points = aroon_raw_points if aroon_osma_agree else 0
         osma_points = osma_raw_points if aroon_osma_agree else 0
@@ -298,7 +298,7 @@ class DMCSignalEngine:
         williams_exit = ((williams is not None and williams_prev is not None and williams_prev <= -80 and williams > -80) or
                          (williams is not None and williams_prev is not None and williams_prev >= -20 and williams < -20))
         williams_side = williams_side if williams_side == di_side else "WAIT"
-        williams_points = 3.0 if williams_side != "WAIT" and (williams_exit or abs(williams - williams_prev) >= 3.0) else (1.5 if williams_side != "WAIT" else 0.0)
+        williams_points = 10.0 if williams_side != "WAIT" and (williams_exit or abs(williams - williams_prev) >= 3.0) else (5.0 if williams_side != "WAIT" else 0.0)
         award("Williams %R", williams_side, williams_points,
               f"Williams %R({v.get('williams_period', 9)}) {williams} | previous {williams_prev} | "
               f"{'extreme-zone exit' if williams_exit else 'momentum slope'}; supporting vote only")
@@ -312,8 +312,8 @@ class DMCSignalEngine:
         bulls_change = (bulls - bulls_prev) if bulls is not None and bulls_prev is not None else None
         bulls_strengthening = ((bulls_side == "CALL" and bulls_change is not None and bulls_change > 0) or
                                (bulls_side == "PUT" and bulls_change is not None and bulls_change < 0))
-        bulls_points = (6.0 if bulls_side != "WAIT" and bulls_strengthening else
-                        3.0 if bulls_side != "WAIT" else 0.0)
+        bulls_points = (10.0 if bulls_side != "WAIT" and bulls_strengthening else
+                        5.0 if bulls_side != "WAIT" else 0.0)
         award("Bulls Power", bulls_side, bulls_points,
               f"Bulls Power EMA({v.get('bulls_power_ema_period', 11)}) {bulls} | previous {bulls_prev} | "
               f"pressure change {bulls_change} | strengthening {bulls_strengthening}; supporting vote only")
@@ -332,7 +332,7 @@ class DMCSignalEngine:
         expansion_points = 0.25 * self._clamp((atr_ratio - 1.0) / 0.35) if flow_aligned else 0.0
         exhaustion = bool(v.get("flow_momentum_exhaustion", False))
         stability_points = 0.15 if flow_aligned and not exhaustion else 0.0
-        flow_points = 21 * (er_points + chop_points + expansion_points + stability_points)
+        flow_points = 20 * (er_points + chop_points + expansion_points + stability_points)
         award("SUPREME FLOW DETECTOR", flow_candidate_side if flow_aligned else "WAIT",
               flow_points,
               f"ER({v.get('flow_er_period', 10)}) {er} = {er_points:.2f}/0.35 | "
@@ -343,7 +343,7 @@ class DMCSignalEngine:
               f"candidate {flow_candidate_side} | {'ALIGNED' if flow_aligned else 'NOT ALIGNED'}")
 
         # ATR expansion can strengthen a valid Supreme reversal forecast, but
-        # never exceed its fixed 20-point budget.
+        # never exceed its fixed 15-point budget.
         volatility_support = self._clamp(float(v.get("volatility_score", 0.0) or 0.0))
         supreme_points = (15 * self._clamp(supreme_strength + 0.5 * volatility_support)
                           if early_prediction or supreme_side == di_side else 0)
