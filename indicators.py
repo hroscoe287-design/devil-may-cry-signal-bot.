@@ -227,12 +227,16 @@ def calculate(candles, tf):
         cr = max(1e-12, ch - cl)
         body = (cc - co) / cr
         close_location = (cc - cl) / cr
+        upper_wick = (ch - max(co, cc)) / cr
+        lower_wick = (min(co, cc) - cl) / cr
         pressure = body
-        if body > 0 and close_location >= 0.70:
-            pressure = min(1.0, pressure + 0.15)
-        elif body < 0 and close_location <= 0.30:
-            pressure = max(-1.0, pressure - 0.15)
-        candle_pressure_parts.append((pressure, weight))
+        if body > 0:
+            pressure += 0.15 if close_location >= 0.70 else 0.0
+            pressure -= 0.45 * upper_wick
+        elif body < 0:
+            pressure -= 0.15 if close_location <= 0.30 else 0.0
+            pressure += 0.45 * lower_wick
+        candle_pressure_parts.append((max(-1.0, min(1.0, pressure)), weight))
     candle_pressure = (
         sum(value * weight for value, weight in candle_pressure_parts) /
         max(1e-12, sum(weight for _, weight in candle_pressure_parts))
@@ -404,6 +408,12 @@ def calculate(candles, tf):
         "CALL" if projected_di_spread is not None and projected_di_spread > 0 else
         "PUT" if projected_di_spread is not None and projected_di_spread < 0 else "WAIT"
     )
+    projection_delta = (velocity or 0.0) + 0.5 * (acceleration or 0.0)
+    cross_target_side = (
+        "PUT" if di_spread is not None and di_spread > 0 and projection_delta < 0 else
+        "CALL" if di_spread is not None and di_spread < 0 and projection_delta > 0 else
+        projected_cross_side
+    )
     projection_speed = abs(velocity or 0.0) + 0.5 * abs(acceleration or 0.0)
     cross_eta_candles = (
         abs(di_spread) / projection_speed
@@ -486,7 +496,7 @@ def calculate(candles, tf):
     gap_is_closing = gap_now < gap_was
     gap_is_widening = gap_now > gap_was
     if supreme_cross_approaching:
-        supreme_stage = f"CROSSOVER APPROACHING — projected {projected_cross_side} in {cross_eta_candles:.1f} candles" if cross_eta_candles is not None else f"CROSSOVER APPROACHING — projected {projected_cross_side}"
+        supreme_stage = f"CROSSOVER APPROACHING — pressure toward {cross_target_side} in {cross_eta_candles:.1f} candles" if cross_eta_candles is not None else f"CROSSOVER APPROACHING — pressure toward {cross_target_side}"
     elif live_di_side != "WAIT" and gap_now >= 15 and gap_is_widening and not gap_is_closing and candle_pressure_side == live_di_side:
         supreme_stage = "WIDE X CONTINUATION — DI + CANDLES ALIGNED"
     elif live_di_side != "WAIT" and gap_now >= 15 and gap_is_widening and not gap_is_closing:
@@ -552,6 +562,7 @@ def calculate(candles, tf):
         "supreme_stage": supreme_stage, "supreme_spread_macd": supreme_spread_macd,
         "supreme_projected_di_spread": projected_di_spread,
         "supreme_projected_cross_side": projected_cross_side,
+        "supreme_cross_target_side": cross_target_side,
         "supreme_cross_eta_candles": cross_eta_candles,
         "supreme_cross_approaching": supreme_cross_approaching,
         "supreme_cross_projection_pressure": cross_projection_pressure,
