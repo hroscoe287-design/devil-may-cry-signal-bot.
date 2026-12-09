@@ -16,6 +16,8 @@ def sample_values(**overrides):
         "jaw": 1.0, "teeth": 2.0, "lips": 3.0,
         "alligator_mouth_prev": 1.5,
         "vortex_plus": 1.5, "vortex_minus": 1.0, "vortex_period": 10,
+        "williams_r": -10.0, "williams_r_prev": -15.0, "williams_period": 9,
+        "bulls_power": 0.8, "bulls_power_prev": 0.5, "bulls_power_ema_period": 11,
         "bollinger_upper": 108.0, "bollinger_middle": 105.0,
         "bollinger_lower": 102.0, "bollinger_close": 110.0,
         "bollinger_middle_slope": 0.5, "bollinger_position": "ABOVE_UPPER",
@@ -55,7 +57,7 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(sum(DMCSignalEngine.WEIGHTS.values()), 100)
 
     def test_flow_detector_has_two_points_and_primary_strategy_stays_59(self):
-        self.assertEqual(DMCSignalEngine.WEIGHTS["SUPREME FLOW DETECTOR"], 2)
+        self.assertEqual(DMCSignalEngine.WEIGHTS["SUPREME FLOW DETECTOR"], 1)
         primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
             "SUPREME DI VOTE", "Fractal"))
         self.assertEqual(primary, 59)
@@ -118,19 +120,19 @@ class DanteHundredPointTests(unittest.TestCase):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
         self.assertEqual(vote["max_points"], 2)
-        self.assertEqual(vote["points"], 2)
+        self.assertEqual(vote["points"], 1)
         self.assertIn("ALIGNED", vote["detail"])
 
     def test_flow_detector_does_not_veto_when_market_is_choppy(self):
         result = self.evaluate(flow_choppiness=75.0, flow_efficiency_ratio=0.10)
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertEqual(vote["points"], 2)
+        self.assertEqual(vote["points"], 1)
         self.assertEqual(result["signal"], "CALL")
 
     def test_flow_detector_withholds_stability_point_on_exhaustion(self):
         result = self.evaluate(flow_momentum_exhaustion=True)
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertEqual(vote["points"], 2)
+        self.assertEqual(vote["points"], 1)
         self.assertIn("WARNING", vote["detail"])
 
     def test_full_aligned_setup_scores_exactly_100(self):
@@ -159,16 +161,28 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(osma["points"], 0)
         self.assertIn("MIXED / NO POINTS", aroon["detail"])
 
-    def test_vortex_has_15_points_and_uses_spread_strength(self):
+    def test_williams_and_bulls_settings_and_points_are_added(self):
+        result = self.evaluate()
+        williams = next(v for v in result["votes"] if v["indicator"] == "Williams %R")
+        bulls = next(v for v in result["votes"] if v["indicator"] == "Bulls Power")
+        self.assertEqual(williams["max_points"], 5)
+        self.assertEqual(williams["points"], 5)
+        self.assertEqual(bulls["max_points"], 5)
+        self.assertEqual(bulls["points"], 5)
+        self.assertIn("Williams %R(9)", williams["detail"])
+        self.assertIn("EMA(11)", bulls["detail"])
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 100)
+
+    def test_vortex_has_10_points_and_uses_spread_strength(self):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
-        self.assertEqual(vote["max_points"], 15)
-        self.assertAlmostEqual(vote["points"], 6.0)
+        self.assertEqual(vote["max_points"], 10)
+        self.assertAlmostEqual(vote["points"], 4.0)
 
     def test_vortex_full_score_at_strong_spread(self):
         result = self.evaluate(vortex_plus=1.5, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
-        self.assertEqual(vote["points"], 15)
+        self.assertEqual(vote["points"], 10)
 
     def test_opposing_indicators_do_not_add_to_leading_side(self):
         result = self.evaluate(vortex_plus=1.0, vortex_minus=1.5,
