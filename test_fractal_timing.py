@@ -23,7 +23,7 @@ class FractalTimingTests(unittest.TestCase):
         self.assertFalse(down)
 
     def test_early_fractal_uses_five_candles_for_three_left_one_right(self):
-        df = self.frame([1, 2, 10, 4, 3], [0, 1, 3, 2, 1])
+        df = self.frame([1, 2, 3, 10, 4], [0, 1, 2, 3, 2])
         up, down = early_fractals(df, period=3)
         self.assertTrue(up)
         self.assertFalse(down)
