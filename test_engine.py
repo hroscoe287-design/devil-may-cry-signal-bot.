@@ -53,11 +53,11 @@ class DanteHundredPointTests(unittest.TestCase):
             "ready": True, "values": sample_values(**overrides)
         })
 
-    def test_weight_budget_is_exactly_100(self):
-        self.assertEqual(sum(DMCSignalEngine.WEIGHTS.values()), 100)
+    def test_weight_budget_is_exactly_200(self):
+        self.assertEqual(sum(DMCSignalEngine.WEIGHTS.values()), 200)
 
-    def test_flow_detector_has_one_point_and_primary_strategy_stays_59(self):
-        self.assertEqual(DMCSignalEngine.WEIGHTS["SUPREME FLOW DETECTOR"], 1)
+    def test_flow_detector_has_twenty_one_points_and_primary_strategy_stays_59(self):
+        self.assertEqual(DMCSignalEngine.WEIGHTS["SUPREME FLOW DETECTOR"], 21)
         primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
             "SUPREME DI VOTE", "Fractal"))
         self.assertEqual(primary, 59)
@@ -119,28 +119,28 @@ class DanteHundredPointTests(unittest.TestCase):
     def test_flow_detector_rewards_clean_directional_market(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertEqual(vote["max_points"], 1)
-        self.assertEqual(vote["points"], 1)
+        self.assertEqual(vote["max_points"], 21)
+        self.assertEqual(vote["points"], 21)
         self.assertIn("ALIGNED", vote["detail"])
 
     def test_flow_detector_does_not_veto_when_market_is_choppy(self):
         result = self.evaluate(flow_choppiness=75.0, flow_efficiency_ratio=0.10)
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertAlmostEqual(vote["points"], 0.46, places=2)
+        self.assertAlmostEqual(vote["points"], 9.63, places=2)
         self.assertEqual(result["signal"], "CALL")
 
     def test_flow_detector_withholds_stability_point_on_exhaustion(self):
         result = self.evaluate(flow_momentum_exhaustion=True)
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertAlmostEqual(vote["points"], 0.85, places=2)
+        self.assertAlmostEqual(vote["points"], 17.85, places=2)
         self.assertIn("WARNING", vote["detail"])
 
-    def test_full_aligned_setup_scores_exactly_100(self):
+    def test_full_aligned_setup_scores_200_raw_and_100_normalized(self):
         result = self.evaluate()
         self.assertEqual(result["signal"], "CALL")
         self.assertEqual(result["score"], 100)
-        self.assertEqual(result["score_max"], 100)
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 100)
+        self.assertEqual(result["score_max"], 200)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 200)
         supreme = next(v for v in result["votes"] if v["indicator"] == "SUPREME INDICATOR")
         self.assertEqual(supreme["max_points"], 15)
         self.assertFalse(result["automatic_execution"])
@@ -148,10 +148,11 @@ class DanteHundredPointTests(unittest.TestCase):
     def test_bollinger_retains_one_confirmation_point(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
-        self.assertEqual(vote["max_points"], 1)
-        self.assertEqual(vote["points"], 1)
+        self.assertEqual(vote["max_points"], 20)
+        self.assertEqual(vote["points"], 20)
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
         self.assertLessEqual(result["score"], 100)
+        self.assertEqual(result["raw_score"], 200)
 
     def test_aroon_and_osma_only_score_when_the_pair_agrees(self):
         result = self.evaluate(aroon_up=10.0, aroon_down=90.0)
@@ -167,8 +168,8 @@ class DanteHundredPointTests(unittest.TestCase):
         bulls = next(v for v in result["votes"] if v["indicator"] == "Bulls Power")
         self.assertEqual(williams["max_points"], 3)
         self.assertEqual(williams["points"], 3)
-        self.assertEqual(bulls["max_points"], 3)
-        self.assertEqual(bulls["points"], 3)
+        self.assertEqual(bulls["max_points"], 6)
+        self.assertEqual(bulls["points"], 6)
         self.assertIn("Williams %R(9)", williams["detail"])
         self.assertIn("EMA(11)", bulls["detail"])
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 100)
