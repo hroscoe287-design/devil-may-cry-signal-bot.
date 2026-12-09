@@ -2,10 +2,7 @@ class DMCSignalEngine:
     """Independent, exactly 100-point weighted confluence engine; signal-only."""
 
     WEIGHTS = {
-        "DI direction / strength": 20,
-        "DI separation": 15,
-        "DI velocity": 7,
-        "DI acceleration": 3,
+        "SUPREME DI VOTE": 45,
         "Fractal": 14,
         "SUPREME INDICATOR": 20,
         "Williams Alligator": 2,
@@ -45,7 +42,7 @@ class DMCSignalEngine:
             votes.append({"indicator": name, "direction": side or "WAIT",
                           "points": points, "max_points": maximum, "detail": detail})
 
-        # Primary strategy: these five components total exactly 61 points.
+        # Primary strategy: the composite DI vote (45) plus Fractal (14) = 59 points.
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
         di_side = ("CALL" if spread is not None and spread > 0 else
@@ -89,41 +86,56 @@ class DMCSignalEngine:
         di_direction_points = max(
             0.0, direction_points + dominance_points + persistence_points - reversal_penalty
         )
-        award("DI direction / strength", di_side, di_direction_points,
-              f"DI direction {direction_points:.1f}/8 | DI dominance {dominance_points:.1f}/8 "
-              f"(leader +DI/-DI magnitude {leader_di:.2f}; 30+ = max) | "
-              f"DI persistence {persistence_points:.1f}/4 ({matching_di_bars}/3 recent spreads agree) | "
-              f"reversal warning -{reversal_penalty:.1f}/12 "
-              f"(opposing velocity {bool(opposing_velocity)}, opposing acceleration {bool(opposing_acceleration)}) | "
-              f"+DI {plus_di} | -DI {minus_di}")
-        award("DI separation", di_side,
-              15 * self._clamp(abs(spread or 0.0) / 25.0) if di_side != "WAIT" else 0,
-              f"DI spread {spread}; wider separation earns more")
+        di_separation_points = (
+            15 * self._clamp(abs(spread or 0.0) / 25.0) if di_side != "WAIT" else 0.0
+        )
         velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
-        # DI spread velocity is directional even before the lines cross:
-        # positive movement favors CALL; negative movement favors PUT.
-        # This lets momentum score an emerging reversal instead of hiding it.
+        # Positive DI-spread velocity predicts CALL; negative predicts PUT,
+        # including before the DI lines have crossed.
         velocity_side = (
             "CALL" if velocity is not None and velocity > 0 else
-            "PUT" if velocity is not None and velocity < 0 else
-            "WAIT"
+            "PUT" if velocity is not None and velocity < 0 else "WAIT"
         )
         acceleration_side = (
             "CALL" if acceleration is not None and acceleration > 0 else
-            "PUT" if acceleration is not None and acceleration < 0 else
-            "WAIT"
+            "PUT" if acceleration is not None and acceleration < 0 else "WAIT"
         )
-        # Acceleration only earns points when it reinforces the current
-        # velocity direction, preventing a one-bar acceleration blip from
-        # becoming an independent opposite vote.
         if acceleration_side != velocity_side:
             acceleration_side = "WAIT"
-        award("DI velocity", velocity_side,
-              7 * self._clamp(abs(velocity or 0.0) / 2.5) if velocity_side != "WAIT" else 0,
-              f"DI spread change per live candle {velocity}; positive=CALL prediction, negative=PUT prediction")
-        award("DI acceleration", acceleration_side,
-              3 * self._clamp(abs(acceleration or 0.0) / 1.5) if acceleration_side != "WAIT" else 0,
-              f"Change in DI velocity {acceleration}; must reinforce velocity direction")
+        di_velocity_points = (
+            7 * self._clamp(abs(velocity or 0.0) / 2.5)
+            if velocity_side != "WAIT" else 0.0
+        )
+        di_acceleration_points = (
+            3 * self._clamp(abs(acceleration or 0.0) / 1.5)
+            if acceleration_side != "WAIT" else 0.0
+        )
+
+        # One composite DI ballot: the strongest combined directional evidence
+        # wins a single 45-point vote. No DI sub-indicator casts a separate vote.
+        di_call_points = (
+            (di_direction_points + di_separation_points if di_side == "CALL" else 0.0) +
+            (di_velocity_points if velocity_side == "CALL" else 0.0) +
+            (di_acceleration_points if acceleration_side == "CALL" else 0.0)
+        )
+        di_put_points = (
+            (di_direction_points + di_separation_points if di_side == "PUT" else 0.0) +
+            (di_velocity_points if velocity_side == "PUT" else 0.0) +
+            (di_acceleration_points if acceleration_side == "PUT" else 0.0)
+        )
+        di_vote_side = (
+            "CALL" if di_call_points > di_put_points else
+            "PUT" if di_put_points > di_call_points else "WAIT"
+        )
+        di_vote_points = max(di_call_points, di_put_points)
+        award("SUPREME DI VOTE", di_vote_side, di_vote_points,
+              f"ONE COMBINED DI VOTE • {di_vote_points:.1f}/45 | "
+              f"direction/strength {di_direction_points:.1f}/20 ({di_side}) | "
+              f"separation {di_separation_points:.1f}/15 ({di_side}) | "
+              f"velocity {di_velocity_points:.1f}/7 ({velocity_side}; change {velocity}) | "
+              f"acceleration {di_acceleration_points:.1f}/3 ({acceleration_side}; change {acceleration}) | "
+              f"DI persistence {persistence_points:.1f}/4 ({matching_di_bars}/3 spreads) | "
+              f"reversal penalty {reversal_penalty:.1f}/12 | +DI {plus_di} | -DI {minus_di}")
 
         # Two-stage fractal: a provisional swing is shown after one closed
         # right-side candle; the standard pivot still requires the full
@@ -151,7 +163,7 @@ class DMCSignalEngine:
         )
         award("Fractal", fractal_side, fractal_points, fractal_detail)
 
-        # Supporting indicators share the remaining 39 points.
+        # Fractal remains a separate 14-point confirmation; supporting indicators share 41 points.
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
         alligator_side = "WAIT"
         if None not in (jaw, teeth, lips):
