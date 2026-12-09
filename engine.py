@@ -4,7 +4,7 @@ class DMCSignalEngine:
     WEIGHTS = {
         "SUPREME DI VOTE": 45,
         "Fractal": 14,
-        "SUPREME INDICATOR": 17,
+        "SUPREME INDICATOR": 15,
         "Williams Alligator": 1,
         "Bollinger Bands": 1,
         "Vortex": 15,
