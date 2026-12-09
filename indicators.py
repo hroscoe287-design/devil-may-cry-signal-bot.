@@ -36,6 +36,26 @@ def atr(df, n=7):
     tr = pd.concat([df.high-df.low, (df.high-pc).abs(), (df.low-pc).abs()], axis=1).max(axis=1)
     return tr.ewm(alpha=1/n, adjust=False, min_periods=n).mean()
 
+def efficiency_ratio(close, period=10):
+    """Kaufman's Efficiency Ratio: net movement divided by total path length."""
+    net = close.diff(period).abs()
+    path = close.diff().abs().rolling(period, min_periods=period).sum()
+    return (net / path.replace(0, np.nan)).clip(0.0, 1.0)
+
+def choppiness_index(df, period=14):
+    """Choppiness Index: higher values indicate more range-bound movement."""
+    high, low = df.high.astype(float), df.low.astype(float)
+    close = df.close.astype(float)
+    previous_close = close.shift()
+    true_range = pd.concat([
+        high - low, (high - previous_close).abs(), (low - previous_close).abs()
+    ], axis=1).max(axis=1)
+    tr_sum = true_range.rolling(period, min_periods=period).sum()
+    price_range = (high.rolling(period, min_periods=period).max() -
+                   low.rolling(period, min_periods=period).min())
+    ratio = (tr_sum / price_range.replace(0, np.nan)).clip(lower=1.0)
+    return (100.0 * np.log10(ratio) / np.log10(period)).clip(0.0, 100.0)
+
 def directional_indicators(df, n=14):
     high, low = df.high.astype(float), df.low.astype(float)
     up_move, down_move = high.diff(), -low.diff()
@@ -161,6 +181,9 @@ def calculate(candles, tf):
     atr_period = 7
     atrv = atr(df, atr_period)
     atr_baseline = atrv.rolling(20, min_periods=8).median()
+    flow_er_period, flow_chop_period = 10, 14
+    flow_er_series = efficiency_ratio(c, flow_er_period)
+    flow_chop_series = choppiness_index(df, flow_chop_period)
     # Score the most recent CLOSED candle. The last candle in the live feed may
     # still be forming, so all indicator votes and fractal confirmation use the
     # same closed-candle snapshot.
@@ -234,6 +257,27 @@ def calculate(candles, tf):
     di_velocity = di_spread-di_spread_prev if di_spread is not None and di_spread_prev is not None else None
     di_velocity_prev = di_spread_prev-di_spread_prev2 if di_spread_prev is not None and di_spread_prev2 is not None else None
     di_acceleration = di_velocity-di_velocity_prev if di_velocity is not None and di_velocity_prev is not None else None
+
+    flow_er = last(flow_er_series)
+    flow_er_prev = prev(flow_er_series)
+    flow_chop = last(flow_chop_series)
+    flow_net_start = quality_idx - flow_er_period
+    flow_net = (float(c.iloc[quality_idx]) - float(c.iloc[flow_net_start])
+                if flow_net_start >= 0 else 0.0)
+    flow_side = "CALL" if flow_net > 0 else "PUT" if flow_net < 0 else "WAIT"
+    current_di_side = "CALL" if di_spread is not None and di_spread > 0 else (
+                      "PUT" if di_spread is not None and di_spread < 0 else "WAIT")
+    opposing_di_velocity = (
+        current_di_side == "CALL" and di_velocity is not None and di_velocity < 0
+    ) or (
+        current_di_side == "PUT" and di_velocity is not None and di_velocity > 0
+    )
+    flow_er_fading = (flow_er is not None and flow_er_prev is not None and
+                      flow_er < flow_er_prev * 0.80)
+    flow_momentum_exhaustion = bool(
+        (flow_er_fading and opposing_di_velocity) or
+        (body_ratio < 0.20 and wick_ratio > 0.60)
+    )
 
     aroon_spread = last(au)-last(ad) if last(au) is not None and last(ad) is not None else None
     aroon_spread_prev = prev(au)-prev(ad) if prev(au) is not None and prev(ad) is not None else None
@@ -389,6 +433,10 @@ def calculate(candles, tf):
         "di_spread": di_spread, "di_spread_prev": di_spread_prev,
         "di_spread_prev2": di_spread_prev2,
         "di_velocity": di_velocity, "di_acceleration": di_acceleration,
+        "flow_efficiency_ratio": flow_er, "flow_efficiency_ratio_prev": flow_er_prev,
+        "flow_choppiness": flow_chop, "flow_side": flow_side,
+        "flow_er_period": flow_er_period, "flow_chop_period": flow_chop_period,
+        "flow_momentum_exhaustion": flow_momentum_exhaustion,
         "supreme_side": supreme_side, "supreme_strength": supreme_strength,
         "supreme_macd_fast": supreme_macd_fast, "supreme_macd_slow": supreme_macd_slow,
         "supreme_macd_signal": supreme_macd_signal,
