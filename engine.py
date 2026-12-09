@@ -27,7 +27,7 @@ class DMCSignalEngine:
             return {"signal": "WAIT", "score": 0, "confidence": 0,
                     "win_probability": 50, "reason": result.get("reason", "Waiting for data"),
                     "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
-                    "score_max": self.TOTAL_POINTS, "raw_score": 0}
+                    "score_max": self.TOTAL_POINTS, "raw_score": 0, "score_label": "SHAKY"}
 
         v = result["values"]
         call = put = 0.0
@@ -432,6 +432,8 @@ class DMCSignalEngine:
             "di_widening": widening_di, "wide_x": bool(wide_x),
             "fractal_confirms_di": fractal_agrees,
             "score": score, "confidence": confidence,
+            "score_label": ("DEVIL TRIGGER" if score >= 90 else "EXCELLENT" if score >= 80 else
+                            "GREAT" if score >= 75 else "GOOD" if score >= 70 else "SHAKY"),
             "raw_score": raw_score, "score_max": self.TOTAL_POINTS,
             "win_probability": win_probability,
             "probability_label": "UNCALIBRATED MODEL ESTIMATE",
