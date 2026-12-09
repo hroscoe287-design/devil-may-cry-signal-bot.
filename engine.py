@@ -2,17 +2,17 @@ class DMCSignalEngine:
     """Independent, exactly 200-point weighted confluence engine; displayed strength normalized to 100; signal-only."""
 
     WEIGHTS = {
-        "SUPREME DI VOTE": 45,
-        "Fractal": 14,
-        "SUPREME INDICATOR": 15,
-        "Vortex": 25,
-        "Williams %R": 10,
-        "Bulls Power": 10,
-        "Williams Alligator": 16,
-        "Bollinger Bands": 15,
-        "Aroon Up / Down": 15,
-        "OsMA": 15,
-        "SUPREME FLOW DETECTOR": 20,
+        "SUPREME DI VOTE": 110,
+        "Fractal": 40,
+        "Vortex": 50,
+        "SUPREME INDICATOR": 0,
+        "Williams %R": 0,
+        "Bulls Power": 0,
+        "Williams Alligator": 0,
+        "Bollinger Bands": 0,
+        "Aroon Up / Down": 0,
+        "OsMA": 0,
+        "SUPREME FLOW DETECTOR": 0,
         "EMA": 0,
         "MACD": 0,
     }
@@ -36,6 +36,8 @@ class DMCSignalEngine:
         def award(name, side, points, detail):
             nonlocal call, put
             maximum = self.WEIGHTS[name]
+            if maximum <= 0:
+                return
             points = round(self._clamp(points, 0, maximum), 2)
             if side == "CALL":
                 call += points
@@ -64,9 +66,10 @@ class DMCSignalEngine:
         # discount this component when spread momentum turns against the leader.
         leader_di = (plus_di if di_side == "CALL" else
                      minus_di if di_side == "PUT" else 0.0) or 0.0
-        direction_points = 8.0 if di_side != "WAIT" else 0.0
-        dominance_points = 8.0 * self._clamp(leader_di / 30.0) if di_side != "WAIT" else 0.0
-        persistence_points = 4.0 * matching_di_bars / 3.0 if di_side != "WAIT" else 0.0
+        di_scale = self.WEIGHTS["SUPREME DI VOTE"] / 45.0
+        direction_points = 8.0 * di_scale if di_side != "WAIT" else 0.0
+        dominance_points = 8.0 * self._clamp(leader_di / 30.0) * di_scale if di_side != "WAIT" else 0.0
+        persistence_points = 4.0 * matching_di_bars / 3.0 * di_scale if di_side != "WAIT" else 0.0
 
         velocity = v.get("di_velocity")
         acceleration = v.get("di_acceleration")
@@ -82,14 +85,14 @@ class DMCSignalEngine:
         )
         # A developing reversal must materially reduce the current
         # leader's score; otherwise DI dominance can drown out Supreme.
-        reversal_penalty = (8.0 if opposing_velocity else 0.0) + (
-            4.0 if opposing_acceleration else 0.0
-        )
+        reversal_penalty = ((8.0 if opposing_velocity else 0.0) +
+                            (4.0 if opposing_acceleration else 0.0)) * di_scale
         di_direction_points = max(
             0.0, direction_points + dominance_points + persistence_points - reversal_penalty
         )
         di_separation_points = (
-            15 * self._clamp(abs(spread or 0.0) / 25.0) if di_side != "WAIT" else 0.0
+            15 * self._clamp(abs(spread or 0.0) / 25.0) * di_scale
+            if di_side != "WAIT" else 0.0
         )
         velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
         # Positive DI-spread velocity predicts CALL; negative predicts PUT,
@@ -105,11 +108,11 @@ class DMCSignalEngine:
         if acceleration_side != velocity_side:
             acceleration_side = "WAIT"
         di_velocity_points = (
-            7 * self._clamp(abs(velocity or 0.0) / 2.5)
+            7 * self._clamp(abs(velocity or 0.0) / 2.5) * di_scale
             if velocity_side != "WAIT" else 0.0
         )
         di_acceleration_points = (
-            3 * self._clamp(abs(acceleration or 0.0) / 1.5)
+            3 * self._clamp(abs(acceleration or 0.0) / 1.5) * di_scale
             if acceleration_side != "WAIT" else 0.0
         )
 
@@ -153,12 +156,12 @@ class DMCSignalEngine:
         )
         award("SUPREME DI VOTE", di_vote_side, di_vote_points,
               f"ONE COMBINED DI VOTE • {di_vote_points:.1f}/45 | "
-              f"direction/strength {di_direction_points:.1f}/20 ({di_side}) | "
-              f"separation {di_separation_points:.1f}/15 ({di_side}) | "
-              f"velocity {di_velocity_points:.1f}/7 ({velocity_side}; change {velocity}) | "
-              f"acceleration {di_acceleration_points:.1f}/3 ({acceleration_side}; change {acceleration}) | "
-              f"DI persistence {persistence_points:.1f}/4 ({matching_di_bars}/3 spreads) | "
-              f"reversal penalty {reversal_penalty:.1f}/12 | +DI {plus_di} | -DI {minus_di}")
+              f"direction/strength {di_direction_points:.1f}/{20*di_scale:.1f} ({di_side}) | "
+              f"separation {di_separation_points:.1f}/{15*di_scale:.1f} ({di_side}) | "
+              f"velocity {di_velocity_points:.1f}/{7*di_scale:.1f} ({velocity_side}; change {velocity}) | "
+              f"acceleration {di_acceleration_points:.1f}/{3*di_scale:.1f} ({acceleration_side}; change {acceleration}) | "
+              f"DI persistence {persistence_points:.1f}/{4*di_scale:.1f} ({matching_di_bars}/3 spreads) | "
+              f"reversal penalty {reversal_penalty:.1f}/{12*di_scale:.1f} | +DI {plus_di} | -DI {minus_di}")
 
         # Use the most recent confirmed fractal arrow as a persistent
         # directional state. It remains the active Fractal vote until a newer
@@ -175,8 +178,8 @@ class DMCSignalEngine:
                                  "CALL" if v.get("fractal_early_down_arrow") else "WAIT")
             fractal_side = confirmed_fractal_side if confirmed_fractal_side != "WAIT" else (
                            early_fractal_side if early_fractal_side != "WAIT" else "WAIT")
-            fractal_points = 14 if confirmed_fractal_side != "WAIT" else (
-                             7 if early_fractal_side != "WAIT" else 0)
+            fractal_points = 40 if confirmed_fractal_side != "WAIT" else (
+                             20 if early_fractal_side != "WAIT" else 0)
             fractal_detail = (
                 f"NEW CONFIRMED ARROW • {fractal_side}; down arrow=BUY/CALL, "
                 "up arrow=SELL/PUT"
@@ -187,14 +190,14 @@ class DMCSignalEngine:
             )
         else:
             fractal_side = last_arrow_side
-            fractal_points = 14
+            fractal_points = 40
             new_arrow = last_arrow_age is not None and int(last_arrow_age) == int(v.get("fractal_period", 3))
             fractal_agrees = fractal_side == di_side
             fractal_detail = (
                 f"{'NEW CONFIRMED ARROW — POSSIBLE REVERSAL' if new_arrow else 'LAST CONFIRMED ARROW — PERSISTENT'} "
                 f"• {fractal_side} • arrow age {last_arrow_age} candles • "
                 f"{'DI ALIGNED' if fractal_agrees else 'DI NOT ALIGNED'} • "
-                "down arrow=BUY/CALL, up arrow=SELL/PUT • 14/14"
+                "down arrow=BUY/CALL, up arrow=SELL/PUT • 40/40"
             )
         # Always initialize this flag: downstream setup-stage and response fields use it
         # even when no retained confirmed arrow exists and the fallback path is active.
@@ -254,7 +257,7 @@ class DMCSignalEngine:
         vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
                        "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
         vortex_side = vortex_side if vortex_side == di_side else "WAIT"
-        vortex_points = 25 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
+        vortex_points = 50 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 9)}")
 
@@ -461,7 +464,7 @@ class DMCSignalEngine:
             reason = (f"REVERSAL DEVELOPING: Supreme and DI velocity predict {side} before DI crossover; "
                       f"{score}/100 points (early threshold {signal_threshold})"
                       if early_prediction and side == supreme_side and side != di_side else
-                      f"{sum(1 for vote in votes if vote['direction'] == side)}/11 scored components favor {side}")
+                      f"{sum(1 for vote in votes if vote['direction'] == side)}/3 active indicators favor {side}")
 
         aligned = sum(1 for vote in votes if vote["direction"] == side) if side != "WAIT" else 0
         confidence = round(score)
@@ -481,7 +484,7 @@ class DMCSignalEngine:
             "raw_call_score": round(call, 1), "raw_put_score": round(put, 1),
             "score_threshold": signal_threshold, "early_prediction": bool(early_prediction and side == supreme_side and side != di_side),
             "directional_margin": round(abs(call - put), 1),
-            "agreement_count": aligned, "agreement_total": len(self.WEIGHTS),
+            "agreement_count": aligned, "agreement_total": 3,
             "supreme_direction": v.get("supreme_side", "WAIT"),
             "reversal_warning": reversal_warning,
             "supreme_strength": v.get("supreme_strength", 0.0),
