@@ -160,28 +160,42 @@ class DMCSignalEngine:
               f"DI persistence {persistence_points:.1f}/4 ({matching_di_bars}/3 spreads) | "
               f"reversal penalty {reversal_penalty:.1f}/12 | +DI {plus_di} | -DI {minus_di}")
 
-        # Fractal is detected independently of DI. DI agreement is reported
-        # as confirmation context; it must never erase a valid pivot or its vote.
-        # PocketOption mapping: lower/down arrow = BUY (CALL); upper/up = SELL (PUT).
-        confirmed_fractal_side = "PUT" if v.get("fractal_up_arrow") else (
-                                 "CALL" if v.get("fractal_down_arrow") else "WAIT")
-        early_fractal_side = "PUT" if v.get("fractal_early_up_arrow") else (
-                             "CALL" if v.get("fractal_early_down_arrow") else "WAIT")
-        confirmed_fractal = confirmed_fractal_side != "WAIT"
-        early_fractal = not confirmed_fractal and early_fractal_side != "WAIT"
-        fractal_side = confirmed_fractal_side if confirmed_fractal else (
-                       early_fractal_side if early_fractal else "WAIT")
-        fractal_points = 14 if confirmed_fractal else 7 if early_fractal else 0
-        fractal_agrees = fractal_side == di_side and fractal_side != "WAIT"
-        fractal_detail = (
-            f"CONFIRMED pivot • {'DI ALIGNED' if fractal_agrees else 'DI NOT ALIGNED'}; "
-            "down arrow=BUY/CALL, up arrow=SELL/PUT; full 14/14"
-            if confirmed_fractal else
-            f"PROVISIONAL pivot • {'DI ALIGNED' if fractal_agrees else 'DI NOT ALIGNED'}; "
-            "down arrow=BUY/CALL, up arrow=SELL/PUT; partial 7/14, may repaint"
-            if early_fractal else
-            "No confirmed pivot or one-right-candle provisional candidate"
-        )
+        # Use the most recent confirmed fractal arrow as a persistent
+        # directional state. It remains the active Fractal vote until a newer
+        # confirmed opposite arrow appears; a newly confirmed arrow flags a
+        # possible reversal. DI alignment is context only, never a veto.
+        last_arrow_side = v.get("fractal_last_arrow_side")
+        last_arrow_age = v.get("fractal_last_arrow_age")
+        if last_arrow_side not in ("CALL", "PUT"):
+            # Backward-compatible fallback for feeds that have not yet
+            # populated the retained-arrow fields.
+            confirmed_fractal_side = "PUT" if v.get("fractal_up_arrow") else (
+                                     "CALL" if v.get("fractal_down_arrow") else "WAIT")
+            early_fractal_side = "PUT" if v.get("fractal_early_up_arrow") else (
+                                 "CALL" if v.get("fractal_early_down_arrow") else "WAIT")
+            fractal_side = confirmed_fractal_side if confirmed_fractal_side != "WAIT" else (
+                           early_fractal_side if early_fractal_side != "WAIT" else "WAIT")
+            fractal_points = 14 if confirmed_fractal_side != "WAIT" else (
+                             7 if early_fractal_side != "WAIT" else 0)
+            fractal_detail = (
+                f"NEW CONFIRMED ARROW • {fractal_side}; down arrow=BUY/CALL, "
+                "up arrow=SELL/PUT"
+                if confirmed_fractal_side != "WAIT" else
+                f"PROVISIONAL ARROW • {fractal_side}; may repaint"
+                if early_fractal_side != "WAIT" else
+                "Waiting for the first confirmed fractal arrow"
+            )
+        else:
+            fractal_side = last_arrow_side
+            fractal_points = 14
+            new_arrow = last_arrow_age is not None and int(last_arrow_age) == int(v.get("fractal_period", 3))
+            fractal_agrees = fractal_side == di_side
+            fractal_detail = (
+                f"{'NEW CONFIRMED ARROW — POSSIBLE REVERSAL' if new_arrow else 'LAST CONFIRMED ARROW — PERSISTENT'} "
+                f"• {fractal_side} • arrow age {last_arrow_age} candles • "
+                f"{'DI ALIGNED' if fractal_agrees else 'DI NOT ALIGNED'} • "
+                "down arrow=BUY/CALL, up arrow=SELL/PUT • 14/14"
+            )
         award("Fractal", fractal_side, fractal_points, fractal_detail)
 
         # Fractal remains a separate 14-point confirmation; supporting indicators retain small confirmation weights.
