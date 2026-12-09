@@ -5,14 +5,14 @@ class DMCSignalEngine:
         "SUPREME DI VOTE": 45,
         "Fractal": 14,
         "SUPREME INDICATOR": 20,
-        "Williams Alligator": 2,
-        "Bollinger Bands": 2,
-        "Vortex": 2,
-        "Aroon Up / Down": 2,
+        "Williams Alligator": 1,
+        "Bollinger Bands": 1,
+        "Vortex": 15,
+        "Aroon Up / Down": 1,
         "OsMA": 1,
-        "SUPREME FLOW DETECTOR": 10,
-        "EMA": 1,
-        "MACD": 1,
+        "SUPREME FLOW DETECTOR": 2,
+        "EMA": 0,
+        "MACD": 0,
     }
     TOTAL_POINTS = 100
 
@@ -216,7 +216,7 @@ class DMCSignalEngine:
         vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
                        "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
         vortex_side = vortex_side if vortex_side == di_side else "WAIT"
-        vortex_points = 4 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
+        vortex_points = 15 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 9)}")
 
