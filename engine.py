@@ -348,9 +348,13 @@ class DMCSignalEngine:
         fakeout_risk = "HIGH" if blocked else "MEDIUM" if (
             candle_direction not in ("WAIT", side) or wick_ratio > 0.55) else "LOW"
         volatility_early = bool(v.get("volatility_expanding", False))
+        # An early reversal is intentionally allowed to trigger before the
+        # DI lines cross. Supreme direction, DI-spread velocity, projected
+        # crossover, and candle pressure must all agree (early_prediction).
+        # Keep the threshold consistent whether or not ATR is expanding;
+        # volatility is a confidence input, not a hard gate.
         signal_threshold = (
-            15 if early_prediction and side == supreme_side and side != di_side and volatility_early
-            else 25 if early_prediction and side == supreme_side and side != di_side
+            15 if early_prediction and side == supreme_side and side != di_side
             else 55
         )
         signal = side if side != "WAIT" and score >= signal_threshold and not blocked else "WAIT"
