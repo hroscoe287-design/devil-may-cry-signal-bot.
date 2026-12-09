@@ -215,8 +215,9 @@ def calculate(candles, tf):
     # Body direction, close location, rejection wicks, and prior-bar breakout
     # distinguish directional continuation from weak/failed pushes.
     candle_pressure_parts = []
+    closed_position = len(df) + closed_idx
     for offset, weight in ((2, 0.20), (1, 0.30), (0, 0.50)):
-        candle_idx = closed_idx - offset
+        candle_idx = closed_position - offset
         if candle_idx < 0:
             continue
         co = float(df.open.iloc[candle_idx])
