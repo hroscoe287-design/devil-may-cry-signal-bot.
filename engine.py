@@ -46,7 +46,7 @@ class DMCSignalEngine:
             votes.append({"indicator": name, "direction": side or "WAIT",
                           "points": points, "max_points": maximum, "detail": detail})
 
-        # Primary strategy: the composite DI vote (45) plus Fractal (14) = 59 points.
+        # Active 200-point strategy: Supreme DI (110), Fractal (40), Vortex (50).
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
         di_side = ("CALL" if spread is not None and spread > 0 else
@@ -135,27 +135,18 @@ class DMCSignalEngine:
 
         # One composite DI ballot: the strongest combined directional evidence
         # wins a single 45-point vote. No DI sub-indicator casts a separate vote.
-        di_call_points = (
-            (di_direction_points + di_separation_points if di_side == "CALL" else 0.0) +
-            (di_velocity_points if velocity_side == "CALL" else 0.0) +
-            (di_acceleration_points if acceleration_side == "CALL" else 0.0)
-        )
-        di_put_points = (
-            (di_direction_points + di_separation_points if di_side == "PUT" else 0.0) +
-            (di_velocity_points if velocity_side == "PUT" else 0.0) +
-            (di_acceleration_points if acceleration_side == "PUT" else 0.0)
-        )
-        di_vote_side = (
-            supreme_side if early_prediction else
-            "CALL" if di_call_points > di_put_points else
-            "PUT" if di_put_points > di_call_points else "WAIT"
-        )
-        di_vote_points = (
-            di_call_points if di_vote_side == "CALL" else
-            di_put_points if di_vote_side == "PUT" else 0.0
-        )
+        # The DI line on top is the only directional authority. Opposing momentum
+        # reduces its score as a reversal warning; it cannot flip the DI vote.
+        di_vote_side = di_side
+        di_vote_points = 0.0
+        if di_side != "WAIT":
+            di_vote_points = di_direction_points + di_separation_points
+            if velocity_side == di_side:
+                di_vote_points += di_velocity_points
+            if acceleration_side == di_side:
+                di_vote_points += di_acceleration_points
         award("SUPREME DI VOTE", di_vote_side, di_vote_points,
-              f"ONE COMBINED DI VOTE • {di_vote_points:.1f}/45 | "
+              f"ONE COMBINED DI VOTE • {di_vote_points:.1f}/110 | "
               f"direction/strength {di_direction_points:.1f}/{20*di_scale:.1f} ({di_side}) | "
               f"separation {di_separation_points:.1f}/{15*di_scale:.1f} ({di_side}) | "
               f"velocity {di_velocity_points:.1f}/{7*di_scale:.1f} ({velocity_side}; change {velocity}) | "
@@ -163,7 +154,7 @@ class DMCSignalEngine:
               f"DI persistence {persistence_points:.1f}/{4*di_scale:.1f} ({matching_di_bars}/3 spreads) | "
               f"reversal penalty {reversal_penalty:.1f}/{12*di_scale:.1f} | +DI {plus_di} | -DI {minus_di}")
 
-        # Use the most recent confirmed fractal arrow as a persistent
+                # Use the most recent confirmed fractal arrow as a persistent
         # directional state. It remains the active Fractal vote until a newer
         # confirmed opposite arrow appears; a newly confirmed arrow flags a
         # possible reversal. DI alignment is context only, never a veto.
@@ -204,7 +195,7 @@ class DMCSignalEngine:
         fractal_agrees = fractal_side in ("CALL", "PUT") and fractal_side == di_side
         award("Fractal", fractal_side, fractal_points, fractal_detail)
 
-        # Fractal remains a separate 14-point confirmation; supporting indicators retain small confirmation weights.
+        # Fractal is an independent 40-point vote; DI disagreement never erases its points.
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
         alligator_side = "WAIT"
         if None not in (jaw, teeth, lips):
@@ -427,23 +418,16 @@ class DMCSignalEngine:
         fakeout_risk = "HIGH" if blocked else "MEDIUM" if (
             candle_direction not in ("WAIT", side) or wick_ratio > 0.55) else "LOW"
         volatility_early = bool(v.get("volatility_expanding", False))
-        # An early reversal is intentionally allowed to trigger before the
-        # DI lines cross. Supreme direction, DI-spread velocity, projected
-        # crossover, and candle pressure must all agree (early_prediction).
-        # Keep the threshold consistent whether or not ATR is expanding;
-        # volatility is a confidence input, not a hard gate.
-        signal_threshold = (
-            10 if early_prediction and side == supreme_side and side != di_side
-            else 55
-        )
+        # Early crossover prediction is informational only; it cannot override which DI line is on top.
+        signal_threshold = 55
         signal = side if side != "WAIT" and score >= signal_threshold and not blocked else "WAIT"
         spread_now = spread
         spread_before = v.get("di_spread_prev")
         widening_di = ((di_side == "CALL" and velocity is not None and velocity > 0) or
                        (di_side == "PUT" and velocity is not None and velocity < 0))
         wide_x = spread_now is not None and abs(spread_now) >= 15
-        if early_prediction and side == supreme_side and side != di_side:
-            setup_stage = "REVERSAL DEVELOPING — EARLY CALL" if side == "CALL" else "REVERSAL DEVELOPING — EARLY PUT"
+        if early_prediction and side != di_side:
+            setup_stage = "CROSSOVER APPROACHING — REVERSAL WATCH"
         elif di_side == "WAIT":
             setup_stage = "WAITING FOR DI CROSS"
         elif wide_x and widening_di and fractal_agrees:
@@ -461,10 +445,7 @@ class DMCSignalEngine:
         elif signal == "WAIT":
             reason = f"WAIT: leading side has {score}/100 strength ({raw_score}/200 raw points); minimum threshold is {signal_threshold}"
         else:
-            reason = (f"REVERSAL DEVELOPING: Supreme and DI velocity predict {side} before DI crossover; "
-                      f"{score}/100 points (early threshold {signal_threshold})"
-                      if early_prediction and side == supreme_side and side != di_side else
-                      f"{sum(1 for vote in votes if vote['direction'] == side)}/3 active indicators favor {side}")
+            reason = f"{sum(1 for vote in votes if vote['direction'] == side)}/3 active indicators favor {side}"
 
         aligned = sum(1 for vote in votes if vote["direction"] == side) if side != "WAIT" else 0
         confidence = round(score)
