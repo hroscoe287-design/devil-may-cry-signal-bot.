@@ -270,11 +270,15 @@ class DMCSignalEngine:
         # Supreme may predict a reversal before the DI lines cross.
         # Require its composite direction and DI-spread velocity to agree;
         # do NOT require them to agree with the current DI leader.
+        candle_pressure_side = v.get("supreme_candle_pressure_side", "WAIT")
+        cross_approaching = bool(v.get("supreme_cross_approaching", False))
         early_prediction = (
             supreme_side in ("CALL", "PUT") and
             supreme_side != di_side and
             velocity_side == supreme_side and
-            supreme_strength >= float(v.get("supreme_early_threshold", 0.15))
+            supreme_strength >= float(v.get("supreme_early_threshold", 0.15)) and
+            cross_approaching and
+            candle_pressure_side == supreme_side
         )
         reversal_warning = bool(
             di_side in ("CALL", "PUT") and
@@ -310,6 +314,11 @@ class DMCSignalEngine:
         supreme_points = 20 * supreme_strength if early_prediction or supreme_side == di_side else 0
         award("SUPREME INDICATOR", supreme_side, supreme_points,
               f"{v.get('supreme_stage', 'NO CLEAR LEAD')} | strength {supreme_strength:.2f} | "
+              f"projected DI gap {v.get('supreme_projected_di_spread')} | "
+              f"cross ETA {v.get('supreme_cross_eta_candles')} candles | "
+              f"candle pattern {v.get('supreme_candle_pattern')} "
+              f"(pressure {v.get('supreme_candle_pressure')}; side {candle_pressure_side}) | "
+              f"separation continuation {v.get('supreme_separation_continuation_score')} | "
               f"DI gap change {v.get('supreme_separation_change')} | "
               f"separation pressure {v.get('supreme_separation_pressure')} | "
               f"gap closing {v.get('supreme_gap_closing')} | gap widening {v.get('supreme_gap_widening')} | "

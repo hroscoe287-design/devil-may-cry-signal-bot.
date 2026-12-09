@@ -211,6 +211,53 @@ def calculate(candles, tf):
         opposing_wick = candle_range
     wick_ratio = opposing_wick/candle_range
 
+    # SUPREME candle intelligence: read the last three COMPLETED market candles.
+    # Body direction, close location, rejection wicks, and prior-bar breakout
+    # distinguish directional continuation from weak/failed pushes.
+    candle_pressure_parts = []
+    closed_position = len(df) + closed_idx
+    for offset, weight in ((2, 0.20), (1, 0.30), (0, 0.50)):
+        candle_idx = closed_position - offset
+        if candle_idx < 0:
+            continue
+        co = float(df.open.iloc[candle_idx])
+        ch = float(df.high.iloc[candle_idx])
+        cl = float(df.low.iloc[candle_idx])
+        cc = float(df.close.iloc[candle_idx])
+        cr = max(1e-12, ch - cl)
+        body = (cc - co) / cr
+        close_location = (cc - cl) / cr
+        upper_wick = (ch - max(co, cc)) / cr
+        lower_wick = (min(co, cc) - cl) / cr
+        pressure = body
+        if body > 0:
+            pressure += 0.15 if close_location >= 0.70 else 0.0
+            pressure -= 0.45 * upper_wick
+        elif body < 0:
+            pressure -= 0.15 if close_location <= 0.30 else 0.0
+            pressure += 0.45 * lower_wick
+        candle_pressure_parts.append((max(-1.0, min(1.0, pressure)), weight))
+    candle_pressure = (
+        sum(value * weight for value, weight in candle_pressure_parts) /
+        max(1e-12, sum(weight for _, weight in candle_pressure_parts))
+    ) if candle_pressure_parts else 0.0
+    previous_high = float(df.high.iloc[closed_position - 1]) if closed_position >= 1 else None
+    previous_low = float(df.low.iloc[closed_position - 1]) if closed_position >= 1 else None
+    latest_close = float(df.close.iloc[closed_position])
+    if previous_high is not None and latest_close > previous_high and candle_pressure > 0:
+        candle_pressure = min(1.0, candle_pressure + 0.25)
+        candle_pattern = "BULLISH BREAKOUT"
+    elif previous_low is not None and latest_close < previous_low and candle_pressure < 0:
+        candle_pressure = max(-1.0, candle_pressure - 0.25)
+        candle_pattern = "BEARISH BREAKDOWN"
+    elif candle_pressure >= 0.30:
+        candle_pattern = "BULLISH CONTINUATION"
+    elif candle_pressure <= -0.30:
+        candle_pattern = "BEARISH CONTINUATION"
+    else:
+        candle_pattern = "MIXED / INDECISION"
+    candle_pressure = max(-1.0, min(1.0, candle_pressure))
+
     # All indicators use this same closed-candle index to avoid live-candle flicker.
     last = lambda s: float(s.iloc[quality_idx]) if pd.notna(s.iloc[quality_idx]) else None
     prev = lambda s: float(s.iloc[quality_idx - 1]) if pd.notna(s.iloc[quality_idx - 1]) else None
@@ -350,6 +397,62 @@ def calculate(candles, tf):
     separation_pressure_raw = (
         separation_direction * separation_change if separation_change is not None else 0.0
     )
+    # Project the current DI gap one candle forward using measured spread
+    # velocity and half-weighted acceleration. This is a forecast, not a claim
+    # that a crossover is certain; candle confirmation decides whether to act.
+    projected_di_spread = (
+        di_spread + (di_velocity or 0.0) + 0.5 * (di_acceleration or 0.0)
+        if di_spread is not None else None
+    )
+    projected_cross_side = (
+        "CALL" if projected_di_spread is not None and projected_di_spread > 0 else
+        "PUT" if projected_di_spread is not None and projected_di_spread < 0 else "WAIT"
+    )
+    projection_delta = (velocity or 0.0) + 0.5 * (acceleration or 0.0)
+    cross_target_side = (
+        "PUT" if di_spread is not None and di_spread > 0 and projection_delta < 0 else
+        "CALL" if di_spread is not None and di_spread < 0 and projection_delta > 0 else
+        projected_cross_side
+    )
+    projection_speed = abs(velocity or 0.0) + 0.5 * abs(acceleration or 0.0)
+    toward_cross_speed = (
+        -1.0 * (1.0 if di_spread > 0 else -1.0) * projection_delta
+        if di_spread is not None and di_spread != 0 else 0.0
+    )
+    cross_eta_candles = (
+        abs(di_spread) / toward_cross_speed
+        if di_spread is not None and toward_cross_speed > 1e-9 else None
+    )
+    supreme_cross_approaching = bool(
+        di_spread is not None and projected_di_spread is not None and
+        toward_cross_speed > 1e-9 and (
+            (di_spread > 0 and projected_di_spread <= 0) or
+            (di_spread < 0 and projected_di_spread >= 0) or
+            (cross_eta_candles is not None and cross_eta_candles <= 1.5 and
+             abs(projected_di_spread) < abs(di_spread))
+        )
+    )
+    spread_typical_scale = adaptive_abs_scale(di_spread_series, 5.0)
+    cross_proximity = max(0.0, min(
+        1.0, 1.0 - abs(di_spread or 0.0) / spread_typical_scale
+    ))
+    cross_projection_pressure = (
+        norm((di_velocity or 0.0) + 0.5 * (di_acceleration or 0.0), velocity_scale)
+        * cross_proximity
+    )
+    leader_sign = 1.0 if (di_spread or 0.0) > 0 else -1.0 if (di_spread or 0.0) < 0 else 0.0
+    separation_continuation_score = max(-1.0, min(1.0,
+        leader_sign * (
+            0.45 * norm(di_velocity, velocity_scale) +
+            0.20 * norm(di_acceleration, acceleration_scale) +
+            0.35 * candle_pressure
+        )
+    ))
+    candle_pressure_side = (
+        "CALL" if candle_pressure >= 0.15 else
+        "PUT" if candle_pressure <= -0.15 else "WAIT"
+    )
+
     supreme_components = {
         "di_velocity": norm(di_velocity, velocity_scale),
         "di_acceleration": norm(di_acceleration, acceleration_scale),
@@ -360,18 +463,22 @@ def calculate(candles, tf):
         "di_persistence": supreme_persistence,
         "volatility_impulse": (0.70 * norm(di_velocity, velocity_scale) +
                                0.30 * norm(di_acceleration, acceleration_scale)) * volatility_score,
+        "cross_projection": cross_projection_pressure,
+        "candle_pressure": candle_pressure,
     }
-    # ATR expansion boosts the direction already indicated by DI momentum;
-    # volatility itself never chooses CALL or PUT. The weights still total 1.00.
+    # The Supreme blend gives most influence to DI movement and candle behavior.
+    # Weights total exactly 1.00; volatility only amplifies existing direction.
     supreme_composite = (
-        0.27 * supreme_components["di_velocity"] +
-        0.17 * supreme_components["di_acceleration"] +
-        0.14 * supreme_components["di_separation_pressure"] +
-        0.12 * supreme_components["di_spread_macd"] +
-        0.05 * supreme_components["aroon_pressure"] +
-        0.02 * supreme_components["price_roc"] +
-        0.15 * supreme_components["di_persistence"] +
-        0.08 * supreme_components["volatility_impulse"]
+        0.22 * supreme_components["di_velocity"] +
+        0.13 * supreme_components["di_acceleration"] +
+        0.12 * supreme_components["di_separation_pressure"] +
+        0.10 * supreme_components["di_spread_macd"] +
+        0.04 * supreme_components["aroon_pressure"] +
+        0.01 * supreme_components["price_roc"] +
+        0.10 * supreme_components["di_persistence"] +
+        0.08 * supreme_components["volatility_impulse"] +
+        0.08 * supreme_components["cross_projection"] +
+        0.12 * supreme_components["candle_pressure"]
     )
     # When ATR expands and the DI gap is actively closing, allow a modestly
     # earlier prediction threshold, but keep velocity agreement mandatory.
@@ -392,7 +499,11 @@ def calculate(candles, tf):
     gap_was = abs(di_spread_prev) if di_spread_prev is not None else gap_now
     gap_is_closing = gap_now < gap_was
     gap_is_widening = gap_now > gap_was
-    if live_di_side != "WAIT" and gap_now >= 15 and gap_is_widening and not gap_is_closing:
+    if supreme_cross_approaching:
+        supreme_stage = f"CROSSOVER APPROACHING — pressure toward {cross_target_side} in {cross_eta_candles:.1f} candles" if cross_eta_candles is not None else f"CROSSOVER APPROACHING — pressure toward {cross_target_side}"
+    elif live_di_side != "WAIT" and gap_now >= 15 and gap_is_widening and not gap_is_closing and candle_pressure_side == live_di_side:
+        supreme_stage = "WIDE X CONTINUATION — DI + CANDLES ALIGNED"
+    elif live_di_side != "WAIT" and gap_now >= 15 and gap_is_widening and not gap_is_closing:
         supreme_stage = "WIDE X — CURRENT LEADER STRENGTHENING"
     elif live_di_side != "WAIT" and gap_now >= 8 and gap_is_closing and supreme_side != live_di_side:
         supreme_stage = "BIG X BUILDING — REVERSAL PRESSURE"
@@ -453,6 +564,16 @@ def calculate(candles, tf):
         "supreme_spread_macd_scale": spread_macd_scale,
         "supreme_roc_scale": roc_scale,
         "supreme_stage": supreme_stage, "supreme_spread_macd": supreme_spread_macd,
+        "supreme_projected_di_spread": projected_di_spread,
+        "supreme_projected_cross_side": projected_cross_side,
+        "supreme_cross_target_side": cross_target_side,
+        "supreme_cross_eta_candles": cross_eta_candles,
+        "supreme_cross_approaching": supreme_cross_approaching,
+        "supreme_cross_projection_pressure": cross_projection_pressure,
+        "supreme_candle_pressure": candle_pressure,
+        "supreme_candle_pressure_side": candle_pressure_side,
+        "supreme_candle_pattern": candle_pattern,
+        "supreme_separation_continuation_score": separation_continuation_score,
         "supreme_separation_change": separation_change,
         "supreme_separation_pressure": supreme_components["di_separation_pressure"],
         "supreme_gap_closing": gap_is_closing, "supreme_gap_widening": gap_is_widening,
