@@ -145,11 +145,11 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(supreme["max_points"], 20)
         self.assertFalse(result["automatic_execution"])
 
-    def test_bollinger_has_one_point_and_no_extra_adjustment(self):
+    def test_bollinger_is_zero_weight_after_reallocation(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
-        self.assertEqual(vote["max_points"], 1)
-        self.assertEqual(vote["points"], 1)
+        self.assertEqual(vote["max_points"], 0)
+        self.assertEqual(vote["points"], 0)
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
         self.assertLessEqual(result["score"], 100)
 
