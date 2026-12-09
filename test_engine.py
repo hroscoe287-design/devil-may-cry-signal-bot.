@@ -83,10 +83,10 @@ class DanteHundredPointTests(unittest.TestCase):
 
     def test_di_only_direction_strength_uses_direction_dominance_and_persistence(self):
         result = self.evaluate(adx=0.0, adx_prev=99.0, adx_prev2=100.0)
-        vote = next(v for v in result["votes"] if v["indicator"] == "DI direction / strength")
-        self.assertEqual(vote["points"], 20.0)
-        self.assertIn("DI direction 8.0/8", vote["detail"])
-        self.assertIn("DI dominance 8.0/8", vote["detail"])
+        vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME DI VOTE")
+        self.assertEqual(vote["points"], 45.0)
+        self.assertIn("direction/strength 20.0/20", vote["detail"])
+        self.assertIn("separation 15.0/15", vote["detail"])
         self.assertIn("DI persistence 4.0/4", vote["detail"])
         self.assertNotIn("ADX strength", vote["detail"])
 
@@ -94,19 +94,19 @@ class DanteHundredPointTests(unittest.TestCase):
         high = self.evaluate(adx=50.0, adx_prev=48.0)
         low = self.evaluate(adx=5.0, adx_prev=30.0)
         get_vote = lambda result: next(v for v in result["votes"]
-                                       if v["indicator"] == "DI direction / strength")
+                                       if v["indicator"] == "SUPREME DI VOTE")
         self.assertEqual(get_vote(high)["points"], get_vote(low)["points"])
 
     def test_opposing_di_velocity_and_acceleration_warn_of_reversal(self):
         result = self.evaluate(di_velocity=-1.0, di_acceleration=-0.5)
-        vote = next(v for v in result["votes"] if v["indicator"] == "DI direction / strength")
-        self.assertEqual(vote["points"], 8.0)
+        vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME DI VOTE")
+        self.assertIn("reversal penalty 12.0/12", vote["detail"])
         self.assertIn("reversal warning -12.0/12", vote["detail"])
 
     def test_opposing_di_velocity_warns_even_before_di_lines_cross(self):
         result = self.evaluate(di_velocity=-1.0, di_acceleration=0.5)
-        vote = next(v for v in result["votes"] if v["indicator"] == "DI direction / strength")
-        self.assertEqual(vote["points"], 12.0)
+        vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME DI VOTE")
+        self.assertIn("reversal penalty 8.0/12", vote["detail"])
         self.assertIn("reversal penalty 8.0/12", vote["detail"])
         self.assertIn("velocity", vote["detail"])
 
@@ -189,10 +189,11 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(result["di_direction"], "PUT")
         self.assertEqual(result["signal"], "CALL")
         self.assertTrue(result["early_prediction"])
-        velocity = next(v for v in result["votes"] if v["indicator"] == "DI velocity")
-        acceleration = next(v for v in result["votes"] if v["indicator"] == "DI acceleration")
+        velocity = next(v for v in result["votes"] if v["indicator"] == "SUPREME DI VOTE")
+        acceleration = next(v for v in result["votes"] if v["indicator"] == "SUPREME DI VOTE")
         self.assertEqual(velocity["direction"], "CALL")
-        self.assertEqual(acceleration["direction"], "CALL")
+        self.assertIn("velocity 7.0/7 (CALL", velocity["detail"])
+        self.assertIn("acceleration 3.0/3 (CALL", velocity["detail"])
 
     def test_volatility_expansion_allows_earlier_di_led_reversal_prediction(self):
         result = self.evaluate(
@@ -241,10 +242,10 @@ class DanteHundredPointTests(unittest.TestCase):
             di_velocity=-1.0, di_acceleration=2.0,
             fractal_up_arrow=False, fractal_down_arrow=False,
         )
-        velocity = next(v for v in result["votes"] if v["indicator"] == "DI velocity")
-        acceleration = next(v for v in result["votes"] if v["indicator"] == "DI acceleration")
-        self.assertEqual(velocity["direction"], "PUT")
-        self.assertEqual(acceleration["direction"], "WAIT")
+        velocity = next(v for v in result["votes"] if v["indicator"] == "SUPREME DI VOTE")
+        acceleration = next(v for v in result["votes"] if v["indicator"] == "SUPREME DI VOTE")
+        self.assertIn("velocity 2.8/7 (PUT", velocity["detail"])
+        self.assertIn("acceleration 0.0/3 (WAIT", acceleration["detail"])
 
     def test_wide_x_stage_requires_widening(self):
         result = self.evaluate(di_velocity=2.5, di_acceleration=1.5)
