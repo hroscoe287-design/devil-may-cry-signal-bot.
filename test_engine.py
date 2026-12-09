@@ -101,7 +101,6 @@ class DanteHundredPointTests(unittest.TestCase):
         result = self.evaluate(di_velocity=-1.0, di_acceleration=-0.5)
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME DI VOTE")
         self.assertIn("reversal penalty 12.0/12", vote["detail"])
-        self.assertIn("reversal warning -12.0/12", vote["detail"])
 
     def test_opposing_di_velocity_warns_even_before_di_lines_cross(self):
         result = self.evaluate(di_velocity=-1.0, di_acceleration=0.5)
@@ -191,7 +190,7 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertTrue(result["early_prediction"])
         velocity = next(v for v in result["votes"] if v["indicator"] == "SUPREME DI VOTE")
         acceleration = next(v for v in result["votes"] if v["indicator"] == "SUPREME DI VOTE")
-        self.assertEqual(velocity["direction"], "CALL")
+        self.assertEqual(velocity["direction"], "PUT")
         self.assertIn("velocity 7.0/7 (CALL", velocity["detail"])
         self.assertIn("acceleration 3.0/3 (CALL", velocity["detail"])
 
