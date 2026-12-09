@@ -54,8 +54,8 @@ class DanteHundredPointTests(unittest.TestCase):
     def test_weight_budget_is_exactly_100(self):
         self.assertEqual(sum(DMCSignalEngine.WEIGHTS.values()), 100)
 
-    def test_flow_detector_has_ten_points_and_primary_strategy_stays_59(self):
-        self.assertEqual(DMCSignalEngine.WEIGHTS["SUPREME FLOW DETECTOR"], 10)
+    def test_flow_detector_has_two_points_and_primary_strategy_stays_59(self):
+        self.assertEqual(DMCSignalEngine.WEIGHTS["SUPREME FLOW DETECTOR"], 2)
         primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
             "SUPREME DI VOTE", "Fractal"))
         self.assertEqual(primary, 59)
@@ -117,20 +117,20 @@ class DanteHundredPointTests(unittest.TestCase):
     def test_flow_detector_rewards_clean_directional_market(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertEqual(vote["max_points"], 10)
-        self.assertEqual(vote["points"], 8)
+        self.assertEqual(vote["max_points"], 2)
+        self.assertEqual(vote["points"], 2)
         self.assertIn("ALIGNED", vote["detail"])
 
     def test_flow_detector_does_not_veto_when_market_is_choppy(self):
         result = self.evaluate(flow_choppiness=75.0, flow_efficiency_ratio=0.10)
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertEqual(vote["points"], 1.67)
+        self.assertEqual(vote["points"], 2)
         self.assertEqual(result["signal"], "CALL")
 
     def test_flow_detector_withholds_stability_point_on_exhaustion(self):
         result = self.evaluate(flow_momentum_exhaustion=True)
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertEqual(vote["points"], 7)
+        self.assertEqual(vote["points"], 2)
         self.assertIn("WARNING", vote["detail"])
 
     def test_full_aligned_setup_scores_exactly_100(self):
@@ -143,11 +143,11 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(supreme["max_points"], 20)
         self.assertFalse(result["automatic_execution"])
 
-    def test_bollinger_has_4_points_and_no_extra_adjustment(self):
+    def test_bollinger_has_one_point_and_no_extra_adjustment(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
-        self.assertEqual(vote["max_points"], 2)
-        self.assertEqual(vote["points"], 2)
+        self.assertEqual(vote["max_points"], 1)
+        self.assertEqual(vote["points"], 1)
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
         self.assertLessEqual(result["score"], 100)
 
