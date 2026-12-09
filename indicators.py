@@ -241,9 +241,9 @@ def calculate(candles, tf):
         sum(value * weight for value, weight in candle_pressure_parts) /
         max(1e-12, sum(weight for _, weight in candle_pressure_parts))
     ) if candle_pressure_parts else 0.0
-    previous_high = float(df.high.iloc[closed_idx - 1]) if closed_idx >= 1 else None
-    previous_low = float(df.low.iloc[closed_idx - 1]) if closed_idx >= 1 else None
-    latest_close = float(df.close.iloc[closed_idx])
+    previous_high = float(df.high.iloc[closed_position - 1]) if closed_position >= 1 else None
+    previous_low = float(df.low.iloc[closed_position - 1]) if closed_position >= 1 else None
+    latest_close = float(df.close.iloc[closed_position])
     if previous_high is not None and latest_close > previous_high and candle_pressure > 0:
         candle_pressure = min(1.0, candle_pressure + 0.25)
         candle_pattern = "BULLISH BREAKOUT"
