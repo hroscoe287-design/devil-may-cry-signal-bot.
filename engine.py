@@ -354,7 +354,7 @@ class DMCSignalEngine:
         # Keep the threshold consistent whether or not ATR is expanding;
         # volatility is a confidence input, not a hard gate.
         signal_threshold = (
-            15 if early_prediction and side == supreme_side and side != di_side
+            10 if early_prediction and side == supreme_side and side != di_side
             else 55
         )
         signal = side if side != "WAIT" and score >= signal_threshold and not blocked else "WAIT"
