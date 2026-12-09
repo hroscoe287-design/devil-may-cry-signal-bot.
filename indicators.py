@@ -415,13 +415,17 @@ def calculate(candles, tf):
         projected_cross_side
     )
     projection_speed = abs(velocity or 0.0) + 0.5 * abs(acceleration or 0.0)
+    toward_cross_speed = (
+        -1.0 * (1.0 if di_spread > 0 else -1.0) * projection_delta
+        if di_spread is not None and di_spread != 0 else 0.0
+    )
     cross_eta_candles = (
-        abs(di_spread) / projection_speed
-        if di_spread is not None and projection_speed > 1e-9 else None
+        abs(di_spread) / toward_cross_speed
+        if di_spread is not None and toward_cross_speed > 1e-9 else None
     )
     supreme_cross_approaching = bool(
         di_spread is not None and projected_di_spread is not None and
-        projection_speed > 1e-9 and (
+        toward_cross_speed > 1e-9 and (
             (di_spread > 0 and projected_di_spread <= 0) or
             (di_spread < 0 and projected_di_spread >= 0) or
             (cross_eta_candles is not None and cross_eta_candles <= 1.5 and
