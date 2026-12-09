@@ -8,11 +8,12 @@ class DMCSignalEngine:
         "DI acceleration": 3,
         "Fractal": 14,
         "SUPREME INDICATOR": 20,
-        "Williams Alligator": 4,
-        "Bollinger Bands": 4,
-        "Vortex": 4,
-        "Aroon Up / Down": 5,
-        "OsMA": 2,
+        "Williams Alligator": 2,
+        "Bollinger Bands": 2,
+        "Vortex": 2,
+        "Aroon Up / Down": 2,
+        "OsMA": 1,
+        "SUPREME FLOW DETECTOR": 10,
         "EMA": 1,
         "MACD": 1,
     }
@@ -269,6 +270,31 @@ class DMCSignalEngine:
             supreme_side != di_side and
             velocity_side == supreme_side
         )
+
+        # SUPREME FLOW DETECTOR: quality confirmation, not a direction generator.
+        # It never vetoes an otherwise valid DI/Supreme signal.
+        flow_candidate_side = supreme_side if early_prediction else di_side
+        flow_side = v.get("flow_side", "WAIT")
+        er = v.get("flow_efficiency_ratio")
+        chop = v.get("flow_choppiness")
+        atr_ratio = float(v.get("atr_expansion_ratio", 1.0) or 1.0)
+        flow_aligned = flow_candidate_side in ("CALL", "PUT") and flow_side == flow_candidate_side
+        er_points = 4.0 * self._clamp(float(er) / 0.60) if flow_aligned and er is not None else 0.0
+        chop_points = (3.0 * self._clamp((61.8 - float(chop)) / 23.6)
+                       if flow_aligned and chop is not None else 0.0)
+        expansion_points = 2.0 * self._clamp((atr_ratio - 1.0) / 0.35) if flow_aligned else 0.0
+        exhaustion = bool(v.get("flow_momentum_exhaustion", False))
+        stability_points = 1.0 if flow_aligned and not exhaustion else 0.0
+        flow_points = er_points + chop_points + expansion_points + stability_points
+        award("SUPREME FLOW DETECTOR", flow_candidate_side if flow_aligned else "WAIT",
+              flow_points,
+              f"ER({v.get('flow_er_period', 10)}) {er} = {er_points:.1f}/4 | "
+              f"CHOP({v.get('flow_chop_period', 14)}) {chop} = {chop_points:.1f}/3 "
+              f"(lower is trendier) | ATR expansion x{atr_ratio:.2f} = {expansion_points:.1f}/2 | "
+              f"momentum exhaustion {'WARNING' if exhaustion else 'not detected'} "
+              f"({stability_points:.1f}/1 stability point) | price flow {flow_side} | "
+              f"candidate {flow_candidate_side} | {'ALIGNED' if flow_aligned else 'NOT ALIGNED'}")
+
         supreme_points = 20 * supreme_strength if early_prediction or supreme_side == di_side else 0
         award("SUPREME INDICATOR", supreme_side, supreme_points,
               f"{v.get('supreme_stage', 'NO CLEAR LEAD')} | strength {supreme_strength:.2f} | "
