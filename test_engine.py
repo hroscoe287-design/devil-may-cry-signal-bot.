@@ -47,7 +47,7 @@ def sample_values(**overrides):
     return values
 
 
-class DanteHundredPointTests(unittest.TestCase):
+class DanteTwoHundredPointTests(unittest.TestCase):
     def evaluate(self, **overrides):
         return DMCSignalEngine().evaluate({
             "ready": True, "values": sample_values(**overrides)
