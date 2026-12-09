@@ -113,6 +113,23 @@ class DMCSignalEngine:
             if acceleration_side != "WAIT" else 0.0
         )
 
+        # Detect a qualified pre-cross reversal before assigning the single
+        # composite DI ballot. If Supreme, DI velocity, projected cross, and
+        # candle pressure agree, the ballot follows the emerging side rather
+        # than allowing the still-leading DI line to win by a narrow margin.
+        supreme_side = v.get("supreme_side", "WAIT")
+        supreme_strength = self._clamp(v.get("supreme_strength", 0.0))
+        candle_pressure_side = v.get("supreme_candle_pressure_side", "WAIT")
+        cross_approaching = bool(v.get("supreme_cross_approaching", False))
+        early_prediction = (
+            supreme_side in ("CALL", "PUT") and
+            supreme_side != di_side and
+            velocity_side == supreme_side and
+            supreme_strength >= float(v.get("supreme_early_threshold", 0.15)) and
+            cross_approaching and
+            candle_pressure_side == supreme_side
+        )
+
         # One composite DI ballot: the strongest combined directional evidence
         # wins a single 45-point vote. No DI sub-indicator casts a separate vote.
         di_call_points = (
@@ -126,10 +143,14 @@ class DMCSignalEngine:
             (di_acceleration_points if acceleration_side == "PUT" else 0.0)
         )
         di_vote_side = (
+            supreme_side if early_prediction else
             "CALL" if di_call_points > di_put_points else
             "PUT" if di_put_points > di_call_points else "WAIT"
         )
-        di_vote_points = max(di_call_points, di_put_points)
+        di_vote_points = (
+            di_call_points if di_vote_side == "CALL" else
+            di_put_points if di_vote_side == "PUT" else 0.0
+        )
         award("SUPREME DI VOTE", di_vote_side, di_vote_points,
               f"ONE COMBINED DI VOTE • {di_vote_points:.1f}/45 | "
               f"direction/strength {di_direction_points:.1f}/20 ({di_side}) | "
@@ -267,21 +288,6 @@ class DMCSignalEngine:
 
         # SUPREME combines DI-spread momentum, acceleration, DI-spread MACD,
         # Aroon pressure, price ROC, and persistence into one predictor vote.
-        supreme_side = v.get("supreme_side", "WAIT")
-        supreme_strength = self._clamp(v.get("supreme_strength", 0.0))
-        # Supreme may predict a reversal before the DI lines cross.
-        # Require its composite direction and DI-spread velocity to agree;
-        # do NOT require them to agree with the current DI leader.
-        candle_pressure_side = v.get("supreme_candle_pressure_side", "WAIT")
-        cross_approaching = bool(v.get("supreme_cross_approaching", False))
-        early_prediction = (
-            supreme_side in ("CALL", "PUT") and
-            supreme_side != di_side and
-            velocity_side == supreme_side and
-            supreme_strength >= float(v.get("supreme_early_threshold", 0.15)) and
-            cross_approaching and
-            candle_pressure_side == supreme_side
-        )
         reversal_warning = bool(
             di_side in ("CALL", "PUT") and
             supreme_side in ("CALL", "PUT") and
