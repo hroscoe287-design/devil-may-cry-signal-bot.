@@ -160,29 +160,27 @@ class DMCSignalEngine:
               f"DI persistence {persistence_points:.1f}/4 ({matching_di_bars}/3 spreads) | "
               f"reversal penalty {reversal_penalty:.1f}/12 | +DI {plus_di} | -DI {minus_di}")
 
-        # Two-stage fractal: a provisional swing is shown after one closed
-        # right-side candle; the standard pivot still requires the full
-        # three-candle right wing. Early candidates earn half credit only.
-        # PocketOption mapping: upper/up = PUT; lower/down = CALL.
+        # Fractal is detected independently of DI. DI agreement is reported
+        # as confirmation context; it must never erase a valid pivot or its vote.
+        # PocketOption mapping: lower/down arrow = BUY (CALL); upper/up = SELL (PUT).
         confirmed_fractal_side = "PUT" if v.get("fractal_up_arrow") else (
                                  "CALL" if v.get("fractal_down_arrow") else "WAIT")
         early_fractal_side = "PUT" if v.get("fractal_early_up_arrow") else (
                              "CALL" if v.get("fractal_early_down_arrow") else "WAIT")
-        fractal_agrees = confirmed_fractal_side == di_side and di_side != "WAIT"
-        early_fractal_agrees = (
-            confirmed_fractal_side == "WAIT" and
-            early_fractal_side == di_side and di_side != "WAIT"
-        )
-        fractal_side = confirmed_fractal_side if fractal_agrees else (
-                       early_fractal_side if early_fractal_agrees else "WAIT")
-        fractal_points = 14 if fractal_agrees else 7 if early_fractal_agrees else 0
+        confirmed_fractal = confirmed_fractal_side != "WAIT"
+        early_fractal = not confirmed_fractal and early_fractal_side != "WAIT"
+        fractal_side = confirmed_fractal_side if confirmed_fractal else (
+                       early_fractal_side if early_fractal else "WAIT")
+        fractal_points = 14 if confirmed_fractal else 7 if early_fractal else 0
+        fractal_agrees = fractal_side == di_side and fractal_side != "WAIT"
         fractal_detail = (
-            "CONFIRMED pivot; down arrow=BUY, up arrow=SELL; full 14/14"
-            if fractal_agrees else
-            "EARLY / PROVISIONAL pivot after one closed right-side candle; "
-            "down arrow=BUY, up arrow=SELL; partial 7/14, may disappear"
-            if early_fractal_agrees else
-            "No DI-aligned early or confirmed pivot; provisional candidates can repaint"
+            f"CONFIRMED pivot • {'DI ALIGNED' if fractal_agrees else 'DI NOT ALIGNED'}; "
+            "down arrow=BUY/CALL, up arrow=SELL/PUT; full 14/14"
+            if confirmed_fractal else
+            f"PROVISIONAL pivot • {'DI ALIGNED' if fractal_agrees else 'DI NOT ALIGNED'}; "
+            "down arrow=BUY/CALL, up arrow=SELL/PUT; partial 7/14, may repaint"
+            if early_fractal else
+            "No confirmed pivot or one-right-candle provisional candidate"
         )
         award("Fractal", fractal_side, fractal_points, fractal_detail)
 
