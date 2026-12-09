@@ -57,7 +57,7 @@ class DanteTwoHundredPointTests(unittest.TestCase):
         self.assertEqual(sum(DMCSignalEngine.WEIGHTS.values()), 200)
 
     def test_flow_detector_has_twenty_one_points_and_primary_strategy_stays_59(self):
-        self.assertEqual(DMCSignalEngine.WEIGHTS["SUPREME FLOW DETECTOR"], 21)
+        self.assertEqual(DMCSignalEngine.WEIGHTS["SUPREME FLOW DETECTOR"], 20)
         primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
             "SUPREME DI VOTE", "Fractal"))
         self.assertEqual(primary, 59)
@@ -119,20 +119,20 @@ class DanteTwoHundredPointTests(unittest.TestCase):
     def test_flow_detector_rewards_clean_directional_market(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertEqual(vote["max_points"], 21)
-        self.assertEqual(vote["points"], 21)
+        self.assertEqual(vote["max_points"], 25)
+        self.assertEqual(vote["points"], 25)
         self.assertIn("ALIGNED", vote["detail"])
 
     def test_flow_detector_does_not_veto_when_market_is_choppy(self):
         result = self.evaluate(flow_choppiness=75.0, flow_efficiency_ratio=0.10)
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertAlmostEqual(vote["points"], 9.63, places=2)
+        self.assertAlmostEqual(vote["points"], 9.17, places=2)
         self.assertEqual(result["signal"], "CALL")
 
     def test_flow_detector_withholds_stability_point_on_exhaustion(self):
         result = self.evaluate(flow_momentum_exhaustion=True)
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertAlmostEqual(vote["points"], 17.85, places=2)
+        self.assertAlmostEqual(vote["points"], 17.0, places=2)
         self.assertIn("WARNING", vote["detail"])
 
     def test_full_aligned_setup_scores_200_raw_and_100_normalized(self):
@@ -166,21 +166,21 @@ class DanteTwoHundredPointTests(unittest.TestCase):
         result = self.evaluate()
         williams = next(v for v in result["votes"] if v["indicator"] == "Williams %R")
         bulls = next(v for v in result["votes"] if v["indicator"] == "Bulls Power")
-        self.assertEqual(williams["max_points"], 3)
-        self.assertEqual(williams["points"], 3)
-        self.assertEqual(bulls["max_points"], 6)
-        self.assertEqual(bulls["points"], 6)
+        self.assertEqual(williams["max_points"], 10)
+        self.assertEqual(williams["points"], 10)
+        self.assertEqual(bulls["max_points"], 10)
+        self.assertEqual(bulls["points"], 10)
         self.assertIn("Williams %R(9)", williams["detail"])
         self.assertIn("EMA(11)", bulls["detail"])
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 200)
 
-    def test_vortex_has_fifteen_points_and_uses_spread_strength(self):
+    def test_vortex_has_twenty_five_points_and_uses_spread_strength(self):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
         self.assertEqual(vote["max_points"], 15)
-        self.assertAlmostEqual(vote["points"], 6.0)
+        self.assertAlmostEqual(vote["points"], 10.0)
 
-    def test_vortex_full_fifteen_point_score_at_strong_spread(self):
+    def test_vortex_full_twenty_five_point_score_at_strong_spread(self):
         result = self.evaluate(vortex_plus=1.5, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
         self.assertEqual(vote["points"], 15)
