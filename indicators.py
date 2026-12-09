@@ -408,13 +408,13 @@ def calculate(candles, tf):
         "CALL" if projected_di_spread is not None and projected_di_spread > 0 else
         "PUT" if projected_di_spread is not None and projected_di_spread < 0 else "WAIT"
     )
-    projection_delta = (velocity or 0.0) + 0.5 * (acceleration or 0.0)
+    projection_delta = (di_velocity or 0.0) + 0.5 * (di_acceleration or 0.0)
     cross_target_side = (
         "PUT" if di_spread is not None and di_spread > 0 and projection_delta < 0 else
         "CALL" if di_spread is not None and di_spread < 0 and projection_delta > 0 else
         projected_cross_side
     )
-    projection_speed = abs(velocity or 0.0) + 0.5 * abs(acceleration or 0.0)
+    projection_speed = abs(di_velocity or 0.0) + 0.5 * abs(di_acceleration or 0.0)
     toward_cross_speed = (
         -1.0 * (1.0 if di_spread > 0 else -1.0) * projection_delta
         if di_spread is not None and di_spread != 0 else 0.0
