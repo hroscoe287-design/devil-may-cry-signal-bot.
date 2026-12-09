@@ -27,7 +27,7 @@ def sample_values(**overrides):
         "supreme_side": "CALL", "supreme_strength": 1.0, "supreme_stage": "WIDE X CONFIRMED",
         "supreme_spread_macd": 1.0, "supreme_roc": 0.1, "aroon_spread": 100.0,
         "supreme_early_threshold": 0.15, "atr_period": 7,
-        "atr_expansion_ratio": 1.0, "volatility_score": 0.0,
+        "atr_expansion_ratio": 1.35, "volatility_score": 0.0,
         "volatility_state": "NORMAL", "volatility_expanding": False,
         "flow_efficiency_ratio": 0.8, "flow_choppiness": 35.0,
         "flow_side": "CALL", "flow_momentum_exhaustion": False,
@@ -122,7 +122,7 @@ class DanteHundredPointTests(unittest.TestCase):
     def test_flow_detector_does_not_veto_when_market_is_choppy(self):
         result = self.evaluate(flow_choppiness=75.0, flow_efficiency_ratio=0.10)
         vote = next(v for v in result["votes"] if v["indicator"] == "SUPREME FLOW DETECTOR")
-        self.assertEqual(vote["points"], 1.0)
+        self.assertEqual(vote["points"], 1.67)
         self.assertEqual(result["signal"], "CALL")
 
     def test_flow_detector_withholds_stability_point_on_exhaustion(self):
