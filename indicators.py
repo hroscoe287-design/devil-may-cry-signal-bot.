@@ -143,13 +143,17 @@ def calculate(candles, tf):
     # Keep the 25-candle floor for the other fixed-lookback indicators
     # (DI/ATR and Alligator); Aroon/OsMA requirements grow with timeframe.
     vortex_n = 10
-    required_candles = max(25, aroon_n + 1, osma_slow + osma_signal + 5, vortex_n + 1)
+    williams_period = 9
+    bulls_power_ema_period = 11
+    required_candles = max(25, aroon_n + 1, osma_slow + osma_signal + 5, vortex_n + 1, williams_period + 1, bulls_power_ema_period + 1)
     settings = {
         "aroon_period": aroon_n,
         "osma_fast": osma_fast,
         "osma_slow": osma_slow,
         "osma_signal_period": osma_signal,
         "vortex_period": vortex_n,
+        "williams_period": williams_period,
+        "bulls_power_ema_period": bulls_power_ema_period,
         "selected_timeframe_seconds": selected_tf_seconds,
         "reference_timeframe_seconds": reference_tf_seconds,
         "indicator_scale_factor": scale,
@@ -172,6 +176,12 @@ def calculate(candles, tf):
     ema9, ema21 = ema(c, 9), ema(c, 21)
     plus_di, minus_di, adx = directional_indicators(df)
     vi_plus, vi_minus = vortex(df, vortex_n)
+    williams_high = df.high.astype(float).rolling(williams_period, min_periods=williams_period).max()
+    williams_low = df.low.astype(float).rolling(williams_period, min_periods=williams_period).min()
+    williams_range = (williams_high - williams_low).replace(0, np.nan)
+    williams_r = -100.0 * (williams_high - c) / williams_range
+    bulls_power_ema = ema(c, bulls_power_ema_period)
+    bulls_power = df.high.astype(float) - bulls_power_ema
     bb_period, bb_deviation = 10, 1.9
     bb_upper, bb_middle, bb_lower = bollinger(c, bb_period, bb_deviation)
     bb_width_series = (bb_upper - bb_lower) / bb_middle.abs().replace(0, np.nan)
@@ -529,6 +539,10 @@ def calculate(candles, tf):
         "ema9": last(ema9), "ema21": last(ema21),
         "plus_di": plus_now, "minus_di": minus_now, "adx": last(adx),
         "vortex_plus": last(vi_plus), "vortex_minus": last(vi_minus),
+        "williams_r": last(williams_r), "williams_r_prev": prev(williams_r),
+        "williams_period": williams_period,
+        "bulls_power": last(bulls_power), "bulls_power_prev": prev(bulls_power),
+        "bulls_power_ema": last(bulls_power_ema), "bulls_power_ema_period": bulls_power_ema_period,
         "vortex_plus_prev": prev(vi_plus), "vortex_minus_prev": prev(vi_minus),
         "vortex_spread": (last(vi_plus)-last(vi_minus)) if last(vi_plus) is not None and last(vi_minus) is not None else None,
         "vortex_spread_prev": (prev(vi_plus)-prev(vi_minus)) if prev(vi_plus) is not None and prev(vi_minus) is not None else None,
