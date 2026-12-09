@@ -372,7 +372,7 @@ class DMCSignalEngine:
             reason = (f"REVERSAL DEVELOPING: Supreme and DI velocity predict {side} before DI crossover; "
                       f"{score}/100 points (early threshold {signal_threshold})"
                       if early_prediction and side == supreme_side and side != di_side else
-                      f"{sum(1 for vote in votes if vote['direction'] == side)}/14 scored components favor {side}")
+                      f"{sum(1 for vote in votes if vote['direction'] == side)}/11 scored components favor {side}")
 
         aligned = sum(1 for vote in votes if vote["direction"] == side) if side != "WAIT" else 0
         confidence = round(score)
