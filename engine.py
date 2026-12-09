@@ -5,11 +5,11 @@ class DMCSignalEngine:
         "SUPREME DI VOTE": 45,
         "Fractal": 14,
         "SUPREME INDICATOR": 20,
-        "Williams Alligator": 0,
-        "Bollinger Bands": 0,
-        "Vortex": 10,
-        "Aroon Up / Down": 0,
-        "OsMA": 0,
+        "Williams Alligator": 1,
+        "Bollinger Bands": 1,
+        "Vortex": 6,
+        "Aroon Up / Down": 1,
+        "OsMA": 1,
         "SUPREME FLOW DETECTOR": 1,
         "Williams %R": 5,
         "Bulls Power": 5,
@@ -165,7 +165,7 @@ class DMCSignalEngine:
         )
         award("Fractal", fractal_side, fractal_points, fractal_detail)
 
-        # Fractal remains a separate 14-point confirmation; supporting indicators share 41 points.
+        # Fractal remains a separate 14-point confirmation; supporting indicators retain small confirmation weights.
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
         alligator_side = "WAIT"
         if None not in (jaw, teeth, lips):
@@ -181,8 +181,8 @@ class DMCSignalEngine:
         award("Williams Alligator", alligator_side, alligator_points if alligator_side != "WAIT" else 0,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | expanding {expanding}")
 
-        # Bollinger's 7-point budget includes trend position and volatility
-        # confirmation. No separate bonus can push the 100-point system over budget.
+        # Bollinger receives one confirmation point for trend position and volatility;
+        # no separate bonus can push the 100-point system over budget.
         bb_upper, bb_middle, bb_lower = (v.get("bollinger_upper"), v.get("bollinger_middle"),
                                          v.get("bollinger_lower"))
         price = v.get("bollinger_close", v.get("price"))
@@ -342,7 +342,11 @@ class DMCSignalEngine:
               f"({stability_points:.2f}/0.15 stability point) | price flow {flow_side} | "
               f"candidate {flow_candidate_side} | {'ALIGNED' if flow_aligned else 'NOT ALIGNED'}")
 
-        supreme_points = 20 * supreme_strength if early_prediction or supreme_side == di_side else 0
+        # ATR expansion can strengthen a valid Supreme reversal forecast, but
+        # never exceed its fixed 20-point budget.
+        volatility_support = self._clamp(float(v.get("volatility_score", 0.0) or 0.0))
+        supreme_points = (20 * self._clamp(supreme_strength + 0.5 * volatility_support)
+                          if early_prediction or supreme_side == di_side else 0)
         award("SUPREME INDICATOR", supreme_side, supreme_points,
               f"{v.get('supreme_stage', 'NO CLEAR LEAD')} | strength {supreme_strength:.2f} | "
               f"projected DI gap {v.get('supreme_projected_di_spread')} | "
