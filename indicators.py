@@ -72,11 +72,12 @@ def directional_indicators(df, n=14):
 
 def fractals(df, period=3):
     # A period of 3 means three candles on each side: a seven-candle pivot.
-    # The pivot is confirmed only after all three right-side candles close.
+    # Confirm as soon as the third right-side candle has closed; do not wait
+    # for an unnecessary eighth candle.
     up_arrow = down_arrow = False
     period = max(1, int(period))
-    if len(df) >= (2 * period + 2):
-        pivot = len(df) - 2 - period
+    if len(df) >= (2 * period + 1):
+        pivot = len(df) - 1 - period
         start, end = pivot - period, pivot + period + 1
         window_high = df.high.astype(float).iloc[start:end]
         window_low = df.low.astype(float).iloc[start:end]
@@ -86,13 +87,13 @@ def fractals(df, period=3):
     return up_arrow, down_arrow
 
 def early_fractals(df, period=3):
-    # Provisional candidate: same three-candle left wing, only one closed
-    # right-side candle. It is not a confirmed fractal and can disappear.
+    # Provisional candidate: same three-candle left wing, evaluated after
+    # exactly one right-side candle closes. It can still disappear.
     period = max(1, int(period))
     up_arrow = down_arrow = False
     right = 1
-    if len(df) >= period + right + 2:
-        pivot = len(df) - 2 - right
+    if len(df) >= period + right + 1:
+        pivot = len(df) - 1 - right
         start, end = pivot - period, pivot + right + 1
         highs = df.high.astype(float).iloc[start:end]
         lows = df.low.astype(float).iloc[start:end]
