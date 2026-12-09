@@ -329,22 +329,41 @@ class DMCSignalEngine:
         er = v.get("flow_efficiency_ratio")
         chop = v.get("flow_choppiness")
         atr_ratio = float(v.get("atr_expansion_ratio", 1.0) or 1.0)
-        flow_aligned = flow_candidate_side in ("CALL", "PUT") and flow_side == flow_candidate_side
-        er_points = 0.35 * self._clamp(float(er) / 0.60) if flow_aligned and er is not None else 0.0
+        # Score market-quality measurements independently. ER, CHOP and ATR
+        # describe trend efficiency / choppiness / volatility; none supplies a
+        # direction by itself. A missing directional price-flow read must not
+        # zero every quality component. Direction agreement adjusts the result.
+        flow_candidate_valid = flow_candidate_side in ("CALL", "PUT")
+        flow_direction_state = (
+            "ALIGNED" if flow_candidate_valid and flow_side == flow_candidate_side else
+            "UNCONFIRMED" if flow_candidate_valid and flow_side == "WAIT" else
+            "OPPOSING" if flow_candidate_valid and flow_side in ("CALL", "PUT") else
+            "NO CANDIDATE"
+        )
+        er_points = 0.35 * self._clamp(float(er) / 0.60) if er is not None else 0.0
         chop_points = (0.25 * self._clamp((61.8 - float(chop)) / 23.6)
-                       if flow_aligned and chop is not None else 0.0)
-        expansion_points = 0.25 * self._clamp((atr_ratio - 1.0) / 0.35) if flow_aligned else 0.0
+                       if chop is not None else 0.0)
+        expansion_points = 0.25 * self._clamp((atr_ratio - 1.0) / 0.35)
         exhaustion = bool(v.get("flow_momentum_exhaustion", False))
-        stability_points = 0.15 if flow_aligned and not exhaustion else 0.0
-        flow_points = 20 * (er_points + chop_points + expansion_points + stability_points)
-        award("SUPREME FLOW DETECTOR", flow_candidate_side if flow_aligned else "WAIT",
+        stability_points = 0.15 if not exhaustion else 0.0
+        flow_quality_raw = er_points + chop_points + expansion_points + stability_points
+        flow_alignment_factor = (
+            1.0 if flow_direction_state == "ALIGNED" else
+            0.65 if flow_direction_state == "UNCONFIRMED" else
+            0.25 if flow_direction_state == "OPPOSING" else 0.0
+        )
+        flow_points = 20 * flow_quality_raw * flow_alignment_factor
+        award("SUPREME FLOW DETECTOR",
+              flow_candidate_side if flow_candidate_valid else "WAIT",
               flow_points,
               f"ER({v.get('flow_er_period', 10)}) {er} = {er_points:.2f}/0.35 | "
               f"CHOP({v.get('flow_chop_period', 14)}) {chop} = {chop_points:.2f}/0.25 "
               f"(lower is trendier) | ATR expansion x{atr_ratio:.2f} = {expansion_points:.2f}/0.25 | "
               f"momentum exhaustion {'WARNING' if exhaustion else 'not detected'} "
               f"({stability_points:.2f}/0.15 stability point) | price flow {flow_side} | "
-              f"candidate {flow_candidate_side} | {'ALIGNED' if flow_aligned else 'NOT ALIGNED'}")
+              f"candidate {flow_candidate_side} | direction {flow_direction_state} "
+              f"(x{flow_alignment_factor:.2f}) | quality {flow_quality_raw:.2f}/1.00 | "
+              f"awarded {flow_points:.2f}/20")
 
         # ATR expansion can strengthen a valid Supreme reversal forecast, but
         # never exceed its fixed 15-point budget.
