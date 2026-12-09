@@ -24,6 +24,18 @@ Dante uses a fixed 100-point weighted budget. The DI direction/strength, separat
 
 The composite DI ballot totals the directional points earned by each side from DI leadership, DI separation, spread velocity, and reinforcing acceleration. Only the side with the higher combined DI evidence receives the single 45-point vote. The ADX main line is not used as a directional vote. Fractal remains independent confirmation: lower/down arrow = bullish CALL/BUY; upper/up arrow = bearish PUT/SELL. Early DI velocity/acceleration can contribute before a crossover is fully established.
 
+### SUPREME crossover and wide-X prediction
+
+SUPREME reads the last three completed Pocket Option candles rather than relying on the DI lines alone:
+
+- **Candle pressure:** weighs candle body direction, where each candle closes inside its high/low range, and upper/lower rejection wicks.
+- **Breakout / breakdown:** checks whether a completed candle closes beyond the previous candle's high or low.
+- **Crossover projection:** projects the current +DI/−DI spread forward using measured spread velocity plus half-weighted acceleration, then estimates how many candles remain if the gap keeps closing at that rate.
+- **Wide-X continuation:** checks whether DI spread is widening in the current leader's direction and whether candle pressure agrees.
+- **Early reversal rule:** SUPREME can predict the opposite direction before the lines cross only when the projected gap is approaching a crossover, DI momentum points toward the new side, and the completed candles confirm that same side. Conflicting candle pressure or no approaching cross means no early reversal signal.
+
+These are evidence-based pattern filters, not certainty claims. A forecasted crossover can fail; signals still use live broker candles and remain signal-only.
+
 ### Supporting indicators
 
 - Williams Alligator scores trend order and expanding mouth.
