@@ -145,10 +145,10 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(supreme["max_points"], 20)
         self.assertFalse(result["automatic_execution"])
 
-    def test_bollinger_is_zero_weight_after_reallocation(self):
+    def test_bollinger_retains_one_confirmation_point(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
-        self.assertEqual(vote["max_points"], 0)
+        self.assertEqual(vote["max_points"], 1)
         self.assertEqual(vote["points"], 0)
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
         self.assertLessEqual(result["score"], 100)
@@ -177,7 +177,7 @@ class DanteHundredPointTests(unittest.TestCase):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
         self.assertEqual(vote["max_points"], 10)
-        self.assertAlmostEqual(vote["points"], 4.0)
+        self.assertAlmostEqual(vote["points"], 2.4)
 
     def test_vortex_full_score_at_strong_spread(self):
         result = self.evaluate(vortex_plus=1.5, vortex_minus=1.0)
