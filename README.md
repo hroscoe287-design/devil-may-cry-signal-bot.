@@ -40,7 +40,7 @@ These are evidence-based pattern filters, not certainty claims. A forecasted cro
 
 - Williams Alligator scores trend order and expanding mouth.
 - Bollinger Bands use period 10, SMA, close price, and 1.9 standard deviations.
-- Vortex uses period 9.
+- Vortex uses period 7 and reports spread velocity/acceleration plus an estimated approaching crossover; this is an early warning, not a guaranteed reversal.
 - Aroon (period 5) and OsMA are a confirmation pair; mixed readings earn no pair points and do not veto the primary DI/Fractal setup.
 - EMA 9/21 and MACD histogram provide small supporting votes.
 - Supreme Flow Detector scores directional market quality using efficiency, choppiness, ATR expansion, and exhaustion; it does not veto a valid DI prediction.
