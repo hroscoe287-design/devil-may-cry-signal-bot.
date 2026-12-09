@@ -15,7 +15,7 @@ def sample_values(**overrides):
         "osma_hist": 1.2, "osma_hist_prev": 0.8,
         "jaw": 1.0, "teeth": 2.0, "lips": 3.0,
         "alligator_mouth_prev": 1.5,
-        "vortex_plus": 1.5, "vortex_minus": 1.0, "vortex_period": 9,
+        "vortex_plus": 1.5, "vortex_minus": 1.0, "vortex_period": 10,
         "bollinger_upper": 108.0, "bollinger_middle": 105.0,
         "bollinger_lower": 102.0, "bollinger_close": 110.0,
         "bollinger_middle_slope": 0.5, "bollinger_position": "ABOVE_UPPER",
@@ -159,11 +159,16 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(osma["points"], 0)
         self.assertIn("MIXED / NO POINTS", aroon["detail"])
 
-    def test_vortex_has_4_points_and_uses_spread_strength(self):
+    def test_vortex_has_15_points_and_uses_spread_strength(self):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
-        self.assertEqual(vote["max_points"], 2)
-        self.assertAlmostEqual(vote["points"], 1.6)
+        self.assertEqual(vote["max_points"], 15)
+        self.assertAlmostEqual(vote["points"], 6.0)
+
+    def test_vortex_full_score_at_strong_spread(self):
+        result = self.evaluate(vortex_plus=1.5, vortex_minus=1.0)
+        vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
+        self.assertEqual(vote["points"], 15)
 
     def test_opposing_indicators_do_not_add_to_leading_side(self):
         result = self.evaluate(vortex_plus=1.0, vortex_minus=1.5,
