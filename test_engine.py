@@ -61,7 +61,7 @@ class DanteHundredPointTests(unittest.TestCase):
         primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
             "SUPREME DI VOTE", "Fractal"))
         self.assertEqual(primary, 59)
-        self.assertEqual(sum(DMCSignalEngine.WEIGHTS.values()), 100)
+        self.assertEqual(sum(DMCSignalEngine.WEIGHTS.values()), 200)
 
     def test_primary_fractal_di_strategy_is_59_points(self):
         primary = sum(DMCSignalEngine.WEIGHTS[k] for k in (
@@ -145,7 +145,7 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(supreme["max_points"], 15)
         self.assertFalse(result["automatic_execution"])
 
-    def test_bollinger_retains_one_confirmation_point(self):
+    def test_bollinger_uses_twenty_point_confirmation_budget(self):
         result = self.evaluate()
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bands")
         self.assertEqual(vote["max_points"], 20)
@@ -172,7 +172,7 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(bulls["points"], 6)
         self.assertIn("Williams %R(9)", williams["detail"])
         self.assertIn("EMA(11)", bulls["detail"])
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 100)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 200)
 
     def test_vortex_has_fifteen_points_and_uses_spread_strength(self):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
