@@ -25,6 +25,11 @@ def sample_values(**overrides):
         "candle_direction": "CALL", "candle_body_ratio": 0.65,
         "opposing_wick_ratio": 0.10,
         "supreme_side": "CALL", "supreme_strength": 1.0, "supreme_stage": "WIDE X CONFIRMED",
+        "supreme_cross_approaching": True, "supreme_cross_eta_candles": 1.0,
+        "supreme_projected_di_spread": 1.0,
+        "supreme_candle_pressure": 0.8, "supreme_candle_pressure_side": "CALL",
+        "supreme_candle_pattern": "BULLISH BREAKOUT",
+        "supreme_separation_continuation_score": 0.8,
         "supreme_spread_macd": 1.0, "supreme_roc": 0.1, "aroon_spread": 100.0,
         "supreme_early_threshold": 0.15, "atr_period": 7,
         "atr_expansion_ratio": 1.35, "volatility_score": 0.0,
@@ -193,6 +198,30 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(velocity["direction"], "PUT")
         self.assertIn("velocity 7.0/7 (CALL", velocity["detail"])
         self.assertIn("acceleration 3.0/3 (CALL", velocity["detail"])
+
+    def test_supreme_will_not_early_signal_without_candle_confirmation(self):
+        result = self.evaluate(
+            plus_di=5.0, minus_di=30.0,
+            di_velocity=2.5, di_acceleration=1.5,
+            supreme_side="CALL", supreme_strength=0.9,
+            supreme_cross_approaching=True,
+            supreme_candle_pressure=-0.6,
+            supreme_candle_pressure_side="PUT",
+            supreme_early_threshold=0.11,
+        )
+        self.assertFalse(result["early_prediction"])
+        self.assertNotEqual(result["signal"], "CALL")
+
+    def test_supreme_will_not_early_signal_if_cross_is_not_approaching(self):
+        result = self.evaluate(
+            plus_di=5.0, minus_di=30.0,
+            di_velocity=2.5, di_acceleration=1.5,
+            supreme_side="CALL", supreme_strength=0.9,
+            supreme_cross_approaching=False,
+            supreme_early_threshold=0.11,
+        )
+        self.assertFalse(result["early_prediction"])
+        self.assertNotEqual(result["signal"], "CALL")
 
     def test_volatility_expansion_allows_earlier_di_led_reversal_prediction(self):
         result = self.evaluate(
