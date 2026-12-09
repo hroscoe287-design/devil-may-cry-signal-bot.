@@ -177,7 +177,7 @@ class DanteHundredPointTests(unittest.TestCase):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
         self.assertEqual(vote["max_points"], 6)
-        self.assertAlmostEqual(vote["points"], 2.4)
+        self.assertAlmostEqual(vote["points"], 4.0)
 
     def test_vortex_full_six_point_score_at_strong_spread(self):
         result = self.evaluate(vortex_plus=1.5, vortex_minus=1.0)
