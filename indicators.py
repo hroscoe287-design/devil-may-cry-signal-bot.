@@ -110,7 +110,7 @@ def bollinger(close, period=10, deviation=1.9):
     return upper, middle, lower
 
 
-def vortex(df, period=9):
+def vortex(df, period=10):
     """Vortex Indicator: rolling positive/negative movement over true range."""
     high, low = df.high.astype(float), df.low.astype(float)
     close = df.close.astype(float)
@@ -142,7 +142,7 @@ def calculate(candles, tf):
     osma_signal = scaled_period(10)
     # Keep the 25-candle floor for the other fixed-lookback indicators
     # (DI/ATR and Alligator); Aroon/OsMA requirements grow with timeframe.
-    vortex_n = 9
+    vortex_n = 10
     required_candles = max(25, aroon_n + 1, osma_slow + osma_signal + 5, vortex_n + 1)
     settings = {
         "aroon_period": aroon_n,
