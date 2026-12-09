@@ -211,13 +211,51 @@ async def api_state():
 
 @app.post("/api/generate")
 async def generate():
-    # Generate always evaluates the latest available market data; it never invents candles.
+    # Recalculate once from the latest real broker candles for the selected market/timeframe.
     refresh()
+    signal_result = dict(state["signal"])
+    values = state.get("indicators", {})
+    candles = builder.snapshot()
+    votes = signal_result.get("votes", [])
+    age = time.time() - state["last_tick"] if state["last_tick"] else None
+    required = values.get("required_candles")
+    history_ok = bool(values.get("history_ready"))
+    checklist = [
+        {"name": "Selected market and timeframe", "status": "PASS",
+         "detail": f'{state["asset"]} • {state["timeframe"]} • evaluated using selected timeframe'},
+        {"name": "Live broker feed", "status": "PASS" if feed and feed.connected and feed.authenticated else "CHECK",
+         "detail": f'connected={bool(feed and feed.connected)} • authenticated={bool(feed and feed.authenticated)} • last tick age={round(age, 1) if age is not None else "unknown"}s'},
+        {"name": "Real candle history", "status": "PASS" if history_ok else "WAIT",
+         "detail": f'{len(candles)} real candles available' + (f' • {required} required' if required else '')},
+    ]
+    for vote in votes:
+        direction = vote.get("direction", "WAIT")
+        points = vote.get("points", 0)
+        checklist.append({
+            "name": vote.get("indicator", "Indicator"),
+            "status": "ALIGNED" if direction in ("CALL", "PUT") and points > 0 else "NO VOTE",
+            "direction": direction, "points": points,
+            "max_points": vote.get("max_points", 0),
+            "detail": vote.get("detail", ""),
+        })
+    checklist.extend([
+        {"name": "Fractal timing",
+         "status": "CONFIRMED" if any(v.get("indicator") == "Fractal" and "CONFIRMED" in v.get("detail", "") for v in votes) else "PROVISIONAL / WAIT",
+         "detail": "Confirmed Fractal(3) waits for three right-side candles; an early candidate can earn partial credit after one closed right-side candle."},
+        {"name": "Candle quality and fakeout protection",
+         "status": signal_result.get("fakeout_protection", "WAIT"),
+         "detail": f'quality={signal_result.get("candle_quality", "UNKNOWN")} • risk={signal_result.get("fakeout_risk", "UNKNOWN")}'},
+    ])
+    signal_result["analysis_checklist"] = checklist
+    signal_result["checklist_summary"] = {
+        "items": len(checklist),
+        "aligned": sum(1 for item in checklist if item.get("status") == "ALIGNED"),
+        "timeframe": state["timeframe"], "asset": state["asset"],
+    }
     return {
-        **state["signal"], "asset": state["asset"], "timeframe": state["timeframe"],
-        "price": state["price"], "candle_count": len(builder.snapshot()),
-        "live_tick_age": time.time() - state["last_tick"] if state["last_tick"] else None,
-        "feed_connected": bool(feed and feed.connected),
+        **signal_result, "asset": state["asset"], "timeframe": state["timeframe"],
+        "price": state["price"], "candle_count": len(candles),
+        "live_tick_age": age, "feed_connected": bool(feed and feed.connected),
         "authenticated": bool(feed and feed.authenticated),
         "automatic_execution": False, "mode": "SIGNAL_ONLY",
     }
@@ -288,7 +326,7 @@ button{background:#a51f2a;font-weight:bold;margin-top:10px;cursor:pointer}.gener
 <div class="metric" style="margin:10px 0"><span class="muted">CANDLE QUALITY • BODY / REJECTION WICK</span><strong id="candleQuality">—</strong><span class="muted" id="candleQualityDetail">Waiting for candle analysis</span></div>
 <div class="metric" style="margin:10px 0;border-color:#2f8d66"><span class="muted">JUDGMENT DIRECTION • DI PRIMARY</span><strong id="diAuthority" style="font-size:20px;color:#4fe08b">WAITING</strong><span class="muted" id="diProjection">Measuring crossover strength and continuation</span></div>
 <p id="reason" class="muted">Waiting for live market data.</p><button class="generate" id="generate" onclick="generate()">⚔ GENERATE SIGNAL</button>
-<p class="muted" id="result"></p></div>
+<p class="muted" id="result"></p><div class="metric" style="margin-top:12px"><b>GENERATE ANALYSIS CHECKLIST</b><div id="analysisChecklist" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to inspect every scored component against the selected market and timeframe.</span></div></div></div>
 <div class="panel chart-panel"><b>LIVE PRICE CHART • REAL POCKET OPTION CANDLES</b><div class="chart-legend"><span class="legend-buy">▲ BUY fractal = lower pivot</span><span class="legend-sell">▼ SELL fractal = upper pivot</span></div><div id="priceChart" class="chart"></div><div class="chart-divider"></div><b>DI DIRECTIONAL LINES • +DI / −DI</b><div class="chart-legend"><span class="legend-buy">+DI • bullish pressure</span><span class="legend-sell">−DI • bearish pressure</span></div><div id="diChart" class="chart di-chart"></div><p class="muted" id="chartStatus">Waiting for real broker candles…</p></div>
 <div class="panel"><b>INDICATOR CONFLUENCE</b><div id="indicators" class="grid" style="margin-top:12px"></div><div id="scoreBreakdown" style="margin-top:14px"></div></div>
 <div class="panel"><b>LIVE FEED STATUS</b><p id="status" class="muted">Connecting…</p></div>
@@ -341,11 +379,25 @@ async function apply(){
  document.getElementById('result').textContent='Loading selected market history…';
 }
 async function generate(){
- const b=document.getElementById('generate');b.disabled=true;b.textContent='ANALYZING LIVE DATA…';
+ const b=document.getElementById('generate');b.disabled=true;b.textContent='CHECKING INDICATORS…';
+ document.getElementById('analysisChecklist').innerHTML='<span class="muted">Reading live candles, selected timeframe, DI, fractals and every confirmation indicator…</span>';
  try{const r=await fetch('/api/generate',{method:'POST'}).then(x=>x.json());
- renderSignal(r);document.getElementById("result").textContent=r.candle_count+" candles • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
- }catch(e){document.getElementById('result').textContent='Could not generate: '+e.message}
+ renderSignal(r);renderAnalysisChecklist(r);document.getElementById("result").textContent=r.candle_count+" candles • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
+ }catch(e){document.getElementById('analysisChecklist').textContent='Checklist unavailable: '+e.message;document.getElementById('result').textContent='Could not generate: '+e.message}
  finally{b.disabled=false;b.textContent='⚔ GENERATE SIGNAL'}
+}
+function escapeChecklist(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+function renderAnalysisChecklist(r){
+ const rows=r.analysis_checklist||[];const host=document.getElementById('analysisChecklist');
+ if(!rows.length){host.textContent='No checklist data returned. Verify live candle history.';return;}
+ const summary=r.checklist_summary||{};
+ const color=status=>status==='ALIGNED'||status==='PASS'||status==='CONFIRMED'||status==='CLEAR'?'#4fe08b':status==='CHECK'||status==='PROVISIONAL / WAIT'||status==='WAIT'?'#ffd36a':'#a6a8b2';
+ host.innerHTML='<div class="muted" style="margin-bottom:9px">'+escapeChecklist(summary.asset||r.asset)+' • '+escapeChecklist(summary.timeframe||r.timeframe)+' • '+rows.length+' checks • '+(summary.aligned||0)+' directional votes</div>'+rows.map(x=>{
+  const status=escapeChecklist(x.status||'CHECK');
+  const points=x.points===undefined?'':(' • '+escapeChecklist(x.points)+' / '+escapeChecklist(x.max_points));
+  const direction=x.direction?(' • '+escapeChecklist(x.direction)):'';
+  return '<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #343540"><div style="min-width:0"><b>'+escapeChecklist(x.name)+'</b><div class="muted" style="font-size:11px;white-space:normal;margin-top:3px">'+escapeChecklist(x.detail||'')+'</div></div><b style="white-space:nowrap;color:'+color(status)+'">'+status+direction+points+'</b></div>';
+ }).join('');
 }
 function renderSignal(s){
  const raw=s.signal||"WAIT";const sig=raw==="CALL"?"UP":raw==="PUT"?"DOWN":raw;const el=document.getElementById("sig");el.textContent=sig;el.className="signal "+(sig==="UP"?"up":sig==="DOWN"?"down":"wait");
