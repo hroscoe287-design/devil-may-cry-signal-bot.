@@ -5,12 +5,14 @@ class DMCSignalEngine:
         "SUPREME DI VOTE": 45,
         "Fractal": 14,
         "SUPREME INDICATOR": 20,
-        "Williams Alligator": 1,
-        "Bollinger Bands": 1,
-        "Vortex": 15,
-        "Aroon Up / Down": 1,
-        "OsMA": 1,
-        "SUPREME FLOW DETECTOR": 2,
+        "Williams Alligator": 0,
+        "Bollinger Bands": 0,
+        "Vortex": 10,
+        "Aroon Up / Down": 0,
+        "OsMA": 0,
+        "SUPREME FLOW DETECTOR": 1,
+        "Williams %R": 5,
+        "Bulls Power": 5,
         "EMA": 0,
         "MACD": 0,
     }
@@ -216,7 +218,7 @@ class DMCSignalEngine:
         vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
                        "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
         vortex_side = vortex_side if vortex_side == di_side else "WAIT"
-        vortex_points = 15 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
+        vortex_points = 10 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 9)}")
 
@@ -287,6 +289,35 @@ class DMCSignalEngine:
             velocity_side == supreme_side
         )
 
+        # Williams %R (9): use momentum slope, with extreme-zone exits receiving full confirmation.
+        # It is supporting evidence only and cannot overrule the DI/Supreme direction.
+        williams = v.get("williams_r")
+        williams_prev = v.get("williams_r_prev")
+        williams_side = ("CALL" if williams is not None and williams_prev is not None and williams > williams_prev else
+                         "PUT" if williams is not None and williams_prev is not None and williams < williams_prev else "WAIT")
+        williams_exit = ((williams is not None and williams_prev is not None and williams_prev <= -80 and williams > -80) or
+                         (williams is not None and williams_prev is not None and williams_prev >= -20 and williams < -20))
+        williams_side = williams_side if williams_side == di_side else "WAIT"
+        williams_points = 5.0 if williams_side != "WAIT" and (williams_exit or abs(williams - williams_prev) >= 3.0) else (2.5 if williams_side != "WAIT" else 0.0)
+        award("Williams %R", williams_side, williams_points,
+              f"Williams %R({v.get('williams_period', 9)}) {williams} | previous {williams_prev} | "
+              f"{'extreme-zone exit' if williams_exit else 'momentum slope'}; supporting vote only")
+
+        # Bulls Power (EMA 11): positive/negative pressure plus change in pressure.
+        bulls = v.get("bulls_power")
+        bulls_prev = v.get("bulls_power_prev")
+        bulls_side = ("CALL" if bulls is not None and bulls > 0 else
+                      "PUT" if bulls is not None and bulls < 0 else "WAIT")
+        bulls_side = bulls_side if bulls_side == di_side else "WAIT"
+        bulls_change = (bulls - bulls_prev) if bulls is not None and bulls_prev is not None else None
+        bulls_strengthening = ((bulls_side == "CALL" and bulls_change is not None and bulls_change > 0) or
+                               (bulls_side == "PUT" and bulls_change is not None and bulls_change < 0))
+        bulls_points = (5.0 if bulls_side != "WAIT" and bulls_strengthening else
+                        2.5 if bulls_side != "WAIT" else 0.0)
+        award("Bulls Power", bulls_side, bulls_points,
+              f"Bulls Power EMA({v.get('bulls_power_ema_period', 11)}) {bulls} | previous {bulls_prev} | "
+              f"pressure change {bulls_change} | strengthening {bulls_strengthening}; supporting vote only")
+
         # SUPREME FLOW DETECTOR: quality confirmation, not a direction generator.
         # It never vetoes an otherwise valid DI/Supreme signal.
         flow_candidate_side = supreme_side if early_prediction else di_side
@@ -295,20 +326,20 @@ class DMCSignalEngine:
         chop = v.get("flow_choppiness")
         atr_ratio = float(v.get("atr_expansion_ratio", 1.0) or 1.0)
         flow_aligned = flow_candidate_side in ("CALL", "PUT") and flow_side == flow_candidate_side
-        er_points = 4.0 * self._clamp(float(er) / 0.60) if flow_aligned and er is not None else 0.0
-        chop_points = (3.0 * self._clamp((61.8 - float(chop)) / 23.6)
+        er_points = 0.35 * self._clamp(float(er) / 0.60) if flow_aligned and er is not None else 0.0
+        chop_points = (0.25 * self._clamp((61.8 - float(chop)) / 23.6)
                        if flow_aligned and chop is not None else 0.0)
-        expansion_points = 2.0 * self._clamp((atr_ratio - 1.0) / 0.35) if flow_aligned else 0.0
+        expansion_points = 0.25 * self._clamp((atr_ratio - 1.0) / 0.35) if flow_aligned else 0.0
         exhaustion = bool(v.get("flow_momentum_exhaustion", False))
-        stability_points = 1.0 if flow_aligned and not exhaustion else 0.0
+        stability_points = 0.15 if flow_aligned and not exhaustion else 0.0
         flow_points = er_points + chop_points + expansion_points + stability_points
         award("SUPREME FLOW DETECTOR", flow_candidate_side if flow_aligned else "WAIT",
               flow_points,
-              f"ER({v.get('flow_er_period', 10)}) {er} = {er_points:.1f}/4 | "
-              f"CHOP({v.get('flow_chop_period', 14)}) {chop} = {chop_points:.1f}/3 "
-              f"(lower is trendier) | ATR expansion x{atr_ratio:.2f} = {expansion_points:.1f}/2 | "
+              f"ER({v.get('flow_er_period', 10)}) {er} = {er_points:.2f}/0.35 | "
+              f"CHOP({v.get('flow_chop_period', 14)}) {chop} = {chop_points:.2f}/0.25 "
+              f"(lower is trendier) | ATR expansion x{atr_ratio:.2f} = {expansion_points:.2f}/0.25 | "
               f"momentum exhaustion {'WARNING' if exhaustion else 'not detected'} "
-              f"({stability_points:.1f}/1 stability point) | price flow {flow_side} | "
+              f"({stability_points:.2f}/0.15 stability point) | price flow {flow_side} | "
               f"candidate {flow_candidate_side} | {'ALIGNED' if flow_aligned else 'NOT ALIGNED'}")
 
         supreme_points = 20 * supreme_strength if early_prediction or supreme_side == di_side else 0
