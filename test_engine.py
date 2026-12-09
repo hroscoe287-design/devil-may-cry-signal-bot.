@@ -142,7 +142,7 @@ class DanteHundredPointTests(unittest.TestCase):
         self.assertEqual(result["score_max"], 100)
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 100)
         supreme = next(v for v in result["votes"] if v["indicator"] == "SUPREME INDICATOR")
-        self.assertEqual(supreme["max_points"], 20)
+        self.assertEqual(supreme["max_points"], 17)
         self.assertFalse(result["automatic_execution"])
 
     def test_bollinger_retains_one_confirmation_point(self):
@@ -165,24 +165,24 @@ class DanteHundredPointTests(unittest.TestCase):
         result = self.evaluate()
         williams = next(v for v in result["votes"] if v["indicator"] == "Williams %R")
         bulls = next(v for v in result["votes"] if v["indicator"] == "Bulls Power")
-        self.assertEqual(williams["max_points"], 5)
-        self.assertEqual(williams["points"], 5)
-        self.assertEqual(bulls["max_points"], 5)
-        self.assertEqual(bulls["points"], 5)
+        self.assertEqual(williams["max_points"], 3)
+        self.assertEqual(williams["points"], 3)
+        self.assertEqual(bulls["max_points"], 3)
+        self.assertEqual(bulls["points"], 3)
         self.assertIn("Williams %R(9)", williams["detail"])
         self.assertIn("EMA(11)", bulls["detail"])
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 100)
 
-    def test_vortex_has_six_points_and_uses_spread_strength(self):
+    def test_vortex_has_fifteen_points_and_uses_spread_strength(self):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
-        self.assertEqual(vote["max_points"], 6)
-        self.assertAlmostEqual(vote["points"], 4.0)
+        self.assertEqual(vote["max_points"], 15)
+        self.assertAlmostEqual(vote["points"], 6.0)
 
-    def test_vortex_full_six_point_score_at_strong_spread(self):
+    def test_vortex_full_fifteen_point_score_at_strong_spread(self):
         result = self.evaluate(vortex_plus=1.5, vortex_minus=1.0)
         vote = next(v for v in result["votes"] if v["indicator"] == "Vortex")
-        self.assertEqual(vote["points"], 6)
+        self.assertEqual(vote["points"], 15)
 
     def test_opposing_indicators_do_not_add_to_leading_side(self):
         result = self.evaluate(vortex_plus=1.0, vortex_minus=1.5,
