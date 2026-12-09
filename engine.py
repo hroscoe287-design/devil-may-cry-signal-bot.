@@ -196,6 +196,9 @@ class DMCSignalEngine:
                 f"{'DI ALIGNED' if fractal_agrees else 'DI NOT ALIGNED'} • "
                 "down arrow=BUY/CALL, up arrow=SELL/PUT • 14/14"
             )
+        # Always initialize this flag: downstream setup-stage and response fields use it
+        # even when no retained confirmed arrow exists and the fallback path is active.
+        fractal_agrees = fractal_side in ("CALL", "PUT") and fractal_side == di_side
         award("Fractal", fractal_side, fractal_points, fractal_detail)
 
         # Fractal remains a separate 14-point confirmation; supporting indicators retain small confirmation weights.
