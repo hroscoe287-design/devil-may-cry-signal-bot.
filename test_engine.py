@@ -33,8 +33,11 @@ def sample_values(**overrides):
         "supreme_candle_pattern": "BULLISH BREAKOUT",
         "supreme_separation_continuation_score": 0.8,
         "supreme_spread_macd": 1.0, "supreme_roc": 0.1, "aroon_spread": 100.0,
-        "supreme_early_threshold": 0.15, "atr_period": 7,
-        "atr_expansion_ratio": 1.35, "volatility_score": 0.0,
+        "supreme_early_threshold": 0.15, "atr_period": 14,
+        "atr_expansion_ratio": 1.40, "di_spread_strength": 100.0,
+        "di_spread_strength_state": "WIDENING",
+        "di_spread_strength_components": {"gap_size": 35, "expansion": 25, "acceleration": 15, "stability": 15, "gap_retention": 10},
+        "volatility_score": 0.0,
         "volatility_state": "NORMAL", "volatility_expanding": False,
         "flow_efficiency_ratio": 0.8, "flow_choppiness": 35.0,
         "flow_side": "CALL", "flow_momentum_exhaustion": False,
@@ -48,7 +51,7 @@ def sample_values(**overrides):
 
 
 
-class DanteTwoHundredEightyPointTests(unittest.TestCase):
+class DanteThreeHundredPointTests(unittest.TestCase):
     def evaluate(self, **overrides):
         return DMCSignalEngine().evaluate({
             "ready": True, "values": sample_values(**overrides)
@@ -57,7 +60,7 @@ class DanteTwoHundredEightyPointTests(unittest.TestCase):
     def vote(self, result, name):
         return next(v for v in result["votes"] if v["indicator"] == name)
 
-    def test_six_indicators_share_exactly_280_points(self):
+    def test_active_indicators_share_exactly_300_points(self):
         weights = DMCSignalEngine.WEIGHTS
         self.assertEqual(weights["SUPREME DI VOTE"], 110)
         self.assertEqual(weights["DI Spread Strength"], 50)
@@ -65,22 +68,23 @@ class DanteTwoHundredEightyPointTests(unittest.TestCase):
         self.assertEqual(weights["Fractal"], 40)
         self.assertEqual(weights["Williams %R"], 15)
         self.assertEqual(weights["Bulls Power"], 15)
-        self.assertEqual(sum(weights.values()), 280)
+        self.assertEqual(weights['ATR'], 20)
+        self.assertEqual(sum(weights.values()), 300)
         self.assertEqual({key for key, value in weights.items() if value > 0},
-                         {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal", "Williams %R", "Bulls Power"})
+                         {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal", "Williams %R", "Bulls Power", "ATR"})
 
-    def test_only_six_active_votes_are_returned(self):
+    def test_only_seven_active_votes_are_returned(self):
         result = self.evaluate()
         self.assertEqual({v["indicator"] for v in result["votes"]},
-                         {"SUPREME DI VOTE", "DI Spread Strength", "Fractal", "Vortex", "Williams %R", "Bulls Power"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 280)
+                         {"SUPREME DI VOTE", "DI Spread Strength", "Fractal", "Vortex", "Williams %R", "Bulls Power", "ATR"})
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 300)
 
-    def test_full_aligned_setup_scores_280_and_normalizes_to_100(self):
+    def test_full_aligned_setup_scores_300_and_normalizes_to_100(self):
         result = self.evaluate(di_spread_prev=20.0)
         self.assertEqual(result["signal"], "CALL")
-        self.assertEqual(result["raw_score"], 280)
+        self.assertEqual(result["raw_score"], 300)
         self.assertEqual(result["score"], 100)
-        self.assertEqual(result["score_max"], 280)
+        self.assertEqual(result["score_max"], 300)
         self.assertFalse(result["automatic_execution"])
 
     def test_di_line_on_top_is_the_only_supreme_di_vote(self):
@@ -151,7 +155,8 @@ class DanteTwoHundredEightyPointTests(unittest.TestCase):
         self.assertIn("WIDENING", vote["detail"])
 
     def test_di_spread_strength_gives_no_expansion_points_when_gap_shrinks(self):
-        result = self.evaluate(plus_di=30.0, minus_di=5.0, di_spread_prev=30.0)
+        result = self.evaluate(plus_di=30.0, minus_di=5.0, di_spread_prev=30.0,
+                               di_spread_strength=80.0, di_spread_strength_state="SHRINKING")
         vote = self.vote(result, "DI Spread Strength")
         self.assertEqual(vote["direction"], "CALL")
         self.assertEqual(vote["points"], 40.0)
@@ -182,7 +187,7 @@ class DanteTwoHundredEightyPointTests(unittest.TestCase):
         result = self.evaluate(candle_body_ratio=0.05)
         self.assertEqual(result["signal"], "WAIT")
         self.assertEqual(result["fakeout_protection"], "BLOCKED")
-        self.assertEqual(result["raw_score"], 272)
+        self.assertEqual(result["raw_score"], 292)
 
     def test_extreme_rejection_wick_blocks_signal(self):
         result = self.evaluate(opposing_wick_ratio=0.90)
