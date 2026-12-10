@@ -48,7 +48,7 @@ def sample_values(**overrides):
 
 
 
-class DanteTwoHundredPointTests(unittest.TestCase):
+class DanteTwoHundredThirtyPointTests(unittest.TestCase):
     def evaluate(self, **overrides):
         return DMCSignalEngine().evaluate({
             "ready": True, "values": sample_values(**overrides)
@@ -57,22 +57,24 @@ class DanteTwoHundredPointTests(unittest.TestCase):
     def vote(self, result, name):
         return next(v for v in result["votes"] if v["indicator"] == name)
 
-    def test_only_di_fractal_vortex_share_exactly_230_points(self):
+    def test_five_indicators_share_exactly_230_points(self):
         weights = DMCSignalEngine.WEIGHTS
         self.assertEqual(weights["SUPREME DI VOTE"], 110)
-        self.assertEqual(weights["Fractal"], 40)
         self.assertEqual(weights["Vortex"], 50)
+        self.assertEqual(weights["Fractal"], 40)
+        self.assertEqual(weights["Williams %R"], 15)
+        self.assertEqual(weights["Bulls Power"], 15)
         self.assertEqual(sum(weights.values()), 230)
-        self.assertTrue(all(value == 0 for key, value in weights.items()
-                            if key not in ("SUPREME DI VOTE", "Fractal", "Vortex")))
+        self.assertEqual({key for key, value in weights.items() if value > 0},
+                         {"SUPREME DI VOTE", "Vortex", "Fractal", "Williams %R", "Bulls Power"})
 
-    def test_only_three_active_votes_are_returned(self):
+    def test_only_five_active_votes_are_returned(self):
         result = self.evaluate()
         self.assertEqual({v["indicator"] for v in result["votes"]},
-                         {"SUPREME DI VOTE", "Fractal", "Vortex"})
+                         {"SUPREME DI VOTE", "Fractal", "Vortex", "Williams %R", "Bulls Power"})
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 230)
 
-    def test_full_aligned_setup_scores_200_and_normalizes_to_100(self):
+    def test_full_aligned_setup_scores_230_and_normalizes_to_100(self):
         result = self.evaluate()
         self.assertEqual(result["signal"], "CALL")
         self.assertEqual(result["raw_score"], 230)
