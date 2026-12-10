@@ -187,6 +187,14 @@ def calculate(candles, tf):
     bb_upper, bb_middle, bb_lower = bollinger(c, bb_period, bb_deviation)
     bb_width_series = (bb_upper - bb_lower) / bb_middle.abs().replace(0, np.nan)
     bb_width_median = bb_width_series.rolling(20, min_periods=10).median()
+    # Independent Bollinger Bandwidth: 20-period, 2 standard deviations.
+    bbw_period, bbw_deviation = 20, 2.0
+    bbw_expansion_lookback, bbw_momentum_smoothing, bbw_squeeze_lookback = 5, 3, 50
+    bbw_upper, bbw_middle, bbw_lower = bollinger(c, bbw_period, bbw_deviation)
+    bbw_width_series = ((bbw_upper - bbw_lower) / bbw_middle.abs().replace(0, np.nan)) * 100.0
+    bbw_baseline = bbw_width_series.rolling(bbw_squeeze_lookback, min_periods=20).median()
+    bbw_slope_series = bbw_width_series.diff().rolling(bbw_momentum_smoothing, min_periods=bbw_momentum_smoothing).mean()
+    bbw_acceleration_series = bbw_slope_series.diff(bbw_momentum_smoothing)
     fractal_period = 2
     # ATR(14) is used for the standalone volatility vote and Supreme context.
     atr_period = 14
@@ -280,6 +288,20 @@ def calculate(candles, tf):
     bb_middle_now = float(bb_middle.iloc[quality_idx]) if pd.notna(bb_middle.iloc[quality_idx]) else None
     bb_lower_now = float(bb_lower.iloc[quality_idx]) if pd.notna(bb_lower.iloc[quality_idx]) else None
     bb_width_now = float(bb_width_series.iloc[quality_idx]) if pd.notna(bb_width_series.iloc[quality_idx]) else None
+    bbw_width_now = float(bbw_width_series.iloc[quality_idx]) if pd.notna(bbw_width_series.iloc[quality_idx]) else None
+    bbw_width_prev = float(bbw_width_series.iloc[quality_idx-1]) if pd.notna(bbw_width_series.iloc[quality_idx-1]) else None
+    bbw_width_old = float(bbw_width_series.iloc[quality_idx-bbw_expansion_lookback]) if pd.notna(bbw_width_series.iloc[quality_idx-bbw_expansion_lookback]) else None
+    bbw_baseline_now = float(bbw_baseline.iloc[quality_idx]) if pd.notna(bbw_baseline.iloc[quality_idx]) else None
+    bbw_slope_now = float(bbw_slope_series.iloc[quality_idx]) if pd.notna(bbw_slope_series.iloc[quality_idx]) else None
+    bbw_acceleration = float(bbw_acceleration_series.iloc[quality_idx]) if pd.notna(bbw_acceleration_series.iloc[quality_idx]) else None
+    bbw_change_5_pct = ((bbw_width_now / bbw_width_old - 1.0) * 100.0 if bbw_width_now is not None and bbw_width_old is not None and bbw_width_old > 0 else None)
+    bbw_slope_pct = (bbw_slope_now / bbw_width_now * 100.0 if bbw_slope_now is not None and bbw_width_now > 0 else None)
+    bbw_expansion_ratio = (bbw_width_now / bbw_baseline_now if bbw_width_now is not None and bbw_baseline_now is not None and bbw_baseline_now > 0 else None)
+    bbw_expanding = bool(bbw_width_now is not None and bbw_width_prev is not None and bbw_width_now > bbw_width_prev * 1.01 and bbw_change_5_pct is not None and bbw_change_5_pct > 0)
+    bbw_squeeze = bool(bbw_expansion_ratio is not None and bbw_expansion_ratio <= 0.75)
+    bbw_previous_squeeze = bool(quality_idx > 0 and pd.notna(bbw_width_series.iloc[quality_idx-1]) and pd.notna(bbw_baseline.iloc[quality_idx-1]) and bbw_width_series.iloc[quality_idx-1] <= bbw_baseline.iloc[quality_idx-1] * 0.75)
+    bbw_squeeze_release = bool(bbw_previous_squeeze and bbw_expanding)
+    bbw_accelerating = bool(bbw_acceleration is not None and bbw_acceleration > 0)
     bb_prev_idx = quality_idx - 1
     bb_width_prev = float(bb_width_series.iloc[bb_prev_idx]) if pd.notna(bb_width_series.iloc[bb_prev_idx]) else None
     bb_middle_prev = float(bb_middle.iloc[bb_prev_idx]) if pd.notna(bb_middle.iloc[bb_prev_idx]) else None
@@ -622,6 +644,14 @@ def calculate(candles, tf):
         "bollinger_middle_slope": bb_middle_slope, "bollinger_expanding": bb_expanding,
         "bollinger_squeeze": bb_squeeze, "bollinger_position": bb_position,
         "bollinger_false_breakout_side": bb_false_breakout_side,
+        "bbw_period": bbw_period, "bbw_deviation": bbw_deviation,
+        "bbw_expansion_lookback": bbw_expansion_lookback, "bbw_momentum_smoothing": bbw_momentum_smoothing,
+        "bbw_squeeze_lookback": bbw_squeeze_lookback, "bbw_width": bbw_width_now,
+        "bbw_width_prev": bbw_width_prev, "bbw_change_5_pct": bbw_change_5_pct,
+        "bbw_slope": bbw_slope_now, "bbw_slope_pct": bbw_slope_pct,
+        "bbw_acceleration": bbw_acceleration, "bbw_expansion_ratio": bbw_expansion_ratio,
+        "bbw_expanding": bbw_expanding, "bbw_accelerating": bbw_accelerating,
+        "bbw_squeeze": bbw_squeeze, "bbw_squeeze_release": bbw_squeeze_release,
         "plus_di_prev": plus_prev, "minus_di_prev": minus_prev,
         "adx_prev": prev(adx), "adx_prev2": prev2(adx),
         "di_spread": di_spread, "di_spread_prev": di_spread_prev,
