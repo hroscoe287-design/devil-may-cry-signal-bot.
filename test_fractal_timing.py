@@ -16,22 +16,22 @@ class FractalTimingTests(unittest.TestCase):
             "close": highs,
         })
 
-    def test_confirmed_fractal_uses_seven_candle_window(self):
-        df = self.frame([1, 2, 3, 10, 4, 3, 2], [0, 1, 2, 3, 2, 1, 0])
-        up, down = fractals(df, period=3)
+    def test_confirmed_fractal_uses_five_candle_window(self):
+        df = self.frame([1, 2, 10, 4, 3], [0, 1, 2, 1, 0])
+        up, down = fractals(df, period=2)
         self.assertTrue(up)
         self.assertFalse(down)
 
-    def test_early_fractal_uses_five_candles_for_three_left_one_right(self):
-        df = self.frame([1, 2, 3, 10, 4], [0, 1, 2, 3, 2])
-        up, down = early_fractals(df, period=3)
+    def test_early_fractal_uses_two_left_one_right(self):
+        df = self.frame([1, 2, 10, 4], [0, 1, 2, 1])
+        up, down = early_fractals(df, period=2)
         self.assertTrue(up)
         self.assertFalse(down)
 
     def test_fractal_waits_when_window_is_incomplete(self):
-        df = self.frame([1, 2, 10, 4])
-        self.assertEqual(fractals(df, period=3), (False, False))
-        self.assertEqual(early_fractals(df, period=3), (False, False))
+        df = self.frame([1, 2, 10], [0, 1, 2])
+        self.assertEqual(fractals(df, period=2), (False, False))
+        self.assertEqual(early_fractals(df, period=2), (False, False))
 
 
 if __name__ == "__main__":
