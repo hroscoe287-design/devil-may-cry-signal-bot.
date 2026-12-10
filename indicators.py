@@ -188,8 +188,8 @@ def calculate(candles, tf):
     bb_width_series = (bb_upper - bb_lower) / bb_middle.abs().replace(0, np.nan)
     bb_width_median = bb_width_series.rolling(20, min_periods=10).median()
     fractal_period = 2
-    # Faster ATR(7) feeds Supreme's volatility expansion detector.
-    atr_period = 7
+    # ATR(14) is used for the standalone volatility vote and Supreme context.
+    atr_period = 14
     atrv = atr(df, atr_period)
     atr_baseline = atrv.rolling(20, min_periods=8).median()
     flow_er_period, flow_chop_period = 10, 14
