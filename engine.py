@@ -6,8 +6,8 @@ class DMCSignalEngine:
         "Fractal": 40,
         "Vortex": 50,
         "SUPREME INDICATOR": 0,
-        "Williams %R": 0,
-        "Bulls Power": 0,
+        "Williams %R": 15,
+        "Bulls Power": 15,
         "Williams Alligator": 0,
         "Bollinger Bands": 0,
         "Aroon Up / Down": 0,
@@ -16,7 +16,7 @@ class DMCSignalEngine:
         "EMA": 0,
         "MACD": 0,
     }
-    TOTAL_POINTS = 200
+    TOTAL_POINTS = 230
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -46,7 +46,7 @@ class DMCSignalEngine:
             votes.append({"indicator": name, "direction": side or "WAIT",
                           "points": points, "max_points": maximum, "detail": detail})
 
-        # Active 200-point strategy: Supreme DI (110), Fractal (40), Vortex (50).
+        # Active 230-point strategy: Supreme DI (110), Vortex (50), Fractal (40), Williams %R (15), Bulls Power (15).
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
         di_side = ("CALL" if spread is not None and spread > 0 else
@@ -319,7 +319,7 @@ class DMCSignalEngine:
         williams_exit = ((williams is not None and williams_prev is not None and williams_prev <= -80 and williams > -80) or
                          (williams is not None and williams_prev is not None and williams_prev >= -20 and williams < -20))
         williams_side = williams_side if williams_side == di_side else "WAIT"
-        williams_points = 10.0 if williams_side != "WAIT" and (williams_exit or abs(williams - williams_prev) >= 3.0) else (5.0 if williams_side != "WAIT" else 0.0)
+        williams_points = 15.0 if williams_side != "WAIT" and (williams_exit or abs(williams - williams_prev) >= 3.0) else (7.5 if williams_side != "WAIT" else 0.0)
         award("Williams %R", williams_side, williams_points,
               f"Williams %R({v.get('williams_period', 9)}) {williams} | previous {williams_prev} | "
               f"{'extreme-zone exit' if williams_exit else 'momentum slope'}; supporting vote only")
@@ -333,8 +333,8 @@ class DMCSignalEngine:
         bulls_change = (bulls - bulls_prev) if bulls is not None and bulls_prev is not None else None
         bulls_strengthening = ((bulls_side == "CALL" and bulls_change is not None and bulls_change > 0) or
                                (bulls_side == "PUT" and bulls_change is not None and bulls_change < 0))
-        bulls_points = (10.0 if bulls_side != "WAIT" and bulls_strengthening else
-                        5.0 if bulls_side != "WAIT" else 0.0)
+        bulls_points = (15.0 if bulls_side != "WAIT" and bulls_strengthening else
+                        7.5 if bulls_side != "WAIT" else 0.0)
         award("Bulls Power", bulls_side, bulls_points,
               f"Bulls Power EMA({v.get('bulls_power_ema_period', 11)}) {bulls} | previous {bulls_prev} | "
               f"pressure change {bulls_change} | strengthening {bulls_strengthening}; supporting vote only")
@@ -404,7 +404,7 @@ class DMCSignalEngine:
               f"velocity {'ALIGNED' if velocity_side == supreme_side else 'NOT ALIGNED'} | "
               f"opposes current DI leader {reversal_warning}")
 
-        # Preserve the 100-point budget. Use the actual DI leader normally;
+        # Preserve the 230-point budget; display normalized strength on a 0–100 scale. Use the actual DI leader normally;
         # allow an early predicted side only when Supreme and DI velocity agree.
         side = di_side if di_side == supreme_side else (
             supreme_side if early_prediction else di_side
