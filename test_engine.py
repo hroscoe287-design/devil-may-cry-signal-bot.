@@ -83,12 +83,13 @@ class DanteTwoHundredEightyPointTests(unittest.TestCase):
         self.assertEqual(result["score_max"], 280)
         self.assertFalse(result["automatic_execution"])
 
-    def test_di_line_on_top_is_authoritative_even_when_velocity_opposes(self):
+    def test_di_line_on_top_is_the_only_supreme_di_vote(self):
         result = self.evaluate(di_velocity=-1.0, di_acceleration=-0.5)
         vote = self.vote(result, "SUPREME DI VOTE")
         self.assertEqual(result["di_direction"], "CALL")
         self.assertEqual(vote["direction"], "CALL")
-        self.assertIn("reversal penalty", vote["detail"])
+        self.assertIn("DI LEADER ONLY", vote["detail"])
+        self.assertNotIn("velocity", vote["detail"].lower())
         self.assertIn("/110", vote["detail"])
 
     def test_minus_di_on_top_means_put_even_if_supreme_predicts_call(self):
@@ -181,7 +182,7 @@ class DanteTwoHundredEightyPointTests(unittest.TestCase):
         result = self.evaluate(candle_body_ratio=0.05)
         self.assertEqual(result["signal"], "WAIT")
         self.assertEqual(result["fakeout_protection"], "BLOCKED")
-        self.assertEqual(result["raw_score"], 230)
+        self.assertEqual(result["raw_score"], 272)
 
     def test_extreme_rejection_wick_blocks_signal(self):
         result = self.evaluate(opposing_wick_ratio=0.90)
