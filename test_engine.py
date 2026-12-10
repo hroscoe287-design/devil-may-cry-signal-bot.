@@ -45,6 +45,10 @@ def sample_values(**overrides):
         "fractal_period": 2, "aroon_period": 5,
         "osma_fast": 2, "osma_slow": 3, "osma_signal_period": 2,
         "bollinger_period": 10, "bollinger_deviation": 1.9,
+        "bbw_period": 20, "bbw_deviation": 2.0, "bbw_width": 4.0,
+        "bbw_change_5_pct": 25.0, "bbw_slope": 0.4, "bbw_slope_pct": 10.0,
+        "bbw_acceleration": 0.2, "bbw_expanding": True,
+        "bbw_accelerating": True, "bbw_squeeze": False, "bbw_squeeze_release": True,
     }
     values.update(overrides)
     return values
@@ -60,7 +64,7 @@ class DanteThreeHundredPointTests(unittest.TestCase):
     def vote(self, result, name):
         return next(v for v in result["votes"] if v["indicator"] == name)
 
-    def test_active_indicators_share_exactly_300_points(self):
+    def test_active_indicators_share_exactly_315_points(self):
         weights = DMCSignalEngine.WEIGHTS
         self.assertEqual(weights["SUPREME DI VOTE"], 110)
         self.assertEqual(weights["DI Spread Strength"], 50)
@@ -69,23 +73,33 @@ class DanteThreeHundredPointTests(unittest.TestCase):
         self.assertEqual(weights["Williams %R"], 15)
         self.assertEqual(weights["Bulls Power"], 15)
         self.assertEqual(weights['ATR'], 20)
-        self.assertEqual(sum(weights.values()), 300)
+        self.assertEqual(sum(weights.values()), 315)
         self.assertEqual({key for key, value in weights.items() if value > 0},
-                         {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal", "Williams %R", "Bulls Power", "ATR"})
+                         {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal", "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth"})
 
-    def test_only_seven_active_votes_are_returned(self):
+    def test_only_eight_active_votes_are_returned(self):
         result = self.evaluate()
         self.assertEqual({v["indicator"] for v in result["votes"]},
                          {"SUPREME DI VOTE", "DI Spread Strength", "Fractal", "Vortex", "Williams %R", "Bulls Power", "ATR"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 300)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 315)
 
-    def test_full_aligned_setup_scores_300_and_normalizes_to_100(self):
+    def test_full_aligned_setup_scores_315_and_normalizes_to_100(self):
         result = self.evaluate(di_spread_prev=20.0)
         self.assertEqual(result["signal"], "CALL")
-        self.assertEqual(result["raw_score"], 300)
+        self.assertEqual(result["raw_score"], 315)
         self.assertEqual(result["score"], 100)
-        self.assertEqual(result["score_max"], 300)
+        self.assertEqual(result["score_max"], 315)
         self.assertFalse(result["automatic_execution"])
+
+    def test_bbw_expansion_gets_15_points_and_does_not_choose_direction(self):
+        result = self.evaluate()
+        vote = self.vote(result, "Bollinger Bandwidth")
+        self.assertEqual(vote["points"], 15.0)
+        self.assertEqual(vote["direction"], "CALL")
+        result = self.evaluate(plus_di=5.0, minus_di=30.0)
+        vote = self.vote(result, "Bollinger Bandwidth")
+        self.assertEqual(vote["direction"], "PUT")
+        self.assertEqual(result["di_direction"], "PUT")
 
     def test_di_line_on_top_is_the_only_supreme_di_vote(self):
         result = self.evaluate(di_velocity=-1.0, di_acceleration=-0.5)
