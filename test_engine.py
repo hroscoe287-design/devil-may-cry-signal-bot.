@@ -48,7 +48,7 @@ def sample_values(**overrides):
 
 
 
-class DanteTwoHundredThirtyPointTests(unittest.TestCase):
+class DanteTwoHundredEightyPointTests(unittest.TestCase):
     def evaluate(self, **overrides):
         return DMCSignalEngine().evaluate({
             "ready": True, "values": sample_values(**overrides)
@@ -57,29 +57,30 @@ class DanteTwoHundredThirtyPointTests(unittest.TestCase):
     def vote(self, result, name):
         return next(v for v in result["votes"] if v["indicator"] == name)
 
-    def test_five_indicators_share_exactly_230_points(self):
+    def test_six_indicators_share_exactly_280_points(self):
         weights = DMCSignalEngine.WEIGHTS
         self.assertEqual(weights["SUPREME DI VOTE"], 110)
+        self.assertEqual(weights["DI Spread Strength"], 50)
         self.assertEqual(weights["Vortex"], 50)
         self.assertEqual(weights["Fractal"], 40)
         self.assertEqual(weights["Williams %R"], 15)
         self.assertEqual(weights["Bulls Power"], 15)
-        self.assertEqual(sum(weights.values()), 230)
+        self.assertEqual(sum(weights.values()), 280)
         self.assertEqual({key for key, value in weights.items() if value > 0},
-                         {"SUPREME DI VOTE", "Vortex", "Fractal", "Williams %R", "Bulls Power"})
+                         {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal", "Williams %R", "Bulls Power"})
 
-    def test_only_five_active_votes_are_returned(self):
+    def test_only_six_active_votes_are_returned(self):
         result = self.evaluate()
         self.assertEqual({v["indicator"] for v in result["votes"]},
-                         {"SUPREME DI VOTE", "Fractal", "Vortex", "Williams %R", "Bulls Power"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 230)
+                         {"SUPREME DI VOTE", "DI Spread Strength", "Fractal", "Vortex", "Williams %R", "Bulls Power"})
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 280)
 
-    def test_full_aligned_setup_scores_230_and_normalizes_to_100(self):
-        result = self.evaluate()
+    def test_full_aligned_setup_scores_280_and_normalizes_to_100(self):
+        result = self.evaluate(di_spread_prev=20.0)
         self.assertEqual(result["signal"], "CALL")
-        self.assertEqual(result["raw_score"], 230)
+        self.assertEqual(result["raw_score"], 280)
         self.assertEqual(result["score"], 100)
-        self.assertEqual(result["score_max"], 230)
+        self.assertEqual(result["score_max"], 280)
         self.assertFalse(result["automatic_execution"])
 
     def test_di_line_on_top_is_authoritative_even_when_velocity_opposes(self):
@@ -139,6 +140,26 @@ class DanteTwoHundredThirtyPointTests(unittest.TestCase):
         self.assertEqual(vote["direction"], "PUT")
         self.assertEqual(vote["points"], 40)
         self.assertFalse(result["fractal_confirms_di"])
+
+    def test_di_spread_strength_rewards_gap_size_and_widening(self):
+        result = self.evaluate(plus_di=30.0, minus_di=5.0, di_spread_prev=20.0)
+        vote = self.vote(result, "DI Spread Strength")
+        self.assertEqual(vote["direction"], "CALL")
+        self.assertEqual(vote["max_points"], 50)
+        self.assertEqual(vote["points"], 50.0)
+        self.assertIn("WIDENING", vote["detail"])
+
+    def test_di_spread_strength_gives_no_expansion_points_when_gap_shrinks(self):
+        result = self.evaluate(plus_di=30.0, minus_di=5.0, di_spread_prev=30.0)
+        vote = self.vote(result, "DI Spread Strength")
+        self.assertEqual(vote["direction"], "CALL")
+        self.assertEqual(vote["points"], 40.0)
+        self.assertIn("SHRINKING", vote["detail"])
+
+    def test_di_spread_strength_follows_the_line_on_top_for_direction(self):
+        result = self.evaluate(plus_di=5.0, minus_di=30.0, di_spread_prev=-20.0)
+        vote = self.vote(result, "DI Spread Strength")
+        self.assertEqual(vote["direction"], "PUT")
 
     def test_vortex_spread_strength_scales_to_50_points(self):
         result = self.evaluate(vortex_plus=1.2, vortex_minus=1.0)
