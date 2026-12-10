@@ -36,9 +36,15 @@ class BollingerJudgmentTests(unittest.TestCase):
         self.assertEqual(DMCSignalEngine.WEIGHTS["Bollinger Bands"], 0)
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
 
-    def test_band_expansion_does_not_change_seven_indicator_budget(self):
-        result = self.evaluate()
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 280)
+    def test_bandwidth_is_a_separate_15_point_vote(self):
+        result = self.evaluate(bbw_expanding=True, bbw_slope_pct=10.0,
+                               bbw_change_5_pct=25.0, bbw_accelerating=True,
+                               bbw_acceleration=0.2, bbw_squeeze_release=True)
+        vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bandwidth")
+        self.assertEqual(vote["max_points"], 15)
+        self.assertEqual(vote["points"], 15.0)
+        self.assertEqual(result["score_max"], 315)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 315)
         self.assertLessEqual(result["score"], 100)
 
     def test_false_breakout_does_not_add_a_fourth_vote(self):
@@ -57,6 +63,13 @@ class BollingerJudgmentTests(unittest.TestCase):
         self.assertNotIn("Bollinger Bands",
                          {v["indicator"] for v in result["votes"]})
         self.assertTrue(result["bollinger_squeeze"])
+
+    def test_bbw_settings_are_twenty_period_and_two_deviation(self):
+        close = pd.Series(range(1, 41), dtype=float)
+        upper, middle, lower = bollinger(close, period=20, deviation=2.0)
+        self.assertEqual(float(middle.iloc[-1]), 30.5)
+        self.assertAlmostEqual(float(upper.iloc[-1] - middle.iloc[-1]), 2.0 * float(close.iloc[-20:].std(ddof=0)))
+        self.assertAlmostEqual(float(middle.iloc[-1] - lower.iloc[-1]), 2.0 * float(close.iloc[-20:].std(ddof=0)))
 
     def test_settings_are_ten_period_and_one_point_nine(self):
         close = pd.Series(range(1, 31), dtype=float)
