@@ -154,22 +154,25 @@ class DMCSignalEngine:
               f"position {bb_position} | expanding {bb_expanding} | squeeze {bb_squeeze} | "
               f"failed breakout {bb_false_side or 'none'}")
 
-        # Separate DI Spread Strength vote: 40 points for gap size and 10 for widening.
+        # Integrated DI Spread Strength 0-100 indicator; converted to its existing 50-point vote.
         gap_now = abs(spread) if spread is not None else None
         gap_prev = abs(spread_prev) if spread_prev is not None else None
-        gap_growth = (gap_now - gap_prev) if gap_now is not None and gap_prev is not None else None
+        gap_growth = (gap_now-gap_prev) if gap_now is not None and gap_prev is not None else None
         spread_side = di_side
-        spread_magnitude_points = 40.0 * self._clamp((gap_now or 0.0) / 25.0)
-        spread_expansion_points = 10.0 * self._clamp(max(0.0, gap_growth or 0.0) / 5.0)
-        spread_strength_points = (spread_magnitude_points + spread_expansion_points
+        spread_strength_score = float(v.get("di_spread_strength", 0.0) or 0.0)
+        spread_strength_points = (50.0*self._clamp(spread_strength_score/100.0)
                                   if spread_side != "WAIT" else 0.0)
-        spread_state = ("WIDENING" if gap_growth is not None and gap_growth > 0 else
-                        "SHRINKING" if gap_growth is not None and gap_growth < 0 else
-                        "STABLE / WAITING")
+        spread_state = v.get("di_spread_strength_state", "WAITING")
+        spread_components = v.get("di_spread_strength_components", {})
         award("DI Spread Strength", spread_side, spread_strength_points,
               f"DI gap {gap_now:.2f} | previous gap {gap_prev if gap_prev is not None else '—'} | "
-              f"gap change {gap_growth if gap_growth is not None else '—'} ({spread_state}) | "
-              f"gap size {spread_magnitude_points:.1f}/40 | expansion {spread_expansion_points:.1f}/10 | "
+              f"gap change {gap_growth if gap_growth is not None else '—'} | "
+              f"strength {spread_strength_score:.1f}/100 ({spread_state}) | "
+              f"size {spread_components.get('gap_size', 0):.1f}/35 | "
+              f"expansion {spread_components.get('expansion', 0):.1f}/25 | "
+              f"acceleration {spread_components.get('acceleration', 0):.1f}/15 | "
+              f"stability {spread_components.get('stability', 0):.1f}/15 | "
+              f"gap retention {spread_components.get('gap_retention', 0):.1f}/10 | "
               f"leader {spread_side}; +DI {plus_di} | -DI {minus_di}")
 
         vi_plus, vi_minus = v.get("vortex_plus"), v.get("vortex_minus")
@@ -378,7 +381,8 @@ class DMCSignalEngine:
         return {
             "signal": signal, "setup_stage": setup_stage,
             "di_direction": di_side, "di_spread": spread_now,
-            "di_spread_strength": round(spread_strength_points, 2),
+            "di_spread_strength": round(spread_strength_score, 2),
+            "di_spread_strength_points": round(spread_strength_points, 2),
             "di_spread_state": spread_state,
             "di_widening": widening_di, "wide_x": bool(wide_x),
             "fractal_confirms_di": fractal_agrees,
