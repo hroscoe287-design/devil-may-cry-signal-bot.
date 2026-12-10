@@ -1,5 +1,5 @@
 class DMCSignalEngine:
-    """Independent, exactly 200-point weighted confluence engine; displayed strength normalized to 100; signal-only."""
+    """Independent, exactly 280-point weighted confluence engine; displayed strength normalized to 100; signal-only."""
 
     WEIGHTS = {
         "SUPREME DI VOTE": 110,
@@ -47,109 +47,24 @@ class DMCSignalEngine:
             votes.append({"indicator": name, "direction": side or "WAIT",
                           "points": points, "max_points": maximum, "detail": detail})
 
-        # Active 280-point strategy: Supreme DI (110), Vortex (50), Fractal (40), Williams %R (15), Bulls Power (15).
+        # Supreme DI reads only which DI line is on top; no prediction or momentum scoring.
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
-        di_side = ("CALL" if spread is not None and spread > 0 else
-                   "PUT" if spread is not None and spread < 0 else "WAIT")
+        di_side = "CALL" if spread is not None and spread > 0 else "PUT" if spread is not None and spread < 0 else "WAIT"
         spread_prev = v.get("di_spread_prev")
         spread_prev2 = v.get("di_spread_prev2")
-        di_history = [spread, spread_prev, spread_prev2]
-        matching_di_bars = sum(
-            1 for x in di_history
-            if x is not None and ((di_side == "CALL" and x > 0) or
-                                  (di_side == "PUT" and x < 0))
-        ) if di_side != "WAIT" else 0
-
-        # DI-only direction/strength: never consult the main ADX line.
-        # Direction identifies the leader; dominance uses the leader's own DI
-        # magnitude; persistence checks recent spread signs. Reversal warnings
-        # discount this component when spread momentum turns against the leader.
-        leader_di = (plus_di if di_side == "CALL" else
-                     minus_di if di_side == "PUT" else 0.0) or 0.0
-        di_scale = self.WEIGHTS["SUPREME DI VOTE"] / 30.0
-        direction_points = 8.0 * di_scale if di_side != "WAIT" else 0.0
-        dominance_points = 8.0 * self._clamp(leader_di / 30.0) * di_scale if di_side != "WAIT" else 0.0
-        persistence_points = 4.0 * matching_di_bars / 3.0 * di_scale if di_side != "WAIT" else 0.0
-
         velocity = v.get("di_velocity")
         acceleration = v.get("di_acceleration")
-        opposing_velocity = (
-            di_side == "CALL" and velocity is not None and velocity < 0
-        ) or (
-            di_side == "PUT" and velocity is not None and velocity > 0
-        )
-        opposing_acceleration = (
-            opposing_velocity and acceleration is not None and
-            ((di_side == "CALL" and acceleration < 0) or
-             (di_side == "PUT" and acceleration > 0))
-        )
-        # A developing reversal must materially reduce the current
-        # leader's score; otherwise DI dominance can drown out Supreme.
-        reversal_penalty = ((8.0 if opposing_velocity else 0.0) +
-                            (4.0 if opposing_acceleration else 0.0)) * di_scale
-        di_direction_points = max(
-            0.0, direction_points + dominance_points + persistence_points - reversal_penalty
-        )
-        velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
-        # Positive DI-spread velocity predicts CALL; negative predicts PUT,
-        # including before the DI lines have crossed.
-        velocity_side = (
-            "CALL" if velocity is not None and velocity > 0 else
-            "PUT" if velocity is not None and velocity < 0 else "WAIT"
-        )
-        acceleration_side = (
-            "CALL" if acceleration is not None and acceleration > 0 else
-            "PUT" if acceleration is not None and acceleration < 0 else "WAIT"
-        )
-        if acceleration_side != velocity_side:
-            acceleration_side = "WAIT"
-        di_velocity_points = (
-            7 * self._clamp(abs(velocity or 0.0) / 2.5) * di_scale
-            if velocity_side != "WAIT" else 0.0
-        )
-        di_acceleration_points = (
-            3 * self._clamp(abs(acceleration or 0.0) / 1.5) * di_scale
-            if acceleration_side != "WAIT" else 0.0
-        )
-
-        # Detect a qualified pre-cross reversal before assigning the single
-        # composite DI ballot. If Supreme, DI velocity, projected cross, and
-        # candle pressure agree, the ballot follows the emerging side rather
-        # than allowing the still-leading DI line to win by a narrow margin.
-        supreme_side = v.get("supreme_side", "WAIT")
-        supreme_strength = self._clamp(v.get("supreme_strength", 0.0))
+        di_vote_points = self.WEIGHTS["SUPREME DI VOTE"] if di_side != "WAIT" else 0.0
+        award("SUPREME DI VOTE", di_side, di_vote_points,
+              f"DI LEADER ONLY • {di_vote_points:.0f}/110 | +DI {plus_di} | -DI {minus_di} | "
+              f"{'+DI on top = BUY/CALL' if di_side == 'CALL' else '-DI on top = SELL/PUT' if di_side == 'PUT' else 'No DI leader'}")
+        supreme_side = di_side
+        supreme_strength = 0.0
         candle_pressure_side = v.get("supreme_candle_pressure_side", "WAIT")
-        cross_approaching = bool(v.get("supreme_cross_approaching", False))
-        early_prediction = (
-            supreme_side in ("CALL", "PUT") and
-            supreme_side != di_side and
-            velocity_side == supreme_side and
-            supreme_strength >= float(v.get("supreme_early_threshold", 0.15)) and
-            cross_approaching and
-            candle_pressure_side == supreme_side
-        )
-
-        # One composite DI ballot: the strongest combined directional evidence
-        # wins a single 45-point vote. No DI sub-indicator casts a separate vote.
-        # The DI line on top is the only directional authority. Opposing momentum
-        # reduces its score as a reversal warning; it cannot flip the DI vote.
-        di_vote_side = di_side
-        di_vote_points = 0.0
-        if di_side != "WAIT":
-            di_vote_points = di_direction_points
-            if velocity_side == di_side:
-                di_vote_points += di_velocity_points
-            if acceleration_side == di_side:
-                di_vote_points += di_acceleration_points
-        award("SUPREME DI VOTE", di_vote_side, di_vote_points,
-              f"ONE COMBINED DI VOTE • {di_vote_points:.1f}/110 | "
-              f"direction/strength {di_direction_points:.1f}/{20*di_scale:.1f} ({di_side}) | "
-              f"velocity {di_velocity_points:.1f}/{7*di_scale:.1f} ({velocity_side}; change {velocity}) | "
-              f"acceleration {di_acceleration_points:.1f}/{3*di_scale:.1f} ({acceleration_side}; change {acceleration}) | "
-              f"DI persistence {persistence_points:.1f}/{4*di_scale:.1f} ({matching_di_bars}/3 spreads) | "
-              f"reversal penalty {reversal_penalty:.1f}/{12*di_scale:.1f} | +DI {plus_di} | -DI {minus_di}")
-
+        velocity_side = "WAIT"
+        acceleration_side = "WAIT"
+        early_prediction = False
                 # Use the most recent confirmed fractal arrow as a persistent
         # directional state. It remains the active Fractal vote until a newer
         # confirmed opposite arrow appears; a newly confirmed arrow flags a
@@ -317,12 +232,7 @@ class DMCSignalEngine:
 
         # SUPREME combines DI-spread momentum, acceleration, DI-spread MACD,
         # Aroon pressure, price ROC, and persistence into one predictor vote.
-        reversal_warning = bool(
-            di_side in ("CALL", "PUT") and
-            supreme_side in ("CALL", "PUT") and
-            supreme_side != di_side and
-            velocity_side == supreme_side
-        )
+        reversal_warning = False
 
         # Williams %R (9): use momentum slope, with extreme-zone exits receiving full confirmation.
         # It is supporting evidence only and cannot overrule the DI/Supreme direction.
@@ -355,7 +265,7 @@ class DMCSignalEngine:
 
         # SUPREME FLOW DETECTOR: quality confirmation, not a direction generator.
         # It never vetoes an otherwise valid DI/Supreme signal.
-        flow_candidate_side = supreme_side if early_prediction else di_side
+        flow_candidate_side = di_side
         flow_side = v.get("flow_side", "WAIT")
         er = v.get("flow_efficiency_ratio")
         chop = v.get("flow_choppiness")
@@ -418,11 +328,8 @@ class DMCSignalEngine:
               f"velocity {'ALIGNED' if velocity_side == supreme_side else 'NOT ALIGNED'} | "
               f"opposes current DI leader {reversal_warning}")
 
-        # Preserve the 280-point budget; display normalized strength on a 0–100 scale. Use the actual DI leader normally;
-        # allow an early predicted side only when Supreme and DI velocity agree.
-        side = di_side if di_side == supreme_side else (
-            supreme_side if early_prediction else di_side
-        )
+        # Preserve the 280-point budget; the DI line on top always owns direction.
+        side = di_side
         raw_score = call if side == "CALL" else put if side == "PUT" else 0.0
         raw_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
         score = round(raw_score * 100.0 / self.TOTAL_POINTS, 1)
@@ -446,9 +353,7 @@ class DMCSignalEngine:
         widening_di = ((di_side == "CALL" and velocity is not None and velocity > 0) or
                        (di_side == "PUT" and velocity is not None and velocity < 0))
         wide_x = spread_now is not None and abs(spread_now) >= 15
-        if early_prediction and side != di_side:
-            setup_stage = "CROSSOVER APPROACHING — REVERSAL WATCH"
-        elif di_side == "WAIT":
+        if di_side == "WAIT":
             setup_stage = "WAITING FOR DI CROSS"
         elif wide_x and widening_di and fractal_agrees:
             setup_stage = "WIDE X CONFIRMED"
