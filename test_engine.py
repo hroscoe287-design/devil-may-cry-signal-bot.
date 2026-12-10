@@ -64,7 +64,7 @@ class DanteFourHundredFifteenPointTests(unittest.TestCase):
     def vote(self, result, name):
         return next(v for v in result["votes"] if v["indicator"] == name)
 
-    def test_active_indicators_share_exactly_315_points(self):
+    def test_active_indicators_plus_logos_share_exactly_415_points(self):
         weights = DMCSignalEngine.WEIGHTS
         self.assertEqual(weights["SUPREME DI VOTE"], 110)
         self.assertEqual(weights["DI Spread Strength"], 50)
@@ -89,7 +89,7 @@ class DanteFourHundredFifteenPointTests(unittest.TestCase):
                           "LOGOS • VOLATILITY", "LOGOS • PRICE ACTION"})
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 415)
 
-    def test_full_aligned_setup_scores_315_and_normalizes_to_100(self):
+    def test_full_aligned_setup_normalizes_to_100(self):
         result = self.evaluate(di_spread_prev=20.0)
         self.assertEqual(result["signal"], "CALL")
         self.assertEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"))
