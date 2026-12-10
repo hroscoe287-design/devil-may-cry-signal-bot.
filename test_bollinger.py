@@ -36,7 +36,7 @@ class BollingerJudgmentTests(unittest.TestCase):
         self.assertEqual(DMCSignalEngine.WEIGHTS["Bollinger Bands"], 0)
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
 
-    def test_band_expansion_does_not_change_six_indicator_budget(self):
+    def test_band_expansion_does_not_change_seven_indicator_budget(self):
         result = self.evaluate()
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 280)
         self.assertLessEqual(result["score"], 100)
