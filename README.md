@@ -2,7 +2,7 @@
 
 Independent Pocket Option signal-only service. Automatic execution is hard-disabled.
 
-## Six-indicator scoring system
+## Core scoring system (315 points)
 
 Dante uses a fixed **315-point** core budget plus **100 LOGOS points**. Displayed strength is normalized to **100**.
 
@@ -14,7 +14,9 @@ Dante uses a fixed **315-point** core budget plus **100 LOGOS points**. Displaye
 | **Fractal** (period 3; latest confirmed arrow persists) | **40** |
 | **Williams %R** (period 9) | **15** |
 | **Bulls Power** (EMA 11) | **15** |
-| **Total** | **280** |
+| **ATR** (period 14) | **20** |
+| **Bollinger Bandwidth** (period 20) | **15** |
+| **Total** | **315** |
 
 The Supreme DI Vote gives its 110-point vote to whichever of +DI or −DI is on top: +DI = BUY/CALL and −DI = SELL/PUT. It does not use velocity, acceleration, or the ADX main line. DI Spread Strength is a separate vote: 40 points measure the size of the current gap (up to a 25-point DI gap), and 10 points reward the gap widening (up to 5 DI points of growth). A shrinking gap receives no expansion points. This avoids counting DI separation inside Supreme DI Vote twice.
 
