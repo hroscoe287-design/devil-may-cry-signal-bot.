@@ -54,7 +54,7 @@ class SupremeCandlePredictorTests(unittest.TestCase):
         self.assertEqual(values["supreme_candle_pattern"], "BULLISH BREAKOUT")
         self.assertEqual(values["williams_period"], 9)
         self.assertEqual(values["bulls_power_ema_period"], 11)
-        self.assertEqual(values["vortex_period"], 7)
+        self.assertEqual(values["vortex_period"], 10)
         self.assertIn("vortex_cross_approaching", values)
         self.assertIn("vortex_projected_spread", values)
         self.assertIsNotNone(values["williams_r"])
