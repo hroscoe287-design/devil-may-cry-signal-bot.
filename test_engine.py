@@ -39,7 +39,7 @@ def sample_values(**overrides):
         "flow_efficiency_ratio": 0.8, "flow_choppiness": 35.0,
         "flow_side": "CALL", "flow_momentum_exhaustion": False,
         "flow_er_period": 10, "flow_chop_period": 14,
-        "fractal_period": 3, "aroon_period": 5,
+        "fractal_period": 2, "aroon_period": 5,
         "osma_fast": 2, "osma_slow": 3, "osma_signal_period": 2,
         "bollinger_period": 10, "bollinger_deviation": 1.9,
     }
