@@ -241,7 +241,7 @@ async def generate():
     checklist.extend([
         {"name": "Fractal timing",
          "status": "CONFIRMED" if any(v.get("indicator") == "Fractal" and "CONFIRMED" in v.get("detail", "") for v in votes) else "PROVISIONAL / WAIT",
-         "detail": "Confirmed Fractal(3) waits for three right-side candles; an early candidate can earn partial credit after one closed right-side candle."},
+         "detail": "Confirmed Fractal(2) waits for two right-side candles; an early candidate can earn partial credit after one closed right-side candle."},
         {"name": "Candle quality and fakeout protection",
          "status": signal_result.get("fakeout_protection", "WAIT"),
          "detail": f'quality={signal_result.get("candle_quality", "UNKNOWN")} • risk={signal_result.get("fakeout_risk", "UNKNOWN")}'},
@@ -358,10 +358,10 @@ function updateCharts(candles,signal){
  const valid=candles.filter(c=>Number.isFinite(+c.ts)&&['open','high','low','close'].every(k=>Number.isFinite(+c[k])));if(!valid.length)return;
  candleSeries.setData(valid.map(c=>({time:+c.ts,open:+c.open,high:+c.high,low:+c.low,close:+c.close})));
  const d=chartDmi(valid),pd=[],md=[];valid.forEach((c,i)=>{if(Number.isFinite(d.p[i]))pd.push({time:+c.ts,value:d.p[i]});if(Number.isFinite(d.m[i]))md.push({time:+c.ts,value:d.m[i]})});plusSeries.setData(pd);minusSeries.setData(md);
- const marks=[],period=3;for(let i=period;i<valid.length-period;i++){let hi=true,lo=true,ph=+valid[i].high,pl=+valid[i].low;for(let j=i-period;j<=i+period;j++){if(j===i)continue;if(+valid[j].high>=ph)hi=false;if(+valid[j].low<=pl)lo=false}if(i+period<valid.length-1){if(hi)marks.push({time:+valid[i].ts,position:'aboveBar',color:'#ff5964',shape:'arrowUp',text:'SELL'});if(lo)marks.push({time:+valid[i].ts,position:'belowBar',color:'#4fe08b',shape:'arrowDown',text:'BUY'})}}
+ const marks=[],period=2;for(let i=period;i<valid.length-period;i++){let hi=true,lo=true,ph=+valid[i].high,pl=+valid[i].low;for(let j=i-period;j<=i+period;j++){if(j===i)continue;if(+valid[j].high>=ph)hi=false;if(+valid[j].low<=pl)lo=false}if(i+period<valid.length-1){if(hi)marks.push({time:+valid[i].ts,position:'aboveBar',color:'#ff5964',shape:'arrowUp',text:'SELL'});if(lo)marks.push({time:+valid[i].ts,position:'belowBar',color:'#4fe08b',shape:'arrowDown',text:'BUY'})}}
  const last=valid[valid.length-1],side=signal&&signal.signal;if(side==='CALL'||side==='BUY'||side==='UP')marks.push({time:+last.ts,position:'belowBar',color:'#4fe08b',shape:'arrowUp',text:'BUY SIGNAL'});if(side==='PUT'||side==='SELL'||side==='DOWN')marks.push({time:+last.ts,position:'aboveBar',color:'#ff5964',shape:'arrowDown',text:'SELL SIGNAL'});
  marks.sort((a,b)=>a.time-b.time);fractalMarkers.setMarkers(marks);priceChart.timeScale().fitContent();diChart.timeScale().fitContent();
- document.getElementById('chartStatus').textContent=valid.length+' real candles • period-3 confirmed fractals • DI lines calculated from OHLC • '+(side==='CALL'?'BUY bias':side==='PUT'?'SELL bias':'no active signal');
+ document.getElementById('chartStatus').textContent=valid.length+' real candles • period-2 confirmed fractals • DI lines calculated from OHLC • '+(side==='CALL'?'BUY bias':side==='PUT'?'SELL bias':'no active signal');
 }
 let catalog={}, allAssetGroups={};
 function filterAssets(){const q=document.getElementById("assetSearch").value.trim().toLowerCase();const sel=document.getElementById("market");const chosen=sel.value;sel.innerHTML="";for(const [group,items] of Object.entries(allAssetGroups)){const matches=items.filter(name=>name.toLowerCase().includes(q));if(!matches.length)continue;const o=document.createElement("optgroup");o.label=group;for(const name of matches){const op=document.createElement("option");op.value=name;op.textContent=name;o.append(op)}sel.append(o)}if([...sel.options].some(o=>o.value===chosen))sel.value=chosen;}
