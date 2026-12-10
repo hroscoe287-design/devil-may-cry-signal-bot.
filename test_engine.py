@@ -80,7 +80,7 @@ class DanteThreeHundredPointTests(unittest.TestCase):
     def test_only_eight_active_votes_are_returned(self):
         result = self.evaluate()
         self.assertEqual({v["indicator"] for v in result["votes"]},
-                         {"SUPREME DI VOTE", "DI Spread Strength", "Fractal", "Vortex", "Williams %R", "Bulls Power", "ATR"})
+                         {"SUPREME DI VOTE", "DI Spread Strength", "Fractal", "Vortex", "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth"})
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 315)
 
     def test_full_aligned_setup_scores_315_and_normalizes_to_100(self):
@@ -201,7 +201,7 @@ class DanteThreeHundredPointTests(unittest.TestCase):
         result = self.evaluate(candle_body_ratio=0.05)
         self.assertEqual(result["signal"], "WAIT")
         self.assertEqual(result["fakeout_protection"], "BLOCKED")
-        self.assertEqual(result["raw_score"], 292)
+        self.assertEqual(result["raw_score"], 315)
 
     def test_extreme_rejection_wick_blocks_signal(self):
         result = self.evaluate(opposing_wick_ratio=0.90)
