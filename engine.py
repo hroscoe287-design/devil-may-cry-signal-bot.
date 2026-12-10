@@ -1,5 +1,5 @@
 class DMCSignalEngine:
-    """Independent, exactly 315-point weighted confluence engine; displayed strength normalized to 100; signal-only."""
+    """Independent 315-point core plus 100-point LOGOS confluence engine; displayed strength normalized to 100; signal-only."""
 
     WEIGHTS = {
         "SUPREME DI VOTE": 110,
