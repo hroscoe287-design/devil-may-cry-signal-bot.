@@ -70,8 +70,8 @@ def directional_indicators(df, n=14):
     adx = dx.ewm(alpha=1/n, adjust=False, min_periods=n).mean()
     return plus_di, minus_di, adx
 
-def fractals(df, period=3):
-    # A period of 3 means three candles on each side: a seven-candle pivot.
+def fractals(df, period=2):
+    # A period of 2 means two candles on each side: a five-candle pivot.
     # Confirm as soon as the third right-side candle has closed; do not wait
     # for an unnecessary eighth candle.
     up_arrow = down_arrow = False
@@ -86,7 +86,7 @@ def fractals(df, period=3):
         down_arrow = bool(pivot_low == window_low.min() and (window_low == pivot_low).sum() == 1)
     return up_arrow, down_arrow
 
-def early_fractals(df, period=3):
+def early_fractals(df, period=2):
     # Provisional candidate: same three-candle left wing, evaluated after
     # exactly one right-side candle closes. It can still disappear.
     period = max(1, int(period))
@@ -187,7 +187,7 @@ def calculate(candles, tf):
     bb_upper, bb_middle, bb_lower = bollinger(c, bb_period, bb_deviation)
     bb_width_series = (bb_upper - bb_lower) / bb_middle.abs().replace(0, np.nan)
     bb_width_median = bb_width_series.rolling(20, min_periods=10).median()
-    fractal_period = 3
+    fractal_period = 2
     # Faster ATR(7) feeds Supreme's volatility expansion detector.
     atr_period = 7
     atrv = atr(df, atr_period)
