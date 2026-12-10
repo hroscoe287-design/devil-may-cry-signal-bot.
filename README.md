@@ -2,54 +2,28 @@
 
 Independent Pocket Option signal-only service. Automatic execution is hard-disabled.
 
-## Fixed 100-point judgment system
+## Five-indicator scoring system
 
-Dante uses a fixed 100-point weighted budget. The DI direction/strength, separation, velocity, and acceleration calculations are bundled into one **SUPREME DI VOTE (45 points)**. These remain separate internal measurements for diagnostics, but they do not cast separate votes or appear as competing scoreboard rows.
+Dante uses a fixed **230-point** weighted budget. Displayed strength is normalized to **100**.
 
-| Component | Maximum |
+| Indicator | Maximum points |
 |---|---:|
-| **SUPREME DI VOTE** (direction/strength, separation, velocity, acceleration, persistence) | **45** |
-| Confirmed / provisional Fractal (period 3) | 14 |
-| **Primary DI + Fractal strategy** | **59** |
-| SUPREME INDICATOR | 20 |
-| SUPREME FLOW DETECTOR | 10 |
-| Williams Alligator | 2 |
-| Bollinger Bands | 2 |
-| Vortex | 2 |
-| Aroon Up / Down | 2 |
-| OsMA | 1 |
-| EMA 9/21 | 1 |
-| MACD histogram | 1 |
-| **Total** | **100** |
+| **SUPREME DI VOTE** (DI leadership, separation, velocity, acceleration, persistence) | **110** |
+| **Vortex** (period 7) | **50** |
+| **Fractal** (period 3; latest confirmed arrow persists) | **40** |
+| **Williams %R** (period 9) | **15** |
+| **Bulls Power** (EMA 11) | **15** |
+| **Total** | **230** |
 
-The composite DI ballot totals the directional points earned by each side from DI leadership, DI separation, spread velocity, and reinforcing acceleration. Only the side with the higher combined DI evidence receives the single 45-point vote. The ADX main line is not used as a directional vote. Fractal remains independent confirmation: lower/down arrow = bullish CALL/BUY; upper/up arrow = bearish PUT/SELL. Early DI velocity/acceleration can contribute before a crossover is fully established.
+The Supreme DI Vote is based on the +DI and −DI lines only; the ADX main line is not used as a directional vote. The DI line on top determines the current leader. DI spread velocity and acceleration contribute to the vote and can warn of an approaching reversal.
 
-### SUPREME crossover and wide-X prediction
+Fractal remains an independent directional vote: lower/down arrow = bullish CALL/BUY; upper/up arrow = bearish PUT/SELL. The latest confirmed arrow remains visible as the current fractal state until a newer confirmed arrow appears.
 
-SUPREME reads the last three completed Pocket Option candles rather than relying on the DI lines alone:
+Vortex confirms directional movement when its VI+ / VI− spread agrees with the DI leader. Williams %R (9) contributes supporting momentum points, with stronger credit for an extreme-zone exit or a clear momentum move. Bulls Power (EMA 11) contributes supporting pressure points, with stronger credit when pressure is strengthening. These supporting indicators do not override the DI direction.
 
-- **Candle pressure:** weighs candle body direction, where each candle closes inside its high/low range, and upper/lower rejection wicks.
-- **Breakout / breakdown:** checks whether a completed candle closes beyond the previous candle's high or low.
-- **Crossover projection:** projects the current +DI/−DI spread forward using measured spread velocity plus half-weighted acceleration, then estimates how many candles remain if the gap keeps closing at that rate.
-- **Wide-X continuation:** checks whether DI spread is widening in the current leader's direction and whether candle pressure agrees.
-- **Early reversal rule:** SUPREME can predict the opposite direction before the lines cross only when the projected gap is approaching a crossover, DI momentum points toward the new side, and the completed candles confirm that same side. Conflicting candle pressure or no approaching cross means no early reversal signal.
+## Score grades
 
-These are evidence-based pattern filters, not certainty claims. A forecasted crossover can fail; signals still use live broker candles and remain signal-only.
-
-### Supporting indicators
-
-- Williams Alligator scores trend order and expanding mouth.
-- Bollinger Bands use period 10, SMA, close price, and 1.9 standard deviations.
-- Vortex uses period 7 and reports spread velocity/acceleration plus an estimated approaching crossover; this is an early warning, not a guaranteed reversal.
-- Aroon (period 5) and OsMA are a confirmation pair; mixed readings earn no pair points and do not veto the primary DI/Fractal setup.
-- EMA 9/21 and MACD histogram provide small supporting votes.
-- Supreme Flow Detector scores directional market quality using efficiency, choppiness, ATR expansion, and exhaustion; it does not veto a valid DI prediction.
-
-### Candle quality and fakeout protection
-
-Candle quality and rejection-wick checks are safeguards, not extra points. A very small candle body or an extreme opposing wick blocks the signal while leaving the indicator score visible for diagnosis.
-
-## Signal grades
+The raw 230-point total is normalized to a 0–100 displayed score:
 
 - 0–69: NOT STRONG
 - 70–74: GOOD
@@ -57,11 +31,14 @@ Candle quality and rejection-wick checks are safeguards, not extra points. A ver
 - 80–89: EXCELLENT
 - 90–100: DEVIL TRIGGER
 
-A score is a weighted indicator-confluence score, not a measured win probability or a guarantee of profit.
+The score measures indicator confluence, not a calibrated win probability or guarantee of profit.
 
-## Settings and live data
+## Candle quality and fakeout protection
 
-- Aroon is fixed at period 3 on every selected timeframe. OsMA retains its one-minute reference settings of 10 / 20 / 10 and scales with selected candle timeframe.
-- No synthetic candles are generated. Signals use available Pocket Option feed data.
+Candle quality and rejection-wick checks are safeguards, not extra points. A very small candle body or an extreme opposing wick can block a signal while leaving the indicator score visible for diagnosis.
+
+## Live data and safety
+
+- Uses available Pocket Option feed data; no synthetic candles are generated.
 - Set `PO_AUTH_JSON` in the Render environment; credentials are not committed.
 - Signal-only mode; automatic execution is hard-disabled.
