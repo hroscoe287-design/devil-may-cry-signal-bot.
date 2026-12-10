@@ -93,7 +93,7 @@ class DMCSignalEngine:
         else:
             fractal_side = last_arrow_side
             fractal_points = 40
-            new_arrow = last_arrow_age is not None and int(last_arrow_age) == int(v.get("fractal_period", 3))
+            new_arrow = last_arrow_age is not None and int(last_arrow_age) == int(v.get("fractal_period", 2))
             fractal_agrees = fractal_side == di_side
             fractal_detail = (
                 f"{'NEW CONFIRMED ARROW — POSSIBLE REVERSAL' if new_arrow else 'LAST CONFIRMED ARROW — PERSISTENT'} "
