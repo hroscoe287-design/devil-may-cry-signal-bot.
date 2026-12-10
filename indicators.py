@@ -316,6 +316,36 @@ def calculate(candles, tf):
     di_velocity_prev = di_spread_prev-di_spread_prev2 if di_spread_prev is not None and di_spread_prev2 is not None else None
     di_acceleration = di_velocity-di_velocity_prev if di_velocity is not None and di_velocity_prev is not None else None
 
+    # DI Spread Strength: integrated 0-100 measure of separation and follow-through.
+    gap_now_strength = abs(di_spread) if di_spread is not None else 0.0
+    gap_prev_strength = abs(di_spread_prev) if di_spread_prev is not None else None
+    gap_prev2_strength = abs(di_spread_prev2) if di_spread_prev2 is not None else None
+    gap_growth_strength = gap_now_strength-gap_prev_strength if gap_prev_strength is not None else 0.0
+    prior_gap_growth_strength = gap_prev_strength-gap_prev2_strength if gap_prev_strength is not None and gap_prev2_strength is not None else 0.0
+    gap_acceleration_strength = gap_growth_strength-prior_gap_growth_strength
+    spread_component_size = min(1.0, gap_now_strength/25.0)
+    spread_component_expansion = min(1.0, max(0.0, gap_growth_strength)/5.0)
+    spread_component_acceleration = min(1.0, max(0.0, gap_acceleration_strength)/2.5)
+    spread_signs = [1 if x is not None and x > 0 else -1 if x is not None and x < 0 else 0
+                    for x in (di_spread, di_spread_prev, di_spread_prev2)]
+    nonzero_signs = [x for x in spread_signs if x]
+    leader_sign_now = 1 if di_spread is not None and di_spread > 0 else -1 if di_spread is not None and di_spread < 0 else 0
+    spread_component_stability = (sum(1 for x in nonzero_signs if x == leader_sign_now)/len(nonzero_signs)
+                                   if nonzero_signs and leader_sign_now else 0.0)
+    spread_component_resistance = (min(1.0, max(0.0, gap_now_strength/gap_prev_strength))
+                                   if gap_prev_strength is not None and gap_prev_strength > 1e-9
+                                   else (1.0 if gap_now_strength > 0 else 0.0))
+    di_spread_strength_score = round(100.0 * (
+        0.35*spread_component_size + 0.25*spread_component_expansion +
+        0.15*spread_component_acceleration + 0.15*spread_component_stability +
+        0.10*spread_component_resistance
+    ), 2)
+    di_spread_strength_state = ("EXTREME" if di_spread_strength_score >= 90 else
+                                "VERY STRONG" if di_spread_strength_score >= 75 else
+                                "STRONG" if di_spread_strength_score >= 60 else
+                                "BUILDING" if di_spread_strength_score >= 40 else
+                                "WEAK" if di_spread_strength_score >= 20 else "VERY WEAK")
+
     flow_er = last(flow_er_series)
     flow_er_prev = prev(flow_er_series)
     flow_chop = last(flow_chop_series)
@@ -597,6 +627,15 @@ def calculate(candles, tf):
         "di_spread": di_spread, "di_spread_prev": di_spread_prev,
         "di_spread_prev2": di_spread_prev2,
         "di_velocity": di_velocity, "di_acceleration": di_acceleration,
+        "di_spread_strength": di_spread_strength_score,
+        "di_spread_strength_state": di_spread_strength_state,
+        "di_spread_strength_components": {
+            "gap_size": round(35*spread_component_size, 2),
+            "expansion": round(25*spread_component_expansion, 2),
+            "acceleration": round(15*spread_component_acceleration, 2),
+            "stability": round(15*spread_component_stability, 2),
+            "gap_retention": round(10*spread_component_resistance, 2),
+        },
         "flow_efficiency_ratio": flow_er, "flow_efficiency_ratio_prev": flow_er_prev,
         "flow_choppiness": flow_chop, "flow_side": flow_side,
         "flow_er_period": flow_er_period, "flow_chop_period": flow_chop_period,
