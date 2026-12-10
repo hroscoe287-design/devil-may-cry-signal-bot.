@@ -3,6 +3,7 @@ class DMCSignalEngine:
 
     WEIGHTS = {
         "SUPREME DI VOTE": 110,
+        "DI Spread Strength": 50,
         "Fractal": 40,
         "Vortex": 50,
         "SUPREME INDICATOR": 0,
@@ -16,7 +17,7 @@ class DMCSignalEngine:
         "EMA": 0,
         "MACD": 0,
     }
-    TOTAL_POINTS = 230
+    TOTAL_POINTS = 280
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -46,7 +47,7 @@ class DMCSignalEngine:
             votes.append({"indicator": name, "direction": side or "WAIT",
                           "points": points, "max_points": maximum, "detail": detail})
 
-        # Active 230-point strategy: Supreme DI (110), Vortex (50), Fractal (40), Williams %R (15), Bulls Power (15).
+        # Active 280-point strategy: Supreme DI (110), Vortex (50), Fractal (40), Williams %R (15), Bulls Power (15).
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
         di_side = ("CALL" if spread is not None and spread > 0 else
@@ -66,7 +67,7 @@ class DMCSignalEngine:
         # discount this component when spread momentum turns against the leader.
         leader_di = (plus_di if di_side == "CALL" else
                      minus_di if di_side == "PUT" else 0.0) or 0.0
-        di_scale = self.WEIGHTS["SUPREME DI VOTE"] / 45.0
+        di_scale = self.WEIGHTS["SUPREME DI VOTE"] / 30.0
         direction_points = 8.0 * di_scale if di_side != "WAIT" else 0.0
         dominance_points = 8.0 * self._clamp(leader_di / 30.0) * di_scale if di_side != "WAIT" else 0.0
         persistence_points = 4.0 * matching_di_bars / 3.0 * di_scale if di_side != "WAIT" else 0.0
@@ -89,10 +90,6 @@ class DMCSignalEngine:
                             (4.0 if opposing_acceleration else 0.0)) * di_scale
         di_direction_points = max(
             0.0, direction_points + dominance_points + persistence_points - reversal_penalty
-        )
-        di_separation_points = (
-            15 * self._clamp(abs(spread or 0.0) / 25.0) * di_scale
-            if di_side != "WAIT" else 0.0
         )
         velocity, acceleration = v.get("di_velocity"), v.get("di_acceleration")
         # Positive DI-spread velocity predicts CALL; negative predicts PUT,
@@ -140,7 +137,7 @@ class DMCSignalEngine:
         di_vote_side = di_side
         di_vote_points = 0.0
         if di_side != "WAIT":
-            di_vote_points = di_direction_points + di_separation_points
+            di_vote_points = di_direction_points
             if velocity_side == di_side:
                 di_vote_points += di_velocity_points
             if acceleration_side == di_side:
@@ -148,7 +145,6 @@ class DMCSignalEngine:
         award("SUPREME DI VOTE", di_vote_side, di_vote_points,
               f"ONE COMBINED DI VOTE • {di_vote_points:.1f}/110 | "
               f"direction/strength {di_direction_points:.1f}/{20*di_scale:.1f} ({di_side}) | "
-              f"separation {di_separation_points:.1f}/{15*di_scale:.1f} ({di_side}) | "
               f"velocity {di_velocity_points:.1f}/{7*di_scale:.1f} ({velocity_side}; change {velocity}) | "
               f"acceleration {di_acceleration_points:.1f}/{3*di_scale:.1f} ({acceleration_side}; change {acceleration}) | "
               f"DI persistence {persistence_points:.1f}/{4*di_scale:.1f} ({matching_di_bars}/3 spreads) | "
@@ -242,6 +238,24 @@ class DMCSignalEngine:
               f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
               f"position {bb_position} | expanding {bb_expanding} | squeeze {bb_squeeze} | "
               f"failed breakout {bb_false_side or 'none'}")
+
+        # Separate DI Spread Strength vote: 40 points for gap size and 10 for widening.
+        gap_now = abs(spread) if spread is not None else None
+        gap_prev = abs(spread_prev) if spread_prev is not None else None
+        gap_growth = (gap_now - gap_prev) if gap_now is not None and gap_prev is not None else None
+        spread_side = di_side
+        spread_magnitude_points = 40.0 * self._clamp((gap_now or 0.0) / 25.0)
+        spread_expansion_points = 10.0 * self._clamp(max(0.0, gap_growth or 0.0) / 5.0)
+        spread_strength_points = (spread_magnitude_points + spread_expansion_points
+                                  if spread_side != "WAIT" else 0.0)
+        spread_state = ("WIDENING" if gap_growth is not None and gap_growth > 0 else
+                        "SHRINKING" if gap_growth is not None and gap_growth < 0 else
+                        "STABLE / WAITING")
+        award("DI Spread Strength", spread_side, spread_strength_points,
+              f"DI gap {gap_now:.2f} | previous gap {gap_prev if gap_prev is not None else '—'} | "
+              f"gap change {gap_growth if gap_growth is not None else '—'} ({spread_state}) | "
+              f"gap size {spread_magnitude_points:.1f}/40 | expansion {spread_expansion_points:.1f}/10 | "
+              f"leader {spread_side}; +DI {plus_di} | -DI {minus_di}")
 
         vi_plus, vi_minus = v.get("vortex_plus"), v.get("vortex_minus")
         vortex_spread = vi_plus - vi_minus if vi_plus is not None and vi_minus is not None else None
@@ -404,7 +418,7 @@ class DMCSignalEngine:
               f"velocity {'ALIGNED' if velocity_side == supreme_side else 'NOT ALIGNED'} | "
               f"opposes current DI leader {reversal_warning}")
 
-        # Preserve the 230-point budget; display normalized strength on a 0–100 scale. Use the actual DI leader normally;
+        # Preserve the 280-point budget; display normalized strength on a 0–100 scale. Use the actual DI leader normally;
         # allow an early predicted side only when Supreme and DI velocity agree.
         side = di_side if di_side == supreme_side else (
             supreme_side if early_prediction else di_side
@@ -449,7 +463,7 @@ class DMCSignalEngine:
         if signal == "WAIT" and blocked:
             reason = "WAIT: candle-quality/fakeout protection blocked this setup; score remains informational"
         elif signal == "WAIT":
-            reason = f"WAIT: leading side has {score}/100 strength ({raw_score}/200 raw points); minimum threshold is {signal_threshold}"
+            reason = f"WAIT: leading side has {score}/100 strength ({raw_score}/280 raw points); minimum threshold is {signal_threshold}"
         else:
             reason = f"{sum(1 for vote in votes if vote['direction'] == side)}/3 active indicators favor {side}"
 
@@ -459,6 +473,8 @@ class DMCSignalEngine:
         return {
             "signal": signal, "setup_stage": setup_stage,
             "di_direction": di_side, "di_spread": spread_now,
+            "di_spread_strength": round(spread_strength_points, 2),
+            "di_spread_state": spread_state,
             "di_widening": widening_di, "wide_x": bool(wide_x),
             "fractal_confirms_di": fractal_agrees,
             "score": score, "confidence": confidence,
