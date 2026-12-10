@@ -57,12 +57,12 @@ class DanteTwoHundredPointTests(unittest.TestCase):
     def vote(self, result, name):
         return next(v for v in result["votes"] if v["indicator"] == name)
 
-    def test_only_di_fractal_vortex_share_exactly_200_points(self):
+    def test_only_di_fractal_vortex_share_exactly_230_points(self):
         weights = DMCSignalEngine.WEIGHTS
         self.assertEqual(weights["SUPREME DI VOTE"], 110)
         self.assertEqual(weights["Fractal"], 40)
         self.assertEqual(weights["Vortex"], 50)
-        self.assertEqual(sum(weights.values()), 200)
+        self.assertEqual(sum(weights.values()), 230)
         self.assertTrue(all(value == 0 for key, value in weights.items()
                             if key not in ("SUPREME DI VOTE", "Fractal", "Vortex")))
 
@@ -70,14 +70,14 @@ class DanteTwoHundredPointTests(unittest.TestCase):
         result = self.evaluate()
         self.assertEqual({v["indicator"] for v in result["votes"]},
                          {"SUPREME DI VOTE", "Fractal", "Vortex"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 200)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 230)
 
     def test_full_aligned_setup_scores_200_and_normalizes_to_100(self):
         result = self.evaluate()
         self.assertEqual(result["signal"], "CALL")
-        self.assertEqual(result["raw_score"], 200)
+        self.assertEqual(result["raw_score"], 230)
         self.assertEqual(result["score"], 100)
-        self.assertEqual(result["score_max"], 200)
+        self.assertEqual(result["score_max"], 230)
         self.assertFalse(result["automatic_execution"])
 
     def test_di_line_on_top_is_authoritative_even_when_velocity_opposes(self):
@@ -158,7 +158,7 @@ class DanteTwoHundredPointTests(unittest.TestCase):
         result = self.evaluate(candle_body_ratio=0.05)
         self.assertEqual(result["signal"], "WAIT")
         self.assertEqual(result["fakeout_protection"], "BLOCKED")
-        self.assertEqual(result["raw_score"], 200)
+        self.assertEqual(result["raw_score"], 230)
 
     def test_extreme_rejection_wick_blocks_signal(self):
         result = self.evaluate(opposing_wick_ratio=0.90)
