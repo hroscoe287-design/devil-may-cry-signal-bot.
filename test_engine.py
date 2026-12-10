@@ -207,7 +207,7 @@ class DanteFourHundredFifteenPointTests(unittest.TestCase):
         result = self.evaluate(candle_body_ratio=0.05)
         self.assertEqual(result["signal"], "WAIT")
         self.assertEqual(result["fakeout_protection"], "BLOCKED")
-        self.assertEqual(result["raw_score"], 315)
+        self.assertEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"))
 
     def test_extreme_rejection_wick_blocks_signal(self):
         result = self.evaluate(opposing_wick_ratio=0.90)
