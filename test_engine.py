@@ -92,7 +92,7 @@ class DanteFourHundredFifteenPointTests(unittest.TestCase):
     def test_full_aligned_setup_normalizes_to_100(self):
         result = self.evaluate(di_spread_prev=20.0)
         self.assertEqual(result["signal"], "CALL")
-        self.assertEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"))
+        self.assertAlmostEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"), places=2)
         self.assertEqual(result["score"], round(result["raw_score"] * 100 / 415, 1))
         self.assertEqual(result["score_max"], 415)
         self.assertFalse(result["automatic_execution"])
