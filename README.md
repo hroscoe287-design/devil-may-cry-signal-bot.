@@ -8,7 +8,7 @@ Dante uses a fixed **280-point** weighted budget. Displayed strength is normaliz
 
 | Indicator | Maximum points |
 |---|---:|
-| **SUPREME DI VOTE** (DI leadership, separation, velocity, acceleration, persistence) | **110** |
+| **SUPREME DI VOTE** (which DI line is on top only) | **110** |
 | **DI Spread Strength** (gap size + widening) | **50** |
 | **Vortex** (period 10) | **50** |
 | **Fractal** (period 3; latest confirmed arrow persists) | **40** |
@@ -16,7 +16,7 @@ Dante uses a fixed **280-point** weighted budget. Displayed strength is normaliz
 | **Bulls Power** (EMA 11) | **15** |
 | **Total** | **280** |
 
-The Supreme DI Vote reads only which of +DI or −DI is on top to determine BUY/SELL direction; the ADX main line is not used. DI Spread Strength is a separate vote: 40 points measure the size of the current gap (up to a 25-point DI gap), and 10 points reward the gap widening (up to 5 DI points of growth). A shrinking gap receives no expansion points. This avoids counting DI separation inside Supreme DI Vote twice.
+The Supreme DI Vote gives its 110-point vote to whichever of +DI or −DI is on top: +DI = BUY/CALL and −DI = SELL/PUT. It does not use velocity, acceleration, or the ADX main line. DI Spread Strength is a separate vote: 40 points measure the size of the current gap (up to a 25-point DI gap), and 10 points reward the gap widening (up to 5 DI points of growth). A shrinking gap receives no expansion points. This avoids counting DI separation inside Supreme DI Vote twice.
 
 Fractal remains an independent directional vote: lower/down arrow = bullish CALL/BUY; upper/up arrow = bearish PUT/SELL. The latest confirmed arrow remains visible as the current fractal state until a newer confirmed arrow appears.
 
@@ -32,7 +32,7 @@ The raw 280-point total is normalized to a 0–100 displayed score:
 - 80–89: EXCELLENT
 - 90–100: DEVIL TRIGGER
 
-The score measures indicator confluence, not a calibrated win probability or guarantee of profit.
+The six votes are normalized from 280 raw points to 100. The score measures indicator confluence, not a calibrated win probability or guarantee of profit.
 
 ## Candle quality and fakeout protection
 
