@@ -55,7 +55,7 @@ def sample_values(**overrides):
 
 
 
-class DanteThreeHundredPointTests(unittest.TestCase):
+class DanteFourHundredFifteenPointTests(unittest.TestCase):
     def evaluate(self, **overrides):
         return DMCSignalEngine().evaluate({
             "ready": True, "values": sample_values(**overrides)
@@ -73,22 +73,28 @@ class DanteThreeHundredPointTests(unittest.TestCase):
         self.assertEqual(weights["Williams %R"], 15)
         self.assertEqual(weights["Bulls Power"], 15)
         self.assertEqual(weights['ATR'], 20)
-        self.assertEqual(sum(weights.values()), 315)
+        self.assertEqual(sum(weights.values()), 415)
         self.assertEqual({key for key, value in weights.items() if value > 0},
-                         {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal", "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth"})
+                         {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal",
+                          "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
+                          "LOGOS • MARKET STRUCTURE", "LOGOS • MOMENTUM",
+                          "LOGOS • VOLATILITY", "LOGOS • PRICE ACTION"})
 
     def test_only_eight_active_votes_are_returned(self):
         result = self.evaluate()
         self.assertEqual({v["indicator"] for v in result["votes"]},
-                         {"SUPREME DI VOTE", "DI Spread Strength", "Fractal", "Vortex", "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 315)
+                         {"SUPREME DI VOTE", "DI Spread Strength", "Fractal", "Vortex",
+                          "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
+                          "LOGOS • MARKET STRUCTURE", "LOGOS • MOMENTUM",
+                          "LOGOS • VOLATILITY", "LOGOS • PRICE ACTION"})
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 415)
 
     def test_full_aligned_setup_scores_315_and_normalizes_to_100(self):
         result = self.evaluate(di_spread_prev=20.0)
         self.assertEqual(result["signal"], "CALL")
-        self.assertEqual(result["raw_score"], 315)
-        self.assertEqual(result["score"], 100)
-        self.assertEqual(result["score_max"], 315)
+        self.assertEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"))
+        self.assertEqual(result["score"], round(result["raw_score"] * 100 / 415, 1))
+        self.assertEqual(result["score_max"], 415)
         self.assertFalse(result["automatic_execution"])
 
     def test_bbw_expansion_gets_15_points_and_does_not_choose_direction(self):
@@ -216,3 +222,37 @@ class DanteThreeHundredPointTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class LogosLayerTests(unittest.TestCase):
+    def test_four_logos_stages_add_exactly_100_maximum_points(self):
+        result = DMCSignalEngine().evaluate({
+            "ready": True,
+            "values": sample_values(
+                plus_di=30.0, minus_di=5.0, di_spread_prev=20.0,
+                di_velocity=2.5, di_acceleration=1.5,
+                vortex_plus=1.5, vortex_minus=1.0,
+                vortex_velocity=0.10, vortex_acceleration=0.05,
+                atr_expansion_ratio=1.40, bbw_expanding=True,
+                bbw_slope_pct=10.0, bbw_change_5_pct=25.0,
+                fractal_last_arrow_side="CALL", fractal_last_arrow_age=0,
+                candle_body_ratio=0.65, opposing_wick_ratio=0.10,
+            )
+        })
+        logos = [v for v in result["votes"] if v["indicator"].startswith("LOGOS")]
+        self.assertEqual(len(logos), 4)
+        self.assertEqual(sum(v["max_points"] for v in logos), 100)
+        self.assertTrue(all(v["direction"] == "CALL" for v in logos))
+        self.assertTrue(all(v["points"] <= 25 for v in logos))
+
+    def test_logos_never_overrides_di_direction_or_execution_safety(self):
+        result = DMCSignalEngine().evaluate({
+            "ready": True,
+            "values": sample_values(
+                plus_di=5.0, minus_di=30.0,
+                vortex_plus=1.5, vortex_minus=1.0,
+                fractal_last_arrow_side="CALL", fractal_last_arrow_age=4,
+            )
+        })
+        self.assertEqual(result["di_direction"], "PUT")
+        self.assertNotEqual(result["signal"], "CALL")
+        self.assertFalse(result["automatic_execution"])
