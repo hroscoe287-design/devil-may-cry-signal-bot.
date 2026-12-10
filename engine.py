@@ -1,5 +1,5 @@
 class DMCSignalEngine:
-    """Independent, exactly 300-point weighted confluence engine; displayed strength normalized to 100; signal-only."""
+    """Independent, exactly 315-point weighted confluence engine; displayed strength normalized to 100; signal-only."""
 
     WEIGHTS = {
         "SUPREME DI VOTE": 110,
@@ -10,6 +10,7 @@ class DMCSignalEngine:
         "Williams %R": 15,
         "Bulls Power": 15,
         "ATR": 20,
+        "Bollinger Bandwidth": 15,
         "Williams Alligator": 0,
         "Bollinger Bands": 0,
         "Aroon Up / Down": 0,
@@ -18,7 +19,7 @@ class DMCSignalEngine:
         "EMA": 0,
         "MACD": 0,
     }
-    TOTAL_POINTS = 300
+    TOTAL_POINTS = 315
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -154,6 +155,27 @@ class DMCSignalEngine:
               f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
               f"position {bb_position} | expanding {bb_expanding} | squeeze {bb_squeeze} | "
               f"failed breakout {bb_false_side or 'none'}")
+
+        # BBW scores volatility expansion/momentum only; DI remains sole direction authority.
+        bbw_change = v.get("bbw_change_5_pct")
+        bbw_slope_pct = v.get("bbw_slope_pct")
+        bbw_acceleration = v.get("bbw_acceleration")
+        bbw_expanding = bool(v.get("bbw_expanding", False))
+        bbw_accelerating = bool(v.get("bbw_accelerating", False))
+        bbw_squeeze = bool(v.get("bbw_squeeze", False))
+        bbw_squeeze_release = bool(v.get("bbw_squeeze_release", False))
+        bbw_points = 0.0
+        if di_side in ("CALL", "PUT") and bbw_expanding and bbw_slope_pct is not None and float(bbw_slope_pct) > 0:
+            bbw_points = min(15.0,
+                6.0*self._clamp(float(bbw_change or 0.0)/20.0) +
+                5.0*self._clamp(float(bbw_slope_pct)/5.0) +
+                (2.0 if bbw_accelerating and float(bbw_acceleration or 0.0) > 0 else 0.0) +
+                (2.0 if bbw_squeeze_release else 0.0))
+        award("Bollinger Bandwidth", di_side if bbw_points > 0 else "WAIT", bbw_points,
+              f"BBW(20,2.0) | width {v.get('bbw_width')} | 5-candle change {bbw_change}% | "
+              f"slope {bbw_slope_pct}%/candle | accelerating {bbw_accelerating} | "
+              f"squeeze {bbw_squeeze} | squeeze release {bbw_squeeze_release} | "
+              f"{bbw_points:.1f}/15 expansion/momentum points; DI controls direction")
 
         # ATR is a non-directional volatility-quality vote. DI still owns CALL/PUT direction.
         atr_ratio = float(v.get("atr_expansion_ratio", 1.0) or 1.0)
@@ -354,7 +376,7 @@ class DMCSignalEngine:
               f"velocity {'ALIGNED' if velocity_side == supreme_side else 'NOT ALIGNED'} | "
               f"opposes current DI leader {reversal_warning}")
 
-        # Preserve the 280-point budget; the DI line on top always owns direction.
+        # Preserve the 315-point budget; the DI line on top always owns direction.
         side = di_side
         raw_score = call if side == "CALL" else put if side == "PUT" else 0.0
         raw_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
@@ -436,6 +458,8 @@ class DMCSignalEngine:
             "bollinger_squeeze": bb_squeeze,
             "bollinger_expanding": bb_expanding,
             "bollinger_false_breakout_side": bb_false_side,
+            "bbw_expanding": bbw_expanding, "bbw_accelerating": bbw_accelerating,
+            "bbw_squeeze": bbw_squeeze, "bbw_squeeze_release": bbw_squeeze_release,
             "candle_quality": candle_quality,
             "candle_quality_score": round(body_ratio * (1 - wick_ratio) * 100),
             "candle_body_ratio": body_ratio,
@@ -446,5 +470,8 @@ class DMCSignalEngine:
                                "Check DI direction and candle close before entry",
             "settings": {k: v[k] for k in ("fractal_period", "aroon_period", "osma_fast",
                          "osma_slow", "osma_signal_period", "vortex_period",
-                         "bollinger_period", "bollinger_deviation", "atr_period") if k in v},
+                         "bollinger_period", "bollinger_deviation", "bbw_period",
+                         "bbw_deviation", "bbw_expansion_lookback",
+                         "bbw_momentum_smoothing", "bbw_squeeze_lookback",
+                         "atr_period") if k in v},
         }
