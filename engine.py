@@ -1,5 +1,5 @@
 class DMCSignalEngine:
-    """Independent, exactly 280-point weighted confluence engine; displayed strength normalized to 100; signal-only."""
+    """Independent, exactly 300-point weighted confluence engine; displayed strength normalized to 100; signal-only."""
 
     WEIGHTS = {
         "SUPREME DI VOTE": 110,
@@ -9,6 +9,7 @@ class DMCSignalEngine:
         "SUPREME INDICATOR": 0,
         "Williams %R": 15,
         "Bulls Power": 15,
+        "ATR": 20,
         "Williams Alligator": 0,
         "Bollinger Bands": 0,
         "Aroon Up / Down": 0,
@@ -17,7 +18,7 @@ class DMCSignalEngine:
         "EMA": 0,
         "MACD": 0,
     }
-    TOTAL_POINTS = 280
+    TOTAL_POINTS = 300
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -153,6 +154,28 @@ class DMCSignalEngine:
               f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
               f"position {bb_position} | expanding {bb_expanding} | squeeze {bb_squeeze} | "
               f"failed breakout {bb_false_side or 'none'}")
+
+        # ATR is a non-directional volatility-quality vote. DI still owns CALL/PUT direction.
+        atr_ratio = float(v.get("atr_expansion_ratio", 1.0) or 1.0)
+        atr_period = int(v.get("atr_period", 14) or 14)
+        if atr_ratio <= 0.85:
+            atr_points = 0.0
+            atr_state = "VERY LOW / CONTRACTING"
+        elif atr_ratio < 1.05:
+            atr_points = 10.0 * (atr_ratio - 0.85) / 0.20
+            atr_state = "BUILDING"
+        elif atr_ratio <= 1.40:
+            atr_points = 10.0 + 10.0 * (atr_ratio - 1.05) / 0.35
+            atr_state = "HEALTHY EXPANSION"
+        elif atr_ratio <= 2.00:
+            atr_points = 20.0 - 10.0 * (atr_ratio - 1.40) / 0.60
+            atr_state = "VERY HIGH — CAUTION"
+        else:
+            atr_points = 10.0
+            atr_state = "EXTREME — CAUTION"
+        award("ATR", di_side, atr_points if di_side != "WAIT" else 0.0,
+              f"ATR({atr_period}) | expansion x{atr_ratio:.2f} | {atr_state} | "
+              f"{atr_points:.1f}/20 volatility-quality points | DI controls direction")
 
         # Integrated DI Spread Strength 0-100 indicator; converted to its existing 50-point vote.
         gap_now = abs(spread) if spread is not None else None
@@ -423,5 +446,5 @@ class DMCSignalEngine:
                                "Check DI direction and candle close before entry",
             "settings": {k: v[k] for k in ("fractal_period", "aroon_period", "osma_fast",
                          "osma_slow", "osma_signal_period", "vortex_period",
-                         "bollinger_period", "bollinger_deviation") if k in v},
+                         "bollinger_period", "bollinger_deviation", "atr_period") if k in v},
         }
