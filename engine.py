@@ -576,13 +576,19 @@ class DMCSignalEngine:
         )
         award("DIRECTION DOMINATOR", dd_side, dd_score, dd_detail)
 
-        # FINAL JUDGMENT: every weighted vote contributes to the outcome.
-        # The side with the larger accumulated vote total wins; DI is an important
-        # vote, not an unconditional override of the other indicators.
-        side = "CALL" if call > put else "PUT" if put > call else "WAIT"
-        raw_score = max(call, put)
-        raw_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
-        score = round(raw_score * 100.0 / self.TOTAL_POINTS, 1)
+        # FINAL JUDGMENT: count each active indicator's directional vote.
+        # The consensus score is the share of active indicators backing the winner.
+        # Weighted points remain visible as a separate strength measure and break ties.
+        call_votes = sum(1 for vote in votes if vote["direction"] == "CALL")
+        put_votes = sum(1 for vote in votes if vote["direction"] == "PUT")
+        active_votes = call_votes + put_votes
+        side = ("CALL" if call_votes > put_votes else
+                "PUT" if put_votes > call_votes else
+                "CALL" if call > put else "PUT" if put > call else "WAIT")
+        aligned = call_votes if side == "CALL" else put_votes if side == "PUT" else 0
+        raw_score = round(max(call, put), 1)
+        weighted_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS) * 100.0 / self.TOTAL_POINTS, 1)
+        score = round(aligned * 100.0 / len(votes), 1) if votes and side != "WAIT" else 0.0
         vote_margin = round(abs(call - put), 1)
 
         # Candle quality/fakeout protection is a safety filter, not bonus points.
@@ -619,11 +625,10 @@ class DMCSignalEngine:
         if signal == "WAIT" and blocked:
             reason = "WAIT: candle-quality/fakeout protection blocked this setup; score remains informational"
         elif signal == "WAIT":
-            reason = f"WAIT: leading side has {score}/100 strength ({raw_score}/470 raw points); minimum threshold is {signal_threshold}"
+            reason = f"WAIT: {aligned}/{len(votes)} indicators agree ({score}/100 consensus); weighted strength {weighted_score}/100; minimum threshold is {signal_threshold}"
         else:
-            reason = f"{sum(1 for vote in votes if vote['direction'] == side)}/3 active indicators favor {side}"
+            reason = f"{aligned}/{len(votes)} indicators agree on {side} ({score}/100 consensus); weighted strength {weighted_score}/100"
 
-        aligned = sum(1 for vote in votes if vote["direction"] == side) if side != "WAIT" else 0
         confidence = round(score)
         win_probability = max(50, min(85, round(50 + max(0, score - 55) * 0.6))) if signal != "WAIT" else 50
         return {
@@ -634,7 +639,7 @@ class DMCSignalEngine:
             "di_spread_state": spread_state,
             "di_widening": widening_di, "wide_x": bool(wide_x),
             "fractal_confirms_di": fractal_agrees,
-            "score": score, "confidence": confidence,
+            "score": score, "consensus_score": score, "weighted_score": weighted_score, "confidence": confidence,
             "direction_dominator": {"signal": dd_side, "call_points": round(dd_call, 1), "put_points": round(dd_put, 1), "score": round(dd_score, 1), "max_points": 200, "average": round(dd_average, 4), "components": dd_components},
             "score_label": ("DEVIL TRIGGER" if score >= 90 else "EXCELLENT" if score >= 80 else
                             "GREAT" if score >= 75 else "GOOD" if score >= 70 else "SHAKY"),
@@ -647,7 +652,7 @@ class DMCSignalEngine:
             "directional_margin": vote_margin,
             "call_raw_points": round(call, 1), "put_raw_points": round(put, 1),
             "vote_method": "WEIGHTED_ALL_VOTES",
-            "agreement_count": aligned, "agreement_total": 3,
+            "agreement_count": aligned, "agreement_total": len(votes),\n            "call_agreement_count": call_votes, "put_agreement_count": put_votes,\n            "active_directional_votes": active_votes,
             "supreme_direction": v.get("supreme_side", "WAIT"),
             "reversal_warning": reversal_warning,
             "supreme_strength": v.get("supreme_strength", 0.0),
