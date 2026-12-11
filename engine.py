@@ -612,8 +612,23 @@ class DMCSignalEngine:
             candle_direction not in ("WAIT", side) or wick_ratio > 0.55) else "LOW"
         volatility_early = bool(v.get("volatility_expanding", False))
         # Early crossover prediction is informational only; it cannot override the averaged vote result.
+        # DI carry-through gate: don't issue a direction if the measured
+        # one-candle DI projection says the current leader is about to lose
+        # its advantage. A small pullback is tolerated; near-erasure or a
+        # projected crossover is not. This is a forecast guard, not a new vote.
+        projection_delta = (velocity or 0.0) + 0.5 * (acceleration or 0.0)
+        projected_spread = (spread + projection_delta) if spread is not None else None
+        opposing_projection = (spread is not None and spread != 0 and
+                                projection_delta * spread < 0)
+        di_carry_through_blocked = bool(
+            di_side in ("CALL", "PUT") and side == di_side and
+            opposing_projection and projected_spread is not None and
+            (projected_spread * spread <= 0 or
+             abs(projected_spread) < max(1.0, 0.25 * abs(spread)))
+        )
         signal_threshold = 55
-        signal = side if side != "WAIT" and score >= signal_threshold and not blocked else "WAIT"
+        signal = (side if side != "WAIT" and score >= signal_threshold
+                  and not blocked and not di_carry_through_blocked else "WAIT")
         spread_now = spread
         spread_before = v.get("di_spread_prev")
         widening_di = ((di_side == "CALL" and velocity is not None and velocity > 0) or
@@ -633,6 +648,10 @@ class DMCSignalEngine:
             setup_stage = "X WEAKENING / WAIT"
         if signal == "WAIT" and blocked:
             reason = "WAIT: candle-quality/fakeout protection blocked this setup; score remains informational"
+        elif signal == "WAIT" and di_carry_through_blocked:
+            reason = (f"WAIT: DI carry-through failed; {di_side} lead projects to "
+                      f"{projected_spread:.2f} next candle from {spread:.2f}; "
+                      "momentum is fading too sharply to trust continuation")
         elif signal == "WAIT":
             reason = f"WAIT: {aligned}/{len(votes)} indicators agree ({score}/100 consensus); weighted strength {weighted_score}/100; minimum threshold is {signal_threshold}"
         else:
@@ -647,6 +666,8 @@ class DMCSignalEngine:
             "di_spread_strength_points": round(spread_strength_points, 2),
             "di_spread_state": spread_state,
             "di_widening": widening_di, "wide_x": bool(wide_x),
+            "di_carry_through_blocked": di_carry_through_blocked,
+            "di_projected_next_candle_spread": (round(projected_spread, 3) if projected_spread is not None else None),
             "fractal_confirms_di": fractal_agrees,
             "score": score, "consensus_score": score, "weighted_score": weighted_score, "confidence": confidence,
             "direction_dominator": {"signal": dd_side, "call_points": round(dd_call, 1), "put_points": round(dd_put, 1), "score": round(dd_score, 1), "max_points": 200, "average": round(dd_average, 4), "components": dd_components},
