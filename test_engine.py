@@ -64,7 +64,7 @@ class DanteFourHundredFiftyPointTests(unittest.TestCase):
     def vote(self, result, name):
         return next(v for v in result["votes"] if v["indicator"] == name)
 
-    def test_active_indicators_plus_logos_share_exactly_450_points(self):
+    def test_active_indicators_plus_logos_share_exactly_470_points(self):
         weights = DMCSignalEngine.WEIGHTS
         self.assertEqual(weights["SUPREME DI VOTE"], 110)
         self.assertEqual(weights["DI Spread Strength"], 85)
@@ -73,7 +73,7 @@ class DanteFourHundredFiftyPointTests(unittest.TestCase):
         self.assertEqual(weights["Williams %R"], 15)
         self.assertEqual(weights["Bulls Power"], 15)
         self.assertEqual(weights['ATR'], 20)
-        self.assertEqual(sum(weights.values()), 450)
+        self.assertEqual(sum(weights.values()), 470)
         self.assertEqual({key for key, value in weights.items() if value > 0},
                          {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal",
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
@@ -87,14 +87,14 @@ class DanteFourHundredFiftyPointTests(unittest.TestCase):
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
                           "LOGOS • MARKET STRUCTURE", "LOGOS • MOMENTUM",
                           "LOGOS • VOLATILITY", "LOGOS • PRICE ACTION"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 450)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 470)
 
     def test_full_aligned_setup_normalizes_to_100(self):
         result = self.evaluate(di_spread_prev=20.0)
         self.assertEqual(result["signal"], "CALL")
         self.assertAlmostEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"), places=2)
-        self.assertEqual(result["score"], round(result["raw_score"] * 100 / 450, 1))
-        self.assertEqual(result["score_max"], 450)
+        self.assertEqual(result["score"], round(result["raw_score"] * 100 / 470, 1))
+        self.assertEqual(result["score_max"], 470)
         self.assertFalse(result["automatic_execution"])
 
     def test_bbw_expansion_gets_15_points_and_does_not_choose_direction(self):
@@ -240,9 +240,9 @@ class LogosLayerTests(unittest.TestCase):
         })
         logos = [v for v in result["votes"] if v["indicator"].startswith("LOGOS")]
         self.assertEqual(len(logos), 4)
-        self.assertEqual(sum(v["max_points"] for v in logos), 100)
+        self.assertEqual(sum(v["max_points"] for v in logos), 120)
         self.assertTrue(all(v["direction"] == "CALL" for v in logos))
-        self.assertTrue(all(v["points"] <= 25 for v in logos))
+        self.assertTrue(all(v["points"] <= v["max_points"] for v in logos))
 
     def test_logos_never_overrides_di_direction_or_execution_safety(self):
         result = DMCSignalEngine().evaluate({
