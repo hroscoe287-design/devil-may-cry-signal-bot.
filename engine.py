@@ -576,11 +576,14 @@ class DMCSignalEngine:
         )
         award("DIRECTION DOMINATOR", dd_side, dd_score, dd_detail)
 
-        # Preserve the additive 720-point budget; the DI line on top always owns direction.
-        side = di_side
-        raw_score = call if side == "CALL" else put if side == "PUT" else 0.0
+        # FINAL JUDGMENT: every weighted vote contributes to the outcome.
+        # The side with the larger accumulated vote total wins; DI is an important
+        # vote, not an unconditional override of the other indicators.
+        side = "CALL" if call > put else "PUT" if put > call else "WAIT"
+        raw_score = max(call, put)
         raw_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
         score = round(raw_score * 100.0 / self.TOTAL_POINTS, 1)
+        vote_margin = round(abs(call - put), 1)
 
         # Candle quality/fakeout protection is a safety filter, not bonus points.
         body_ratio = float(v.get("candle_body_ratio") or 0.0)
@@ -593,7 +596,7 @@ class DMCSignalEngine:
         fakeout_risk = "HIGH" if blocked else "MEDIUM" if (
             candle_direction not in ("WAIT", side) or wick_ratio > 0.55) else "LOW"
         volatility_early = bool(v.get("volatility_expanding", False))
-        # Early crossover prediction is informational only; it cannot override which DI line is on top.
+        # Early crossover prediction is informational only; it cannot override the averaged vote result.
         signal_threshold = 55
         signal = side if side != "WAIT" and score >= signal_threshold and not blocked else "WAIT"
         spread_now = spread
@@ -641,7 +644,9 @@ class DMCSignalEngine:
             "call_score": round(call * 100.0 / self.TOTAL_POINTS, 1), "put_score": round(put * 100.0 / self.TOTAL_POINTS, 1),
             "raw_call_score": round(call, 1), "raw_put_score": round(put, 1),
             "score_threshold": signal_threshold, "early_prediction": bool(early_prediction and side == supreme_side and side != di_side),
-            "directional_margin": round(abs(call - put), 1),
+            "directional_margin": vote_margin,
+            "call_raw_points": round(call, 1), "put_raw_points": round(put, 1),
+            "vote_method": "WEIGHTED_ALL_VOTES",
             "agreement_count": aligned, "agreement_total": 3,
             "supreme_direction": v.get("supreme_side", "WAIT"),
             "reversal_warning": reversal_warning,
