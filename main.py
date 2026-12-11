@@ -2,6 +2,8 @@ import asyncio
 import logging
 import json
 import time
+import os
+import pandas as pd
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 from config import APP_NAME, TIMEFRAMES, ASSETS, WS_URL, AUTH_JSON, DEFAULT_ASSET, DEFAULT_TIMEFRAME
@@ -9,6 +11,7 @@ from candles import CandleBuilder
 from pocket_feed import PocketOptionFeed
 from indicators import calculate
 from engine import DMCSignalEngine
+from momentum_persistence import MomentumPersistence
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title=APP_NAME)
@@ -19,6 +22,7 @@ state = {
     "last_tick": 0,
     "signal": {"signal": "WAIT", "confidence": 0, "reason": "Waiting for live feed"},
     "indicators": {},
+    "persistence": {"trigger": False, "direction": None, "mpi": None, "regime_hit_rate": None, "take": False, "components": None},
 }
 def candle_capacity(tf_seconds):
     # Aroon stays fixed at period 5; OsMA scales from its 1m baseline.
@@ -28,11 +32,15 @@ def candle_capacity(tf_seconds):
     osma_slow = max(osma_fast + 1, int(20 * scale + 0.5))
     osma_signal = max(2, int(10 * scale + 0.5))
     required = max(25, aroon_period + 1, osma_slow + osma_signal + 5)
-    return max(300, required + 50)
+    # Retain more real history for resolved MPI setups.
+    return max(500, required + 50)
 
 builder = CandleBuilder(TIMEFRAMES.get(DEFAULT_TIMEFRAME, 10),
                         candle_capacity(TIMEFRAMES.get(DEFAULT_TIMEFRAME, 10)))
 engine = DMCSignalEngine()
+USE_PERSISTENCE_GATE = os.getenv("USE_PERSISTENCE_GATE", "false").strip().lower() in ("1", "true", "yes", "on")
+persistence_model = MomentumPersistence(expiry=2, di_period=14, adx_smooth=7, fractal_window=3,
+                                         mpi_threshold=60.0, regime_min=0.50, lookback=30)
 feed = None
 feed_task = None
 broker_assets = {}
@@ -158,6 +166,31 @@ def on_tick(asset, price, ts):
     builder.update(price, ts)
     refresh()
 
+def evaluate_persistence():
+    # MPI only receives fully closed broker candles; the live/forming bucket is excluded.
+    seconds = TIMEFRAMES[state["timeframe"]]
+    now_bucket = int(time.time() // seconds) * seconds
+    closed = [x for x in builder.snapshot()
+              if int(x.get("ts", 0)) + seconds <= now_bucket]
+    if len(closed) < 50:
+        return {"trigger": False, "direction": None, "mpi": None,
+                "regime_hit_rate": None, "take": False, "components": None,
+                "status": f"WARMING UP • {len(closed)}/50 closed candles",
+                "gate_enabled": USE_PERSISTENCE_GATE}
+    frame = pd.DataFrame(closed)[["open", "high", "low", "close"]].astype(float).reset_index(drop=True)
+    try:
+        result = persistence_model.evaluate_latest(frame)
+        result["status"] = "TRIGGER READY" if result.get("trigger") else "NO NEW DI + FRACTAL SETUP"
+        result["gate_enabled"] = USE_PERSISTENCE_GATE
+        return result
+    except Exception as exc:
+        logging.getLogger("dmc.persistence").exception("MPI evaluation failed")
+        return {"trigger": False, "direction": None, "mpi": None,
+                "regime_hit_rate": None, "take": False, "components": None,
+                "status": f"MPI ERROR • {type(exc).__name__}: {exc}",
+                "gate_enabled": USE_PERSISTENCE_GATE}
+
+
 def refresh():
     result = calculate(builder.snapshot(), TIMEFRAMES[state["timeframe"]])
     if result.get("ready"):
@@ -168,10 +201,22 @@ def refresh():
             "reason": "Signal engine returned no result; waiting for next update",
             "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
         }
+        state["persistence"] = evaluate_persistence()
+        state["signal"]["momentum_persistence"] = state["persistence"]
+        # Optional gate is OFF by default and may only confirm the existing direction.
+        if USE_PERSISTENCE_GATE and state["signal"].get("signal") in ("CALL", "PUT"):
+            p = state["persistence"]
+            if not (p.get("take") and p.get("direction") == state["signal"].get("signal")):
+                old = state["signal"].get("reason", "")
+                state["signal"]["signal"] = "WAIT"
+                state["signal"]["reason"] = (
+                    "WAIT: MPI persistence gate did not confirm the existing Dante signal. "
+                    f"MPI={p.get('mpi')} • regime={p.get('regime_hit_rate')} • {old}")
     else:
         # Keep the selected timeframe's exact Aroon/OsMA settings visible while
         # real broker history is warming up; never substitute shorter periods.
         state["indicators"] = result.get("values", {})
+        state["persistence"] = evaluate_persistence()
         state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
                            "reason": result.get("reason", "Waiting for candle history"), "votes": [],
                            "automatic_execution": False, "mode": "SIGNAL_ONLY"}
@@ -253,7 +298,9 @@ async def generate():
         "timeframe": state["timeframe"], "asset": state["asset"],
     }
     return {
-        **signal_result, "asset": state["asset"], "timeframe": state["timeframe"],
+        **signal_result, "momentum_persistence": state.get("persistence", {}),
+        "persistence_gate_enabled": USE_PERSISTENCE_GATE,
+        "asset": state["asset"], "timeframe": state["timeframe"],
         "price": state["price"], "candle_count": len(candles),
         "generated_at": time.time(),
         "latest_candle_ts": candles[-1].get("ts") if candles else None,
@@ -329,7 +376,7 @@ button{background:#a51f2a;font-weight:bold;margin-top:10px;cursor:pointer}.gener
 <div class="metric" style="margin:10px 0"><span class="muted">CANDLE QUALITY • BODY / REJECTION WICK</span><strong id="candleQuality">—</strong><span class="muted" id="candleQualityDetail">Waiting for candle analysis</span></div>
 <div class="metric" style="margin:10px 0;border-color:#2f8d66"><span class="muted">JUDGMENT DIRECTION • DI PRIMARY</span><strong id="diAuthority" style="font-size:20px;color:#4fe08b">WAITING</strong><span class="muted" id="diProjection">Measuring crossover strength and continuation</span></div>
 <p id="reason" class="muted">Waiting for live market data.</p><button class="generate" id="generate" onclick="generate()">⚔ GENERATE SIGNAL</button>
-<p class="muted" id="result"></p><div class="metric" style="margin:12px 0;border-color:#b37a31"><b>FUTURE SIGHT • LAST 30 COMPLETED CANDLES • SIX VOTES</b><div id="futureSightAnalysis" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to run Future Sight on the latest 30 real broker candles.</span></div></div><div class="metric" style="margin-top:12px"><b>GENERATE ANALYSIS CHECKLIST</b><div id="analysisChecklist" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to inspect every scored component against the selected market and timeframe.</span></div></div></div>
+<p class="muted" id="result"></p><div class="metric" style="margin:12px 0;border-color:#b37a31"><b>FUTURE SIGHT • LAST 30 COMPLETED CANDLES • SIX VOTES</b><div id="futureSightAnalysis" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to run Future Sight on the latest 30 real broker candles.</span></div></div><div class="metric" style="margin:12px 0;border-color:#3c8c72"><b>MOMENTUM PERSISTENCE • MPI 0–100</b><div class="muted">DI 14 • ADX smoothing 7 • fractal window 3 • threshold 60 • regime minimum 50% • gate OFF by default</div><div id="persistenceAnalysis" style="margin-top:10px"><span class="muted">Waiting for 50 completed real candles.</span></div></div><div class="metric" style="margin-top:12px"><b>GENERATE ANALYSIS CHECKLIST</b><div id="analysisChecklist" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to inspect every scored component against the selected market and timeframe.</span></div></div></div>
 <div class="panel chart-panel"><b>LIVE PRICE CHART • REAL POCKET OPTION CANDLES</b><div class="chart-legend"><span class="legend-sell">▼ RED DOWN = CALL confirmed fractal</span><span class="legend-buy">▲ GREEN UP = PUT confirmed fractal</span></div><div id="priceChart" class="chart"></div><div class="chart-divider"></div><b>DI DIRECTIONAL LINES • +DI / −DI</b><div class="chart-legend"><span class="legend-buy">+DI • bullish pressure</span><span class="legend-sell">−DI • bearish pressure</span></div><div id="diChart" class="chart di-chart"></div><p class="muted" id="chartStatus">Waiting for real broker candles…</p></div>
 <div class="panel"><b>INDICATOR CONFLUENCE</b><div id="indicators" class="grid" style="margin-top:12px"></div><div id="scoreBreakdown" style="margin-top:14px"></div></div>
 <div class="panel"><b>LIVE FEED STATUS</b><p id="status" class="muted">Connecting…</p></div>
@@ -385,7 +432,7 @@ async function generate(){
  const b=document.getElementById('generate');b.disabled=true;b.textContent='CHECKING INDICATORS…';
  document.getElementById('analysisChecklist').innerHTML='<span class="muted">Reading live candles, selected timeframe, DI, fractals and every confirmation indicator…</span>';
  try{const r=await fetch('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}}).then(x=>x.json());
- renderSignal(r);renderAnalysisChecklist(r);renderFutureSight(r.future_sight||{});document.getElementById("result").textContent=r.candle_count+" candles • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
+ renderSignal(r);renderAnalysisChecklist(r);renderFutureSight(r.future_sight||{});renderPersistence(r.momentum_persistence||{});document.getElementById("result").textContent=r.candle_count+" candles • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
  }catch(e){document.getElementById('analysisChecklist').textContent='Checklist unavailable: '+e.message;document.getElementById('result').textContent='Could not generate: '+e.message}
  finally{b.disabled=false;b.textContent='⚔ GENERATE SIGNAL'}
 }
@@ -398,6 +445,17 @@ function renderFutureSight(fs){
  const color=d=>d==='CALL'?'#4fe08b':d==='PUT'?'#ff5964':'#ffd36a';
  const rows=specs.map(([label,key])=>{const score=Number(fs[key]||0),direction=score>=0.12?'CALL':score<=-0.12?'PUT':'WAIT';const points=direction==='WAIT'?0:(30*Math.min(1,Math.abs(score))).toFixed(1);return '<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #343540"><span>'+label+'<div class="muted">Reading '+score.toFixed(3)+'</div></span><b style="color:'+color(direction)+';white-space:nowrap">'+direction+' • '+points+'/30</b></div>';}).join('');
  host.innerHTML='<div style="font-weight:bold;color:'+(ready?'#4fe08b':'#ffd36a')+';margin-bottom:8px">'+(ready?'30/30 COMPLETED CANDLES ANALYZED':'WAITING • '+used+'/30 COMPLETED CANDLES')+'</div>'+rows+'<div class="muted" style="margin-top:8px">'+(fs.status||'Six independent directional readings; neutral readings do not favor either side.')+'</div>';
+}
+
+function renderPersistence(p){
+ const host=document.getElementById('persistenceAnalysis');if(!host)return;
+ const names=[['Efficiency','efficiency'],['ADX rising','adx_rising'],['DI expansion','di_expansion'],['Close power','close_power'],['Vol expansion','vol_expansion'],['Room to run','room']];
+ const mpi=p.mpi==null?'—':Number(p.mpi).toFixed(1);
+ const regime=p.regime_hit_rate==null?'INSUFFICIENT RESOLVED SETUPS':(Number(p.regime_hit_rate)*100).toFixed(1)+'%';
+ const direction=p.direction||'WAIT';
+ const color=direction==='CALL'?'#4fe08b':direction==='PUT'?'#ff5964':'#ffd36a';
+ const parts=p.components||{};
+ host.innerHTML='<div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><strong style="font-size:30px;color:'+color+'">'+mpi+'</strong><b style="color:'+color+'">'+direction+'</b></div><div class="muted">'+(p.status||'No persistence reading')+' • Recent resolved-setup hit rate: '+regime+'</div><div class="meter"><div class="fill" style="width:'+Math.max(0,Math.min(100,Number(p.mpi)||0))+'%;background:#3caa7b"></div></div>'+names.map(([label,key])=>'<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #343540"><span>'+label+'</span><b>'+((parts[key]===undefined)?'—':(Number(parts[key])*100).toFixed(0)+'%')+'</b></div>').join('')+'<div class="muted" style="margin-top:8px">MPI take: '+(p.take?'YES':'NO')+' • Persistence gate: '+(p.gate_enabled?'ON':'OFF')+'. MPI is a continuation score, not a win probability.</div>';
 }
 
 function renderAnalysisChecklist(r){
@@ -442,7 +500,7 @@ function renderSignal(s){
 }
 async function poll(){
  const [s,h]=await Promise.all([fetch('/api/state').then(r=>r.json()),fetch('/api/health').then(r=>r.json())]);
- renderSignal({...s.signal,asset:s.asset,timeframe:s.timeframe});
+ renderSignal({...s.signal,asset:s.asset,timeframe:s.timeframe});renderPersistence(s.persistence||{});
  updateCharts(s.candles||[],s.signal||{});
  const z=s.signal||{};
  const scoreSide=(Number(z.raw_call_score??0)>Number(z.raw_put_score??0))?'CALL':(Number(z.raw_put_score??0)>Number(z.raw_call_score??0))?'PUT':'WAIT';const scoreSummary='<div style="padding:12px;margin:10px 0;border:1px solid #8b5960;border-radius:9px;background:#21191e"><div class="muted">OVERALL DIRECTIONAL SCORE</div><strong style="font-size:28px;color:'+(scoreSide==='CALL'?'#4fe08b':scoreSide==='PUT'?'#ff5964':'#ffd36a')+'">'+(z.score??0)+' / 100 • '+scoreSide+'</strong><div class="muted">'+(z.raw_score??0)+' / '+(z.score_max??900)+' aligned points • ACTION '+(z.signal||'WAIT')+' • '+(z.score_label||'SHAKY')+'</div></div>';document.getElementById('scoreBreakdown').innerHTML='<b class="muted">DANTE JUDGMENT • 20 SCORED VOTES • 900-POINT BUDGET (720 EXISTING + 180 FUTURE SIGHT) • DISPLAYED STRENGTH NORMALIZED TO 100 • CANDLE QUALITY / FAKEOUT FILTER</b>'+scoreSummary+((z.votes||[]).map(x=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #343540"><span>'+x.indicator+' <small style="letter-spacing:0;color:#a6a8b2">• '+x.direction+'</small></span><b>'+(x.points??0)+' / '+(x.max_points??0)+'</b></div>').join('')||'<p class="muted">Waiting for enough real candles to calculate indicator scores.</p>');
