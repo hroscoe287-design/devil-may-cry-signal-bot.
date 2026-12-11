@@ -94,15 +94,18 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "DIRECTION DOMINATOR", "DIRECTION DOMINATOR",
                           "DIRECTION DOMINATOR", "DIRECTION DOMINATOR",
                           "DIRECTION DOMINATOR", "DIRECTION DOMINATOR"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 670)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 900)
         self.assertEqual(sum(v["indicator"] == "DIRECTION DOMINATOR" for v in result["votes"]), 1)
 
     def test_full_aligned_setup_normalizes_to_100(self):
         result = self.evaluate(di_spread_prev=20.0)
         self.assertEqual(result["signal"], "CALL")
         self.assertAlmostEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"), places=1)
-        self.assertEqual(result["score"], round(result["raw_score"] * 100 / 670, 1))
-        self.assertEqual(result["score_max"], 670)
+        self.assertEqual(result["score"], round(result["raw_score"] * 100 / 900, 1))
+        self.assertEqual(result["score_max"], 900)
+        future_votes = [v for v in result["votes"] if v["indicator"].startswith("FUTURE SIGHT")]
+        self.assertEqual(len(future_votes), 6)
+        self.assertEqual(sum(v["max_points"] for v in future_votes), 180)
         self.assertFalse(result["automatic_execution"])
 
     def test_bbw_expansion_gets_15_points_and_does_not_choose_direction(self):
