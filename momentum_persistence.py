@@ -51,16 +51,33 @@ class MomentumPersistence:
         self.fractal_window=fractal_window; self.mpi_threshold,self.regime_min,self.lookback=mpi_threshold,regime_min,lookback
     def _events(self,df):return build_events(df,self.di_period,self.fractal_window,adx_smooth=self.adx_smooth)
     def evaluate_latest(self,df):
-        ev=self._events(df); last=len(df)-1
-        if len(ev)==0 or ev.index[-1]!=last:return {"trigger":False,"direction":None,"mpi":None,"regime_hit_rate":None,"take":False,"components":None}
-        row=mpi_for_events(df,ev.iloc[[-1]],self.di_period,self.adx_smooth).iloc[-1]
-        resolved=label_events(df,ev,self.expiry)
+        # Always provide a current diagnostic score once sufficient real candles
+        # exist. The score uses the latest CLOSED candle and current DI leader.
+        # A diagnostic score is not an eligible Dante vote until a fresh,
+        # confirmed DI-crossover + fractal event exists on this candle.
+        last=len(df)-1
+        if len(df)<30:
+            return {"trigger":False,"direction":None,"mpi":None,"regime_hit_rate":None,
+                    "take":False,"components":None,"status":"WARMING UP"}
+        plus,minus,_=dmi(df,self.di_period,self.adx_smooth)
+        if pd.isna(plus.iloc[-1]) or pd.isna(minus.iloc[-1]):
+            return {"trigger":False,"direction":None,"mpi":0.0,"regime_hit_rate":None,
+                    "take":False,"components":{k:0.0 for k in COMPONENTS},
+                    "status":"DI WARM-UP • PROVISIONAL SCORE 0"}
+        direction=1 if float(plus.iloc[-1])>=float(minus.iloc[-1]) else -1
+        current=components(df,direction,self.di_period,self.adx_smooth).iloc[-1]
+        mpi=float(sum(WEIGHTS[k]*float(current[k]) for k in COMPONENTS))
+        ev=self._events(df)
+        fresh=bool(len(ev)>0 and int(ev.index[-1])==last and int(ev.iloc[-1]["dir"])==direction)
+        resolved=label_events(df,ev,self.expiry) if len(ev) else ev
         regime=float(resolved["y"].iloc[-self.lookback:].mean()) if len(resolved)>=10 else float("nan")
-        ok_regime=np.isnan(regime) or regime>=self.regime_min; mpi=float(row["mpi"])
-        return {"trigger":True,"direction":"CALL" if row["dir"]>0 else "PUT","mpi":round(mpi,1),
+        ok_regime=np.isnan(regime) or regime>=self.regime_min
+        return {"trigger":fresh,"direction":"CALL" if direction>0 else "PUT",
+          "mpi":round(max(0.0,min(100.0,mpi)),1),
           "regime_hit_rate":None if np.isnan(regime) else round(regime,3),
-          "take":bool(mpi>=self.mpi_threshold and ok_regime),
-          "components":{k:round(float(row[k]),2) for k in COMPONENTS}}
+          "take":bool(fresh and mpi>=self.mpi_threshold and ok_regime),
+          "components":{k:round(float(current[k]),2) for k in COMPONENTS},
+          "status":"CONFIRMED SETUP • MPI VOTE ELIGIBLE" if fresh else "LIVE DI-DIRECTION TEST SCORE • SETUP NOT CONFIRMED"}
     def analyze(self,df,payout=.85,holdout=.4):
         ev=self._events(df); lab=label_events(df,ev,self.expiry)
         if len(lab)<60:sys.exit("Too few setup events. Use more candle history.")
