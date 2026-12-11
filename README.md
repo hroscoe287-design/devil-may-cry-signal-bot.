@@ -2,9 +2,9 @@
 
 Independent Pocket Option signal-only service. Automatic execution is hard-disabled.
 
-## Core scoring system (315 points)
+## Core scoring system (350 points)
 
-Dante uses a fixed **315-point** core budget plus **100 LOGOS points**. Displayed strength is normalized to **100**.
+Dante uses a fixed **350-point** core budget plus **120 LOGOS points**. Displayed strength is normalized to **100**.
 
 | Indicator | Maximum points |
 |---|---:|
@@ -24,15 +24,15 @@ Fractal remains an independent directional vote: lower/down arrow = bullish CALL
 
 Vortex confirms directional movement when its VI+ / VI− spread agrees with the DI leader. Williams %R (9) contributes supporting momentum points, with stronger credit for an extreme-zone exit or a clear momentum move. Bulls Power (EMA 11) contributes supporting pressure points, with stronger credit when pressure is strengthening. These supporting indicators do not override the DI direction.
 
-## LOGOS second-pass analysis (100 points)
+## LOGOS second-pass analysis (120 points)
 
-LOGOS adds four 25-point stages without changing DI direction authority: **Market Structure** (DI gap, aligned spread velocity and acceleration), **Momentum** (Vortex spread, velocity and acceleration), **Volatility** (ATR quality plus Bollinger Bandwidth expansion), and **Price Action** (Fractal alignment plus candle body/rejection-wick quality). Each stage is shown as a separate vote.
+LOGOS adds four stages without changing DI direction authority: **Market Structure (35 points)** (DI gap, aligned spread velocity and acceleration), **Momentum (35 points)** (Vortex spread, velocity and acceleration), **Volatility (25 points)** (ATR quality plus Bollinger Bandwidth expansion), and **Price Action (25 points)** (Fractal alignment plus candle body/rejection-wick quality). The two directional stages receive the larger weights.
 
-The total is **415 raw points**, normalized to 0–100. LOGOS is a confluence heuristic, not a calibrated prediction model; compare results against a recorded sample before relying on it.
+The total is **470 raw points**, normalized to 0–100. LOGOS is a confluence heuristic, not a calibrated prediction model; compare results against a recorded sample before relying on it.
 
 ## Score grades
 
-The raw 415-point total is normalized to a 0–100 displayed score:
+The raw 470-point total is normalized to a 0–100 displayed score:
 
 - 0–69: NOT STRONG
 - 70–74: GOOD
@@ -40,7 +40,7 @@ The raw 415-point total is normalized to a 0–100 displayed score:
 - 80–89: EXCELLENT
 - 90–100: DEVIL TRIGGER
 
-The core and LOGOS votes are normalized from 415 raw points to 100. The score measures indicator confluence, not a calibrated win probability or guarantee of profit.
+The core and LOGOS votes are normalized from 470 raw points to 100. The score measures indicator confluence, not a calibrated win probability or guarantee of profit.
 
 ## Candle quality and fakeout protection
 
