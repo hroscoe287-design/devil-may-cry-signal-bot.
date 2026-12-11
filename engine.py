@@ -566,7 +566,7 @@ class DMCSignalEngine:
         )
         award("DIRECTION DOMINATOR", dd_side, dd_score, dd_detail)
 
-        # FUTURE SIGHT: six independent 12-completed-candle price-action votes.
+        # FUTURE SIGHT: six independent 30-completed-candle price-action votes.
         # Each component contributes up to 30 points; neutral readings do not favor either side.
         future_sight = v.get("future_sight", {}) or {}
         future_specs = [
@@ -583,7 +583,7 @@ class DMCSignalEngine:
             fs_points = 30.0 * self._clamp(abs(signed)) if fs_side != "WAIT" else 0.0
             award(vote_name, fs_side, fs_points,
                   f"{description} | signed {signed:+.3f} | {fs_points:.1f}/30 | "
-                  f"{future_sight.get('candles_used', 0)}/12 completed candles")
+                  f"{future_sight.get('candles_used', 0)}/30 completed candles")
 
         # FINAL JUDGMENT: count each active indicator's directional vote.
         # The consensus score is the share of active indicators backing the winner.
