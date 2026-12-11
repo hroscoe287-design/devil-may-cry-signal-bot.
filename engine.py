@@ -1,5 +1,5 @@
 class DMCSignalEngine:
-    """470-point existing system plus additive 200-point Direction Dominator; signal-only."""
+    """Existing weighted Dante judgment plus additive Direction Dominator, Future Sight, and MPI; signal-only."""
 
     WEIGHTS = {
         "SUPREME DI VOTE": 110,
@@ -30,19 +30,20 @@ class DMCSignalEngine:
         "FUTURE SIGHT • WICK REJECTION": 30,
         "FUTURE SIGHT • BREAKOUT PRESSURE": 30,
         "FUTURE SIGHT • REVERSAL / CONTINUATION": 30,
+        "MOMENTUM PERSISTENCE": 60,
     }
-    TOTAL_POINTS = 900
+    TOTAL_POINTS = 960
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
         return max(low, min(high, float(value)))
 
-    def evaluate(self, result):
+    def evaluate(self, result, persistence=None):
         if not result.get("ready"):
             return {"signal": "WAIT", "score": 0, "confidence": 0,
                     "win_probability": 50, "reason": result.get("reason", "Waiting for data"),
                     "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
-                    "score_max": self.TOTAL_POINTS, "raw_score": 0, "score_label": "SHAKY", "agreement_total": 20}
+                    "score_max": self.TOTAL_POINTS, "raw_score": 0, "score_label": "SHAKY", "agreement_total": 21}
 
         v = result["values"]
         call = put = 0.0
@@ -584,6 +585,25 @@ class DMCSignalEngine:
             award(vote_name, fs_side, fs_points,
                   f"{description} | signed {signed:+.3f} | {fs_points:.1f}/30 | "
                   f"{future_sight.get('candles_used', 0)}/30 completed candles")
+
+        # MOMENTUM PERSISTENCE: additive 60-point scored vote.
+        # MPI is a continuation-strength score, not a win probability. It never
+        # changes direction; only a live DI+Fractal event supplies its side.
+        persistence = persistence or {}
+        mpi_value = persistence.get("mpi")
+        mpi_direction = persistence.get("direction") if persistence.get("trigger") else "WAIT"
+        try:
+            mpi_value = float(mpi_value) if mpi_value is not None else 0.0
+        except (TypeError, ValueError):
+            mpi_value = 0.0
+        mpi_points = (self.WEIGHTS["MOMENTUM PERSISTENCE"] *
+                      self._clamp(mpi_value / 100.0)
+                      if mpi_direction in ("CALL", "PUT") else 0.0)
+        award("MOMENTUM PERSISTENCE", mpi_direction, mpi_points,
+              f"MPI {mpi_value:.1f}/100 • {mpi_points:.1f}/60 points • "
+              f"take={bool(persistence.get('take'))} • "
+              f"regime hit rate={persistence.get('regime_hit_rate')} • "
+              "continuation-strength vote, not a win probability")
 
         # FINAL JUDGMENT: count each active indicator's directional vote.
         # The consensus score is the share of active indicators backing the winner.
