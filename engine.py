@@ -1,5 +1,5 @@
 class DMCSignalEngine:
-    """Independent 350-point core plus 120-point LOGOS confluence engine; displayed strength normalized to 100; signal-only."""
+    """470-point existing system plus additive 200-point Direction Dominator; signal-only."""
 
     WEIGHTS = {
         "SUPREME DI VOTE": 110,
@@ -518,7 +518,7 @@ class DMCSignalEngine:
               f"Williams %R {williams_before} → {williams_now} | candle {candle_side} | "
               f"recovery {pullback_recovery:.2f} • {pullback_points:.1f}/25")
 
-        persistence_value = v.get("supreme_persistence")
+        persistence_value = v.get("supreme_components", {}).get("di_persistence")
         if persistence_value is None:
             persistence_value = v.get("flow_side") if v.get("flow_side") in ("CALL", "PUT") else 0.0
             persistence_signed = 1.0 if persistence_value == "CALL" else -1.0 if persistence_value == "PUT" else 0.0
