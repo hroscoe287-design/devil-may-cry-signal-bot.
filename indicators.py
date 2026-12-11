@@ -579,6 +579,78 @@ def calculate(candles, tf):
              abs(projected_di_spread) < abs(di_spread))
         )
     )
+
+    # DI Crossover Persistence Predictor: use completed-candle DI spreads only.
+    # It forecasts an approaching cross and separately estimates whether the
+    # projected leader can hold for the next selected-timeframe candle(s).
+    closed_spreads = [
+        float(x) for x in di_spread_series.iloc[:len(di_spread_series) + closed_idx + 1].dropna().tail(8)
+    ]
+    fs_current = closed_spreads[-1] if closed_spreads else None
+    fs_deltas = np.diff(closed_spreads[-5:]) if len(closed_spreads) >= 2 else np.array([])
+    fs_slope = float(np.mean(fs_deltas[-3:])) if len(fs_deltas) else 0.0
+    fs_prior_slope = float(np.mean(fs_deltas[-5:-2])) if len(fs_deltas) >= 5 else fs_slope
+    fs_accel = fs_slope - fs_prior_slope
+    fs_projected_next = (fs_current + fs_slope + 0.5 * fs_accel) if fs_current is not None else None
+    fs_toward_zero = (
+        fs_current is not None and fs_current != 0 and fs_slope * fs_current < 0
+    )
+    fs_cross_eta = (
+        abs(fs_current) / max(1e-9, abs(fs_slope + 0.5 * fs_accel))
+        if fs_toward_zero else None
+    )
+    fs_target_side = (
+        "CALL" if fs_projected_next is not None and fs_projected_next > 0 else
+        "PUT" if fs_projected_next is not None and fs_projected_next < 0 else "WAIT"
+    )
+    fs_flips = sum(
+        1 for a, b in zip(closed_spreads[-7:-1], closed_spreads[-6:])
+        if a * b < 0
+    )
+    fs_noise = float(np.median(np.abs(fs_deltas))) if len(fs_deltas) else 0.0
+    fs_hold_projections = []
+    if fs_projected_next is not None and fs_target_side != "WAIT":
+        for horizon in (1, 2, 3):
+            projected = fs_current + horizon * fs_slope + 0.5 * horizon * horizon * fs_accel
+            fs_hold_projections.append(projected)
+    fs_target_sign = 1 if fs_target_side == "CALL" else -1 if fs_target_side == "PUT" else 0
+    fs_hold_count = sum(
+        1 for projected in fs_hold_projections
+        if fs_target_sign * projected > max(0.05, fs_noise * 0.15)
+    )
+    fs_slope_support = (
+        sum(1 for d in fs_deltas[-4:] if fs_target_sign * d > 0) / min(4, len(fs_deltas))
+        if fs_target_sign and len(fs_deltas) else 0.0
+    )
+    fs_approach_support = (
+        sum(1 for d in fs_deltas[-4:] if fs_current is not None and -np.sign(fs_current) * d > 0)
+        / min(4, len(fs_deltas))
+        if fs_current is not None and fs_current != 0 and len(fs_deltas) else 0.0
+    )
+    fs_flip_quality = max(0.0, 1.0 - fs_flips / 3.0)
+    fs_hold_quality = fs_hold_count / 3.0
+    fs_quality = (
+        0.40 * fs_hold_quality +
+        0.25 * fs_slope_support +
+        0.20 * fs_flip_quality +
+        0.15 * (fs_approach_support if fs_toward_zero else fs_slope_support)
+    ) if len(closed_spreads) >= 5 else 0.0
+    fs_confidence = round(100.0 * max(0.0, min(1.0, fs_quality)), 1)
+    fs_cross_status = (
+        "CROSS IMMINENT" if fs_toward_zero and fs_cross_eta is not None and fs_cross_eta <= 1.5 else
+        "APPROACHING" if fs_toward_zero else
+        "CROSS CONFIRMED" if len(closed_spreads) >= 2 and closed_spreads[-1] * closed_spreads[-2] < 0 else
+        "NO CROSS PROJECTED"
+    )
+    fs_persistence_status = (
+        "HOLD LIKELY" if fs_confidence >= 75 and fs_hold_count >= 2 and fs_flips <= 1 else
+        "HOLD POSSIBLE" if fs_confidence >= 55 and fs_hold_count >= 1 else
+        "FALSE CROSS RISK" if fs_flips >= 2 or fs_confidence < 40 else
+        "WAIT FOR CONFIRMATION"
+    )
+    fs_eta_seconds = fs_cross_eta * selected_tf_seconds if fs_cross_eta is not None else None
+    fs_hold_seconds = fs_hold_count * selected_tf_seconds
+
     spread_typical_scale = adaptive_abs_scale(di_spread_series, 5.0)
     cross_proximity = max(0.0, min(
         1.0, 1.0 - abs(di_spread or 0.0) / spread_typical_scale
@@ -749,6 +821,18 @@ def calculate(candles, tf):
         "supreme_cross_target_side": cross_target_side,
         "supreme_cross_eta_candles": cross_eta_candles,
         "supreme_cross_approaching": supreme_cross_approaching,
+        "di_persistence_status": fs_persistence_status,
+        "di_crossover_status": fs_cross_status,
+        "di_crossover_target": fs_target_side,
+        "di_crossover_eta_candles": round(fs_cross_eta, 2) if fs_cross_eta is not None else None,
+        "di_crossover_eta_seconds": round(fs_eta_seconds, 2) if fs_eta_seconds is not None else None,
+        "di_persistence_confidence": fs_confidence,
+        "di_expected_hold_candles": fs_hold_count,
+        "di_expected_hold_seconds": round(fs_hold_seconds, 2),
+        "di_recent_cross_flips": fs_flips,
+        "di_completed_spreads_used": len(closed_spreads),
+        "di_persistence_projected_spreads": [round(x, 3) for x in fs_hold_projections],
+
         "supreme_cross_projection_pressure": cross_projection_pressure,
         "supreme_candle_pressure": candle_pressure,
         "supreme_candle_pressure_side": candle_pressure_side,
