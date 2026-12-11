@@ -53,3 +53,8 @@ Candle quality and rejection-wick checks are safeguards, not extra points. A ver
 - Uses available Pocket Option feed data; no synthetic candles are generated.
 - Set `PO_AUTH_JSON` in the Render environment; credentials are not committed.
 - Signal-only mode; automatic execution is hard-disabled.
+
+
+## DANTE 12-CANDLE FUTURE SIGHT — six added votes
+
+Future Sight examines the last **12 completed real broker candles** (excluding the currently forming candle when identified by its timestamp). It contributes six independent directional votes, each worth up to 30 points (**180 additional raw points**): candle dominance, momentum acceleration, swing structure, wick rejection, breakout pressure, and reversal/continuation. Each vote can be CALL, PUT, or neutral WAIT. The full judgment is now **20 votes / 900 raw points** (the existing 720-point system plus Future Sight's 180 points), normalized to 0–100. It is a price-action hypothesis to be validated on historical and forward samples, not a guarantee or calibrated probability.

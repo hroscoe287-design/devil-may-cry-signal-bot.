@@ -24,8 +24,14 @@ class DMCSignalEngine:
         "LOGOS • PRICE ACTION": 25,
         "DIRECTION DOMINATOR": 200,
         "DI DOMINATOR": 50,
+        "FUTURE SIGHT • CANDLE DOMINANCE": 30,
+        "FUTURE SIGHT • MOMENTUM ACCELERATION": 30,
+        "FUTURE SIGHT • SWING STRUCTURE": 30,
+        "FUTURE SIGHT • WICK REJECTION": 30,
+        "FUTURE SIGHT • BREAKOUT PRESSURE": 30,
+        "FUTURE SIGHT • REVERSAL / CONTINUATION": 30,
     }
-    TOTAL_POINTS = 720
+    TOTAL_POINTS = 900
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -36,7 +42,7 @@ class DMCSignalEngine:
             return {"signal": "WAIT", "score": 0, "confidence": 0,
                     "win_probability": 50, "reason": result.get("reason", "Waiting for data"),
                     "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
-                    "score_max": self.TOTAL_POINTS, "raw_score": 0, "score_label": "SHAKY"}
+                    "score_max": self.TOTAL_POINTS, "raw_score": 0, "score_label": "SHAKY", "agreement_total": 20}
 
         v = result["values"]
         call = put = 0.0
@@ -575,6 +581,25 @@ class DMCSignalEngine:
             for x in dd_components
         )
         award("DIRECTION DOMINATOR", dd_side, dd_score, dd_detail)
+
+        # FUTURE SIGHT: six independent 12-completed-candle price-action votes.
+        # Each component contributes up to 30 points; neutral readings do not favor either side.
+        future_sight = v.get("future_sight", {}) or {}
+        future_specs = [
+            ("FUTURE SIGHT • CANDLE DOMINANCE", "dominance", "Weighted bullish/bearish candle-body control"),
+            ("FUTURE SIGHT • MOMENTUM ACCELERATION", "momentum_acceleration", "Recent 4-candle momentum change versus prior 4 candles"),
+            ("FUTURE SIGHT • SWING STRUCTURE", "swing_structure", "Higher-high/higher-low versus lower-high/lower-low progression"),
+            ("FUTURE SIGHT • WICK REJECTION", "wick_rejection", "Lower-wick buyer rejection versus upper-wick seller rejection"),
+            ("FUTURE SIGHT • BREAKOUT PRESSURE", "breakout_pressure", "Close location and pressure near the prior range boundary"),
+            ("FUTURE SIGHT • REVERSAL / CONTINUATION", "reversal_continuation", "Recent reversal evidence versus directional continuation"),
+        ]
+        for vote_name, metric_key, description in future_specs:
+            signed = float(future_sight.get(metric_key, 0.0) or 0.0)
+            fs_side = "CALL" if signed >= 0.12 else "PUT" if signed <= -0.12 else "WAIT"
+            fs_points = 30.0 * self._clamp(abs(signed)) if fs_side != "WAIT" else 0.0
+            award(vote_name, fs_side, fs_points,
+                  f"{description} | signed {signed:+.3f} | {fs_points:.1f}/30 | "
+                  f"{future_sight.get('candles_used', 0)}/12 completed candles")
 
         # FINAL JUDGMENT: count each active indicator's directional vote.
         # The consensus score is the share of active indicators backing the winner.

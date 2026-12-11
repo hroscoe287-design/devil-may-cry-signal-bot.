@@ -613,7 +613,77 @@ def calculate(candles, tf):
     else:
         supreme_stage = "SEPARATION STALLING"
 
+    # FUTURE SIGHT reads the last 12 completed candles only. The active broker
+    # candle is excluded when its timestamp shows its timeframe bucket is still open.
+    fs_source = df.copy()
+    if "ts" in fs_source.columns and len(fs_source) > 1:
+        try:
+            last_candle_ts = float(fs_source["ts"].iloc[-1])
+            if last_candle_ts > 10_000_000_000:
+                last_candle_ts /= 1000.0
+            now_ts = time.time()
+            if last_candle_ts >= now_ts - selected_tf_seconds and last_candle_ts + selected_tf_seconds > now_ts + 0.25:
+                fs_source = fs_source.iloc[:-1]
+        except (TypeError, ValueError):
+            pass
+    fs = fs_source.tail(12).copy()
+    future_sight = {
+        "candles_used": int(len(fs)), "ready": len(fs) == 12,
+        "dominance": 0.0, "momentum_acceleration": 0.0,
+        "swing_structure": 0.0, "wick_rejection": 0.0,
+        "breakout_pressure": 0.0, "reversal_continuation": 0.0,
+    }
+    if len(fs) == 12:
+        fso = fs.open.astype(float).to_numpy()
+        fsh = fs.high.astype(float).to_numpy()
+        fsl = fs.low.astype(float).to_numpy()
+        fsc = fs.close.astype(float).to_numpy()
+        ranges = np.maximum(fsh - fsl, 1e-12)
+        bodies = fsc - fso
+        weights = np.arange(1.0, 13.0)
+        future_sight["dominance"] = float(np.clip(np.sum((bodies / ranges) * weights) / weights.sum(), -1, 1))
+
+        mean_range = max(float(np.mean(ranges)), 1e-12)
+        recent_momentum = float(fsc[-1] - fsc[-5])
+        prior_momentum = float(fsc[-5] - fsc[-9])
+        future_sight["momentum_acceleration"] = float(np.clip(
+            (recent_momentum - prior_momentum) / (8.0 * mean_range), -1, 1))
+
+        structure_votes = []
+        for j in range(1, 12):
+            if fsh[j] > fsh[j-1] and fsl[j] > fsl[j-1]:
+                structure_votes.append(1.0)
+            elif fsh[j] < fsh[j-1] and fsl[j] < fsl[j-1]:
+                structure_votes.append(-1.0)
+            else:
+                structure_votes.append(0.0)
+        future_sight["swing_structure"] = float(np.mean(structure_votes))
+
+        upper_wicks = np.maximum(0.0, fsh - np.maximum(fso, fsc))
+        lower_wicks = np.maximum(0.0, np.minimum(fso, fsc) - fsl)
+        wick_balance = (lower_wicks - upper_wicks) / ranges
+        future_sight["wick_rejection"] = float(np.clip(np.sum(wick_balance * weights) / weights.sum(), -1, 1))
+
+        prior_high = float(np.max(fsh[:8]))
+        prior_low = float(np.min(fsl[:8]))
+        band = max(prior_high - prior_low, 1e-12)
+        range_position = float(np.clip((fsc[-1] - prior_low) / band, 0, 1))
+        recent_push = float(np.clip((fsc[-1] - fsc[-4]) / (3.0 * mean_range), -1, 1))
+        edge_pressure = float(np.clip((range_position - 0.5) * 2.0, -1, 1))
+        future_sight["breakout_pressure"] = float(np.clip(0.65 * edge_pressure + 0.35 * recent_push, -1, 1))
+
+        recent_body = float(np.mean(bodies[-3:] / ranges[-3:]))
+        prior_body = float(np.mean(bodies[-6:-3] / ranges[-6:-3]))
+        continuation = float(np.clip(np.sum((bodies[-6:] / ranges[-6:]) * np.arange(1.0, 7.0)) / 21.0, -1, 1))
+        reversal = float(np.clip((recent_body - prior_body) * 0.5, -1, 1))
+        reversal_side = reversal if abs(reversal) > 0.18 and np.sign(reversal) != np.sign(prior_body) else 0.0
+        future_sight["reversal_continuation"] = float(np.clip(
+            0.60 * reversal_side + 0.40 * continuation, -1, 1))
+
     return {"ready": True, "values": {
+        "future_sight": future_sight,
+        "future_sight_candles_used": future_sight["candles_used"],
+        "future_sight_ready": future_sight["ready"],
         "price": float(c.iloc[-1]), "jaw": last(jaw), "teeth": last(teeth), "lips": last(lips),
         "jaw_prev": prev(jaw), "teeth_prev": prev(teeth), "lips_prev": prev(lips),
         "alligator_mouth_prev": alligator_mouth_prev,
