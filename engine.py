@@ -22,12 +22,7 @@ class DMCSignalEngine:
         "LOGOS • MOMENTUM": 35,
         "LOGOS • VOLATILITY": 25,
         "LOGOS • PRICE ACTION": 25,
-        "DIRECTION DOMINATOR • STRUCTURE": 45,
-        "DIRECTION DOMINATOR • PRESSURE": 40,
-        "DIRECTION DOMINATOR • EXPANSION": 35,
-        "DIRECTION DOMINATOR • MOMENTUM": 30,
-        "DIRECTION DOMINATOR • PULLBACK": 25,
-        "DIRECTION DOMINATOR • PERSISTENCE": 25,
+        "DIRECTION DOMINATOR": 200,
     }
     TOTAL_POINTS = 670
 
@@ -427,7 +422,7 @@ class DMCSignalEngine:
               f"Fractal {fractal_side} ({fractal_points}/40) | body {body_ratio:.2f} | opposing wick {wick_ratio:.2f} | {logos_pattern:.1f}/25")
 
         # DIRECTION DOMINATOR: an additional 200-point directional analysis engine.
-        # Its six independent sub-scores are additive; existing indicator weights remain untouched.
+        # Six sub-indicators are normalized and averaged into one 200-point vote.
         def signed_side(value):
             try:
                 n = float(value)
@@ -441,6 +436,18 @@ class DMCSignalEngine:
             except (TypeError, ValueError):
                 return 0.0
 
+        dd_components = []
+
+        def add_dd_component(name, side, points, maximum, detail):
+            normalized = self._clamp(points / maximum) if maximum else 0.0
+            signed = normalized if side == "CALL" else -normalized if side == "PUT" else 0.0
+            dd_components.append({
+                "name": name, "direction": side or "WAIT",
+                "points": round(points, 2), "max_points": maximum,
+                "normalized": round(normalized, 4), "signed": round(signed, 4),
+                "detail": detail,
+            })
+
         ema9, ema21 = v.get("ema9"), v.get("ema21")
         last_price = v.get("price")
         atr_now = float(v.get("atr") or 0.0)
@@ -453,9 +460,8 @@ class DMCSignalEngine:
                      (structure_side == "PUT" and float(last_price) < float(ema21))) else 0.0)
         ) if structure_side != "WAIT" else 0.0
         structure_points = 45.0 * structure_strength
-        award("DIRECTION DOMINATOR • STRUCTURE", structure_side, structure_points,
-              f"EMA9 {ema9} vs EMA21 {ema21} | price {last_price} | ATR {atr_now} | "
-              f"trend structure {structure_strength:.2f} • {structure_points:.1f}/45")
+        add_dd_component("STRUCTURE", structure_side, structure_points, 45,
+                         f"EMA9 {ema9} vs EMA21 {ema21} | price {last_price} | ATR {atr_now} | trend structure {structure_strength:.2f}")
 
         bulls_now, bulls_before = v.get("bulls_power"), v.get("bulls_power_prev")
         candle_pressure = v.get("supreme_candle_pressure")
@@ -470,9 +476,8 @@ class DMCSignalEngine:
             0.40 * self._clamp(abs(float(candle_pressure or 0.0)))
         ) if pressure_side != "WAIT" else 0.0
         pressure_points = 40.0 * pressure_strength
-        award("DIRECTION DOMINATOR • PRESSURE", pressure_side, pressure_points,
-              f"Bulls Power {bulls_now} (previous {bulls_before}) | candle pressure {candle_pressure} | "
-              f"pressure side {pressure_side} • {pressure_points:.1f}/40")
+        add_dd_component("PRESSURE", pressure_side, pressure_points, 40,
+                         f"Bulls Power {bulls_now} (previous {bulls_before}) | candle pressure {candle_pressure}")
 
         roc_value = v.get("supreme_roc")
         expansion_side = signed_side(roc_value)
@@ -481,9 +486,8 @@ class DMCSignalEngine:
         expansion_strength = (0.50 * norm_abs(roc_value, max(float(v.get("supreme_roc_scale") or 0.02), 0.02)) +
                               0.25 * atr_quality + 0.25 * bandwidth_quality)
         expansion_points = 35.0 * expansion_strength if expansion_side != "WAIT" else 0.0
-        award("DIRECTION DOMINATOR • EXPANSION", expansion_side, expansion_points,
-              f"Price ROC {roc_value} | ATR expansion x{v.get('atr_expansion_ratio')} | "
-              f"BBW slope {v.get('bbw_slope_pct')} | {expansion_points:.1f}/35")
+        add_dd_component("EXPANSION", expansion_side, expansion_points, 35,
+                         f"Price ROC {roc_value} | ATR expansion x{v.get('atr_expansion_ratio')} | BBW slope {v.get('bbw_slope_pct')}")
 
         vortex_velocity_now = v.get("vortex_velocity")
         vortex_accel_now = v.get("vortex_acceleration")
@@ -496,9 +500,8 @@ class DMCSignalEngine:
         momentum_side = signed_side(momentum_blend)
         momentum_strength = self._clamp(abs(momentum_blend))
         momentum_points = 30.0 * momentum_strength if momentum_side != "WAIT" else 0.0
-        award("DIRECTION DOMINATOR • MOMENTUM", momentum_side, momentum_points,
-              f"Vortex velocity {vortex_velocity_now} | acceleration {vortex_accel_now} | "
-              f"DI velocity {di_velocity_now} | {momentum_points:.1f}/30")
+        add_dd_component("MOMENTUM", momentum_side, momentum_points, 30,
+                         f"Vortex velocity {vortex_velocity_now} | acceleration {vortex_accel_now} | DI velocity {di_velocity_now}")
 
         williams_now, williams_before = v.get("williams_r"), v.get("williams_r_prev")
         williams_delta = (float(williams_now) - float(williams_before)
@@ -518,9 +521,8 @@ class DMCSignalEngine:
             if pullback_side != "WAIT" else 0.0
         )
         pullback_points = 25.0 * pullback_recovery
-        award("DIRECTION DOMINATOR • PULLBACK", pullback_side, pullback_points,
-              f"Williams %R {williams_before} → {williams_now} | candle {candle_side} | "
-              f"recovery {pullback_recovery:.2f} • {pullback_points:.1f}/25")
+        add_dd_component("PULLBACK", pullback_side, pullback_points, 25,
+                         f"Williams %R {williams_before} → {williams_now} | candle {candle_side} | recovery {pullback_recovery:.2f}")
 
         persistence_value = v.get("supreme_components", {}).get("di_persistence")
         if persistence_value is None:
@@ -532,17 +534,24 @@ class DMCSignalEngine:
         efficiency = self._clamp(float(v.get("flow_efficiency_ratio") or 0.0) / 0.60)
         persistence_strength = (0.65 * self._clamp(abs(persistence_signed)) + 0.35 * efficiency)
         persistence_points = 25.0 * persistence_strength if persistence_side != "WAIT" else 0.0
-        award("DIRECTION DOMINATOR • PERSISTENCE", persistence_side, persistence_points,
-              f"Price/DI persistence {persistence_value} | efficiency ratio {v.get('flow_efficiency_ratio')} | "
-              f"{persistence_points:.1f}/25")
+        add_dd_component("PERSISTENCE", persistence_side, persistence_points, 25,
+                         f"Price/DI persistence {persistence_value} | efficiency ratio {v.get('flow_efficiency_ratio')}")
 
         # Preserve the original DI-led final signal rule; the new engine adds its own
         # directional votes and can disagree visibly without silently changing the old rule.
-        dd_votes = [x for x in votes if x["indicator"].startswith("DIRECTION DOMINATOR")]
-        dd_call = sum(x["points"] for x in dd_votes if x["direction"] == "CALL")
-        dd_put = sum(x["points"] for x in dd_votes if x["direction"] == "PUT")
-        dd_side = "CALL" if dd_call > dd_put else "PUT" if dd_put > dd_call else "WAIT"
+        # Average all six normalized sub-indicator readings into one signed vote.
+        # Opposing readings offset one another; neutral WAIT readings contribute zero.
+        dd_average = (sum(x["signed"] for x in dd_components) / len(dd_components)
+                      if dd_components else 0.0)
+        dd_call = 200.0 * max(0.0, dd_average)
+        dd_put = 200.0 * max(0.0, -dd_average)
+        dd_side = "CALL" if dd_average > 0 else "PUT" if dd_average < 0 else "WAIT"
         dd_score = max(dd_call, dd_put)
+        dd_detail = "AVERAGE OF SIX: " + " | ".join(
+            f'{x["name"]} {x["direction"]} {x["points"]}/{x["max_points"]}'
+            for x in dd_components
+        )
+        award("DIRECTION DOMINATOR", dd_side, dd_score, dd_detail)
 
         # Preserve the 670-point budget; the DI line on top always owns direction.
         side = di_side
@@ -600,7 +609,7 @@ class DMCSignalEngine:
             "di_widening": widening_di, "wide_x": bool(wide_x),
             "fractal_confirms_di": fractal_agrees,
             "score": score, "confidence": confidence,
-            "direction_dominator": {"signal": dd_side, "call_points": round(dd_call, 1), "put_points": round(dd_put, 1), "score": round(dd_score, 1), "max_points": 200},
+            "direction_dominator": {"signal": dd_side, "call_points": round(dd_call, 1), "put_points": round(dd_put, 1), "score": round(dd_score, 1), "max_points": 200, "average": round(dd_average, 4), "components": dd_components},
             "score_label": ("DEVIL TRIGGER" if score >= 90 else "EXCELLENT" if score >= 80 else
                             "GREAT" if score >= 75 else "GOOD" if score >= 70 else "SHAKY"),
             "raw_score": raw_score, "score_max": self.TOTAL_POINTS,
