@@ -255,6 +255,9 @@ async def generate():
     return {
         **signal_result, "asset": state["asset"], "timeframe": state["timeframe"],
         "price": state["price"], "candle_count": len(candles),
+        "generated_at": time.time(),
+        "latest_candle_ts": candles[-1].get("ts") if candles else None,
+        "history_analysis": "LATEST REAL BROKER CANDLE HISTORY" if history_ok else "WAITING FOR REAL BROKER HISTORY",
         "live_tick_age": age, "feed_connected": bool(feed and feed.connected),
         "authenticated": bool(feed and feed.authenticated),
         "automatic_execution": False, "mode": "SIGNAL_ONLY",
@@ -322,7 +325,7 @@ button{background:#a51f2a;font-weight:bold;margin-top:10px;cursor:pointer}.gener
 <div class="panel"><b>MARKET SELECTOR</b><input id="assetSearch" type="search" placeholder="Search all Pocket Option assets…" oninput="filterAssets()" style="width:100%;margin:10px 0;padding:13px;border-radius:8px;background:#222530;color:white;border:1px solid #69434a"><div class="grid" style="margin-top:10px"><select id="market"></select><select id="tf"></select></div>
 <button onclick="apply()">APPLY MARKET & TIMEFRAME</button><p class="muted" id="catalog">Loading Pocket Option catalog…</p></div>
 <div class="panel"><div class="status"><span class="chip">SIGNAL-ONLY MODE</span><span class="chip">AUTO-TRADING OFF</span></div>
-<div id="sig" class="signal wait">WAIT</div><div class="metrics"><div class="metric"><span class="muted">SIGNAL SCORE</span><strong id="confidence">0 / 100</strong><div id="scoreLabel" style="font-weight:900;letter-spacing:1.5px;color:#ff5964;margin-top:5px">SHAKY</div></div><div class="metric"><span class="muted">WIN PROBABILITY</span><strong id="winProbability">—%</strong><div class="probfill"><div id="probMeter"></div></div><span class="muted" id="probLabel">Awaiting analysis</span></div></div><div class="meter"><div id="meter" class="fill"></div></div><div class="metrics"><div class="metric"><span class="muted">RECOMMENDED DURATION</span><strong id="duration">—</strong><span class="muted" id="momentumState">Waiting for DI analysis</span></div><div class="metric"><span class="muted">FAKEOUT RISK</span><strong id="fakeoutRisk">—</strong><span class="muted" id="fakeoutWarning">Monitoring DI movement</span></div></div>
+<div id="sig" class="signal wait">WAIT</div><div class="metric" style="margin:12px 0;border:1px solid #a51f2a;background:linear-gradient(110deg,#21151a,#171820)"><span class="muted">OVERALL JUDGMENT • SCORE + DIRECTION</span><strong id="overallJudgment" style="font-size:38px;letter-spacing:1px">0 WAIT</strong><span class="muted" id="overallDetail">Generate to score the latest candle history</span></div><div class="metrics"><div class="metric"><span class="muted">SIGNAL SCORE</span><strong id="confidence">0 / 100</strong><div id="scoreLabel" style="font-weight:900;letter-spacing:1.5px;color:#ff5964;margin-top:5px">SHAKY</div></div><div class="metric"><span class="muted">WIN PROBABILITY</span><strong id="winProbability">—%</strong><div class="probfill"><div id="probMeter"></div></div><span class="muted" id="probLabel">Awaiting analysis</span></div></div><div class="meter"><div id="meter" class="fill"></div></div><div class="metrics"><div class="metric"><span class="muted">RECOMMENDED DURATION</span><strong id="duration">—</strong><span class="muted" id="momentumState">Waiting for DI analysis</span></div><div class="metric"><span class="muted">FAKEOUT RISK</span><strong id="fakeoutRisk">—</strong><span class="muted" id="fakeoutWarning">Monitoring DI movement</span></div></div>
 <div class="metric" style="margin:10px 0"><span class="muted">CANDLE QUALITY • BODY / REJECTION WICK</span><strong id="candleQuality">—</strong><span class="muted" id="candleQualityDetail">Waiting for candle analysis</span></div>
 <div class="metric" style="margin:10px 0;border-color:#2f8d66"><span class="muted">JUDGMENT DIRECTION • DI PRIMARY</span><strong id="diAuthority" style="font-size:20px;color:#4fe08b">WAITING</strong><span class="muted" id="diProjection">Measuring crossover strength and continuation</span></div>
 <p id="reason" class="muted">Waiting for live market data.</p><button class="generate" id="generate" onclick="generate()">⚔ GENERATE SIGNAL</button>
@@ -381,7 +384,7 @@ async function apply(){
 async function generate(){
  const b=document.getElementById('generate');b.disabled=true;b.textContent='CHECKING INDICATORS…';
  document.getElementById('analysisChecklist').innerHTML='<span class="muted">Reading live candles, selected timeframe, DI, fractals and every confirmation indicator…</span>';
- try{const r=await fetch('/api/generate',{method:'POST'}).then(x=>x.json());
+ try{const r=await fetch('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}}).then(x=>x.json());
  renderSignal(r);renderAnalysisChecklist(r);document.getElementById("result").textContent=r.candle_count+" candles • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
  }catch(e){document.getElementById('analysisChecklist').textContent='Checklist unavailable: '+e.message;document.getElementById('result').textContent='Could not generate: '+e.message}
  finally{b.disabled=false;b.textContent='⚔ GENERATE SIGNAL'}
@@ -401,7 +404,7 @@ function renderAnalysisChecklist(r){
 }
 function renderSignal(s){
  const raw=s.signal||"WAIT";const sig=raw==="CALL"?"UP":raw==="PUT"?"DOWN":raw;const el=document.getElementById("sig");el.textContent=sig;el.className="signal "+(sig==="UP"?"up":sig==="DOWN"?"down":"wait");
- const c=s.confidence||0;document.getElementById('confidence').textContent=c+' / 100 • '+(s.asset||'')+' • '+(s.timeframe||'');
+ const c=s.confidence||0;document.getElementById('confidence').textContent=c+' / 100 • '+(s.asset||'')+' • '+(s.timeframe||'');const overallSide=(raw==='CALL'||raw==='PUT')?raw:'WAIT';const overall=document.getElementById('overallJudgment');overall.textContent=c+' '+overallSide;overall.style.color=overallSide==='CALL'?'#4fe08b':overallSide==='PUT'?'#ff5964':'#ffd36a';document.getElementById('overallDetail').textContent=(s.raw_score??0)+' / '+(s.score_max??415)+' raw points • '+(s.signal==='WAIT'?'No actionable signal — '+(s.fakeout_protection==='BLOCKED'?'candle safety block':'score below threshold'):'signal cleared the score and candle-quality checks');
  const rank=s.score_label||(c>=90?'DEVIL TRIGGER':c>=80?'EXCELLENT':c>=75?'GREAT':c>=70?'GOOD':'SHAKY');
  const rankEl=document.getElementById('scoreLabel');rankEl.textContent=(s.agreement_label?s.agreement_label+' • ':'')+rank;
  rankEl.style.color=(s.agreement_count>=7)?'#22c55e':(s.agreement_count===6)?'#60a5fa':(s.agreement_count===5)?'#eab308':'#ff5964';
