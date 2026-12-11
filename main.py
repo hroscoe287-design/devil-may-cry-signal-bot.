@@ -172,12 +172,9 @@ def evaluate_persistence():
     now_bucket = int(time.time() // seconds) * seconds
     closed = [x for x in builder.snapshot()
               if int(x.get("ts", 0)) + seconds <= now_bucket]
-    if len(closed) < 30:
-        return {"trigger": False, "direction": None, "mpi": None,
-                "regime_hit_rate": None, "take": False, "components": None,
-                "status": f"WARMING UP • {len(closed)}/30 closed candles",
-                "gate_enabled": USE_PERSISTENCE_GATE}
-    frame = pd.DataFrame(closed)[["open", "high", "low", "close"]].astype(float).reset_index(drop=True)
+    # Always return a numeric MPI diagnostic. With no closed candles, show
+    # an explicit 0.0 placeholder; with partial history, score what is available.
+    frame = pd.DataFrame(closed, columns=["open", "high", "low", "close"]).astype(float).reset_index(drop=True)
     try:
         result = persistence_model.evaluate_latest(frame)
         result["status"] = "TRIGGER READY" if result.get("trigger") else "NO NEW DI + FRACTAL SETUP"
