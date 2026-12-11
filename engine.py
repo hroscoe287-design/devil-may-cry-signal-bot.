@@ -690,6 +690,7 @@ class DMCSignalEngine:
             "supreme_stage": v.get("supreme_stage", "NO CLEAR LEAD"),
             "aligned_components": aligned,
             "reason": reason,
+            "future_sight": future_sight,
             "votes": votes, "automatic_execution": False, "mode": "SIGNAL_ONLY",
             "bollinger_dynamic_adjustment": 0,
             "bollinger_adjustment_side": "WAIT",
