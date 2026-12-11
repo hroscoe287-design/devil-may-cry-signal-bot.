@@ -78,7 +78,10 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                          {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal",
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
                           "LOGOS • MARKET STRUCTURE", "LOGOS • MOMENTUM",
-                          "LOGOS • VOLATILITY", "LOGOS • PRICE ACTION",\n                          "DIRECTION DOMINATOR • STRUCTURE", "DIRECTION DOMINATOR • PRESSURE",\n                          "DIRECTION DOMINATOR • EXPANSION", "DIRECTION DOMINATOR • MOMENTUM",\n                          "DIRECTION DOMINATOR • PULLBACK", "DIRECTION DOMINATOR • PERSISTENCE"})
+                          "LOGOS • VOLATILITY", "LOGOS • PRICE ACTION",
+                          "DIRECTION DOMINATOR • STRUCTURE", "DIRECTION DOMINATOR • PRESSURE",
+                          "DIRECTION DOMINATOR • EXPANSION", "DIRECTION DOMINATOR • MOMENTUM",
+                          "DIRECTION DOMINATOR • PULLBACK", "DIRECTION DOMINATOR • PERSISTENCE"})
 
     def test_all_scored_votes_include_direction_dominator(self):
         result = self.evaluate()
@@ -86,8 +89,11 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                          {"SUPREME DI VOTE", "DI Spread Strength", "Fractal", "Vortex",
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
                           "LOGOS • MARKET STRUCTURE", "LOGOS • MOMENTUM",
-                          "LOGOS • VOLATILITY", "LOGOS • PRICE ACTION"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 470)
+                          "LOGOS • VOLATILITY", "LOGOS • PRICE ACTION",
+                          "DIRECTION DOMINATOR • STRUCTURE", "DIRECTION DOMINATOR • PRESSURE",
+                          "DIRECTION DOMINATOR • EXPANSION", "DIRECTION DOMINATOR • MOMENTUM",
+                          "DIRECTION DOMINATOR • PULLBACK", "DIRECTION DOMINATOR • PERSISTENCE"})
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 670)
 
     def test_full_aligned_setup_normalizes_to_100(self):
         result = self.evaluate(di_spread_prev=20.0)
