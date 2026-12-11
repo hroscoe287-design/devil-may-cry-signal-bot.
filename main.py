@@ -167,18 +167,32 @@ def on_tick(asset, price, ts):
     refresh()
 
 def evaluate_persistence():
-    # MPI only receives fully closed broker candles; the live/forming bucket is excluded.
+    # Use broker candle timestamps first; if timestamp alignment yields no
+    # closed bars, fall back to the ordered history excluding its newest bucket.
+    # This prevents a broker timestamp/timeframe offset from silently feeding
+    # an empty frame (which made every MPI component display 0%).
     seconds = TIMEFRAMES[state["timeframe"]]
+    snapshot = builder.snapshot()
     now_bucket = int(time.time() // seconds) * seconds
-    closed = [x for x in builder.snapshot()
+    closed = [x for x in snapshot
               if int(x.get("ts", 0)) + seconds <= now_bucket]
-    # Always return a numeric MPI diagnostic. With no closed candles, show
-    # an explicit 0.0 placeholder; with partial history, score what is available.
+    if not closed and len(snapshot) > 1:
+        closed = snapshot[:-1]
+        logging.getLogger("dmc.persistence").warning(
+            "MPI timestamp fallback used: snapshot=%d closed=%d timeframe=%s latest_ts=%s now_bucket=%s",
+            len(snapshot), len(closed), seconds, snapshot[-1].get("ts"), now_bucket)
     frame = pd.DataFrame(closed, columns=["open", "high", "low", "close"]).astype(float).reset_index(drop=True)
     try:
         result = persistence_model.evaluate_latest(frame)
-        result["status"] = "TRIGGER READY" if result.get("trigger") else "NO NEW DI + FRACTAL SETUP"
+        base_status = result.get("status", "")
+        if result.get("trigger"):
+            result["status"] = "TRIGGER READY"
+        elif len(frame) == 0 or "WARM-UP" in base_status or "NO CLOSED CANDLES" in base_status:
+            result["status"] = base_status
+        else:
+            result["status"] = "NO NEW DI + FRACTAL SETUP • " + base_status
         result["gate_enabled"] = USE_PERSISTENCE_GATE
+        result["closed_candles_used"] = len(frame)
         return result
     except Exception as exc:
         logging.getLogger("dmc.persistence").exception("MPI evaluation failed")
