@@ -587,7 +587,7 @@ def calculate(candles, tf):
         float(x) for x in di_spread_series.iloc[:len(di_spread_series) + closed_idx + 1].dropna().tail(8)
     ]
     fs_current = closed_spreads[-1] if closed_spreads else None
-    fs_deltas = np.diff(closed_spreads[-5:]) if len(closed_spreads) >= 2 else np.array([])
+    fs_deltas = np.diff(closed_spreads[-6:]) if len(closed_spreads) >= 2 else np.array([])
     fs_slope = float(np.mean(fs_deltas[-3:])) if len(fs_deltas) else 0.0
     fs_prior_slope = float(np.mean(fs_deltas[-5:-2])) if len(fs_deltas) >= 5 else fs_slope
     fs_accel = fs_slope - fs_prior_slope
