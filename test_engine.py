@@ -170,8 +170,8 @@ class DanteFourHundredFiftyPointTests(unittest.TestCase):
         result = self.evaluate(plus_di=30.0, minus_di=5.0, di_spread_prev=20.0)
         vote = self.vote(result, "DI Spread Strength")
         self.assertEqual(vote["direction"], "CALL")
-        self.assertEqual(vote["max_points"], 50)
-        self.assertEqual(vote["points"], 50.0)
+        self.assertEqual(vote["max_points"], 85)
+        self.assertEqual(vote["points"], 85.0)
         self.assertIn("WIDENING", vote["detail"])
 
     def test_di_spread_strength_gives_no_expansion_points_when_gap_shrinks(self):
@@ -179,7 +179,7 @@ class DanteFourHundredFiftyPointTests(unittest.TestCase):
                                di_spread_strength=80.0, di_spread_strength_state="SHRINKING")
         vote = self.vote(result, "DI Spread Strength")
         self.assertEqual(vote["direction"], "CALL")
-        self.assertEqual(vote["points"], 40.0)
+        self.assertEqual(vote["points"], 68.0)
         self.assertIn("SHRINKING", vote["detail"])
 
     def test_di_spread_strength_follows_the_line_on_top_for_direction(self):
