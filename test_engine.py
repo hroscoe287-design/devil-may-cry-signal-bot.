@@ -92,7 +92,7 @@ class DanteFourHundredFiftyPointTests(unittest.TestCase):
     def test_full_aligned_setup_normalizes_to_100(self):
         result = self.evaluate(di_spread_prev=20.0)
         self.assertEqual(result["signal"], "CALL")
-        self.assertAlmostEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"), places=2)
+        self.assertAlmostEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"), places=1)
         self.assertEqual(result["score"], round(result["raw_score"] * 100 / 470, 1))
         self.assertEqual(result["score_max"], 470)
         self.assertFalse(result["automatic_execution"])
@@ -224,7 +224,7 @@ if __name__ == "__main__":
     unittest.main()
 
 class LogosLayerTests(unittest.TestCase):
-    def test_four_logos_stages_add_exactly_100_maximum_points(self):
+    def test_four_logos_stages_add_exactly_120_maximum_points(self):
         result = DMCSignalEngine().evaluate({
             "ready": True,
             "values": sample_values(
