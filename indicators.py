@@ -130,7 +130,7 @@ def vortex(df, period=10):
 
 
 def calculate_future_sight(candles, timeframe_seconds):
-    """Return six directional readings from the latest 12 completed real broker candles."""
+    """Return six directional readings from the latest 30 completed real broker candles."""
     frame = pd.DataFrame(candles)
     completed = frame.copy()
     if not completed.empty and "ts" in completed.columns and len(completed) > 1:
@@ -144,16 +144,16 @@ def calculate_future_sight(candles, timeframe_seconds):
                 completed = completed.iloc[:-1]
         except (TypeError, ValueError):
             pass
-    fs = completed.tail(12).copy()
-    result = {"candles_used": int(len(fs)), "ready": len(fs) == 12,
+    fs = completed.tail(30).copy()
+    result = {"candles_used": int(len(fs)), "ready": len(fs) == 30,
         "dominance": 0.0, "momentum_acceleration": 0.0, "swing_structure": 0.0,
         "wick_rejection": 0.0, "breakout_pressure": 0.0, "reversal_continuation": 0.0,
-        "status": "READY" if len(fs) == 12 else f"NEED {12-len(fs)} MORE COMPLETED CANDLES"}
-    if len(fs) != 12:
+        "status": "READY" if len(fs) == 30 else f"NEED {30-len(fs)} MORE COMPLETED CANDLES"}
+    if len(fs) != 30:
         return result
     fso=fs.open.astype(float).to_numpy(); fsh=fs.high.astype(float).to_numpy()
     fsl=fs.low.astype(float).to_numpy(); fsc=fs.close.astype(float).to_numpy()
-    ranges=np.maximum(fsh-fsl,1e-12); bodies=fsc-fso; weights=np.arange(1.0,13.0)
+    ranges=np.maximum(fsh-fsl,1e-12); bodies=fsc-fso; weights=np.arange(1.0,31.0)
     result["dominance"]=float(np.clip(np.sum((bodies/ranges)*weights)/weights.sum(),-1,1))
     mean_range=max(float(np.mean(ranges)),1e-12)
     recent=float(fsc[-1]-fsc[-5]); prior=float(fsc[-5]-fsc[-9])
@@ -166,13 +166,13 @@ def calculate_future_sight(candles, timeframe_seconds):
     result["swing_structure"]=float(np.mean(structure))
     upper=np.maximum(0.0,fsh-np.maximum(fso,fsc)); lower=np.maximum(0.0,np.minimum(fso,fsc)-fsl)
     result["wick_rejection"]=float(np.clip(np.sum(((lower-upper)/ranges)*weights)/weights.sum(),-1,1))
-    prior_high=float(np.max(fsh[:8])); prior_low=float(np.min(fsl[:8])); band=max(prior_high-prior_low,1e-12)
+    prior_high=float(np.max(fsh[:24])); prior_low=float(np.min(fsl[:24])); band=max(prior_high-prior_low,1e-12)
     pos=float(np.clip((fsc[-1]-prior_low)/band,0,1))
     push=float(np.clip((fsc[-1]-fsc[-4])/(3.0*mean_range),-1,1))
     edge=float(np.clip((pos-0.5)*2.0,-1,1))
     result["breakout_pressure"]=float(np.clip(0.65*edge+0.35*push,-1,1))
-    recent_body=float(np.mean(bodies[-3:]/ranges[-3:])); prior_body=float(np.mean(bodies[-6:-3]/ranges[-6:-3]))
-    continuation=float(np.clip(np.sum((bodies[-6:]/ranges[-6:])*np.arange(1.0,7.0))/21.0,-1,1))
+    recent_body=float(np.mean(bodies[-6:]/ranges[-6:])); prior_body=float(np.mean(bodies[-12:-6]/ranges[-12:-6]))
+    continuation=float(np.clip(np.sum((bodies[-12:]/ranges[-12:])*np.arange(1.0,13.0))/78.0,-1,1))
     reversal=float(np.clip((recent_body-prior_body)*0.5,-1,1))
     reversal_side=reversal if abs(reversal)>0.18 and np.sign(reversal)!=np.sign(prior_body) else 0.0
     result["reversal_continuation"]=float(np.clip(0.60*reversal_side+0.40*continuation,-1,1))
