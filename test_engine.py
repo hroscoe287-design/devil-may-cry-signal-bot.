@@ -95,9 +95,13 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
                           "LOGOS • MARKET STRUCTURE", "LOGOS • MOMENTUM",
                           "LOGOS • VOLATILITY", "LOGOS • PRICE ACTION",
-                          "DIRECTION DOMINATOR", "DIRECTION DOMINATOR",
-                          "DIRECTION DOMINATOR", "DIRECTION DOMINATOR",
-                          "DIRECTION DOMINATOR", "DIRECTION DOMINATOR"})
+                          "DIRECTION DOMINATOR", "DI DOMINATOR",
+                          "FUTURE SIGHT • CANDLE DOMINANCE",
+                          "FUTURE SIGHT • MOMENTUM ACCELERATION",
+                          "FUTURE SIGHT • SWING STRUCTURE",
+                          "FUTURE SIGHT • WICK REJECTION",
+                          "FUTURE SIGHT • BREAKOUT PRESSURE",
+                          "FUTURE SIGHT • REVERSAL / CONTINUATION"})
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 900)
         self.assertEqual(sum(v["indicator"] == "DIRECTION DOMINATOR" for v in result["votes"]), 1)
 
