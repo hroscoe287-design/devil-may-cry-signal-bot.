@@ -3,7 +3,7 @@ class DMCSignalEngine:
 
     WEIGHTS = {
         "SUPREME DI VOTE": 110,
-        "DI Spread Strength": 50,
+        "DI Spread Strength": 85,
         "Fractal": 40,
         "Vortex": 50,
         "SUPREME INDICATOR": 0,
@@ -23,7 +23,7 @@ class DMCSignalEngine:
         "LOGOS • VOLATILITY": 25,
         "LOGOS • PRICE ACTION": 25,
     }
-    TOTAL_POINTS = 415
+    TOTAL_POINTS = 450
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -203,13 +203,13 @@ class DMCSignalEngine:
               f"ATR({atr_period}) | expansion x{atr_ratio:.2f} | {atr_state} | "
               f"{atr_points:.1f}/20 volatility-quality points | DI controls direction")
 
-        # Integrated DI Spread Strength 0-100 indicator; converted to its existing 50-point vote.
+        # Integrated DI Spread Strength 0-100 indicator; converted to its 85-point vote.
         gap_now = abs(spread) if spread is not None else None
         gap_prev = abs(spread_prev) if spread_prev is not None else None
         gap_growth = (gap_now-gap_prev) if gap_now is not None and gap_prev is not None else None
         spread_side = di_side
         spread_strength_score = float(v.get("di_spread_strength", 0.0) or 0.0)
-        spread_strength_points = (50.0*self._clamp(spread_strength_score/100.0)
+        spread_strength_points = (85.0*self._clamp(spread_strength_score/100.0)
                                   if spread_side != "WAIT" else 0.0)
         spread_state = v.get("di_spread_strength_state", "WAITING")
         spread_components = v.get("di_spread_strength_components", {})
@@ -420,7 +420,7 @@ class DMCSignalEngine:
         award("LOGOS • PRICE ACTION", di_side, logos_pattern if di_side != "WAIT" else 0,
               f"Fractal {fractal_side} ({fractal_points}/40) | body {body_ratio:.2f} | opposing wick {wick_ratio:.2f} | {logos_pattern:.1f}/25")
 
-        # Preserve the 415-point budget; the DI line on top always owns direction.
+        # Preserve the 450-point budget; the DI line on top always owns direction.
         side = di_side
         raw_score = call if side == "CALL" else put if side == "PUT" else 0.0
         raw_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
@@ -460,7 +460,7 @@ class DMCSignalEngine:
         if signal == "WAIT" and blocked:
             reason = "WAIT: candle-quality/fakeout protection blocked this setup; score remains informational"
         elif signal == "WAIT":
-            reason = f"WAIT: leading side has {score}/100 strength ({raw_score}/415 raw points); minimum threshold is {signal_threshold}"
+            reason = f"WAIT: leading side has {score}/100 strength ({raw_score}/450 raw points); minimum threshold is {signal_threshold}"
         else:
             reason = f"{sum(1 for vote in votes if vote['direction'] == side)}/3 active indicators favor {side}"
 
