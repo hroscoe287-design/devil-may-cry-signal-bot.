@@ -23,8 +23,9 @@ class DMCSignalEngine:
         "LOGOS • VOLATILITY": 25,
         "LOGOS • PRICE ACTION": 25,
         "DIRECTION DOMINATOR": 200,
+        "DI DOMINATOR": 50,
     }
-    TOTAL_POINTS = 670
+    TOTAL_POINTS = 720
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -66,6 +67,28 @@ class DMCSignalEngine:
         award("SUPREME DI VOTE", di_side, di_vote_points,
               f"DI LEADER ONLY • {di_vote_points:.0f}/110 | +DI {plus_di} | -DI {minus_di} | "
               f"{'+DI on top = BUY/CALL' if di_side == 'CALL' else '-DI on top = SELL/PUT' if di_side == 'PUT' else 'No DI leader'}")
+
+        # DI DOMINATOR: separate 50-point additive vote focused on the visible
+        # +DI/-DI lines. It does not alter or replace the existing DI votes.
+        di_dom_direction = 15.0 if di_side != "WAIT" else 0.0
+        gap_now_dom = abs(spread) if spread is not None else 0.0
+        gap_prev_dom = abs(spread_prev) if spread_prev is not None else None
+        di_dom_separation = 15.0 * self._clamp(gap_now_dom / 25.0) if di_side != "WAIT" else 0.0
+        gap_change_dom = (gap_now_dom - gap_prev_dom) if gap_prev_dom is not None else None
+        di_dom_widening = (10.0 * self._clamp(max(0.0, gap_change_dom) / 5.0)
+                           if di_side != "WAIT" and gap_change_dom is not None else 0.0)
+        previous_leader = ("CALL" if spread_prev is not None and spread_prev > 0 else
+                           "PUT" if spread_prev is not None and spread_prev < 0 else "WAIT")
+        crossed_now = di_side in ("CALL", "PUT") and previous_leader in ("CALL", "PUT") and di_side != previous_leader
+        di_dom_crossover = 10.0 if crossed_now else 0.0
+        di_dom_points = di_dom_direction + di_dom_separation + di_dom_widening + di_dom_crossover
+        award("DI DOMINATOR", di_side, di_dom_points,
+              f"+DI {plus_di} | -DI {minus_di} | leader {di_side} | "
+              f"direction {di_dom_direction:.1f}/15 | separation {di_dom_separation:.1f}/15 "
+              f"(gap {gap_now_dom:.2f}) | widening {di_dom_widening:.1f}/10 "
+              f"(gap change {gap_change_dom if gap_change_dom is not None else '—'}) | "
+              f"crossover {di_dom_crossover:.1f}/10 "
+              f"({'fresh cross' if crossed_now else 'no fresh cross'})")
         supreme_side = di_side
         supreme_strength = 0.0
         candle_pressure_side = v.get("supreme_candle_pressure_side", "WAIT")
@@ -553,7 +576,7 @@ class DMCSignalEngine:
         )
         award("DIRECTION DOMINATOR", dd_side, dd_score, dd_detail)
 
-        # Preserve the 670-point budget; the DI line on top always owns direction.
+        # Preserve the additive 720-point budget; the DI line on top always owns direction.
         side = di_side
         raw_score = call if side == "CALL" else put if side == "PUT" else 0.0
         raw_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
