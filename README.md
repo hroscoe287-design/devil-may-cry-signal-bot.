@@ -16,7 +16,9 @@ Dante uses a fixed **350-point** core budget plus **120 LOGOS points** and the a
 | **Bulls Power** (EMA 11) | **15** |
 | **ATR** (period 14) | **20** |
 | **Bollinger Bandwidth** (period 20) | **15** |
-| **Total** | **315** |
+| **Core total** | **350** |
+
+**Additional DI DOMINATOR vote: 50 points** (15 leader direction, 15 gap separation, 10 gap widening, 10 fresh crossover). This is additive and does not reduce existing weights.
 
 The Supreme DI Vote gives its 110-point vote to whichever of +DI or −DI is on top: +DI = BUY/CALL and −DI = SELL/PUT. It does not use velocity, acceleration, or the ADX main line. DI Spread Strength is a separate vote: 40 points measure the size of the current gap (up to a 25-point DI gap), and 10 points reward the gap widening (up to 5 DI points of growth). A shrinking gap receives no expansion points. This avoids counting DI separation inside Supreme DI Vote twice.
 
