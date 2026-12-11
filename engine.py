@@ -102,9 +102,8 @@ class DMCSignalEngine:
         acceleration_side = "WAIT"
         early_prediction = False
                 # Use the most recent confirmed fractal arrow as a persistent
-        # directional state. It remains the active Fractal vote until a newer
-        # confirmed opposite arrow appears; a newly confirmed arrow flags a
-        # possible reversal. DI alignment is context only, never a veto.
+        # directional state. Only confirmed pivots can vote; DI alignment is
+        # context only and never vetoes an otherwise confirmed fractal.
         last_arrow_side = v.get("fractal_last_arrow_side")
         last_arrow_age = v.get("fractal_last_arrow_age")
         if last_arrow_side not in ("CALL", "PUT") or last_arrow_age is None:
@@ -123,7 +122,7 @@ class DMCSignalEngine:
                 "red downward arrow=CALL, green upward arrow=PUT • 40/40"
             )
         # Always initialize this flag: downstream setup-stage and response fields use it
-        # even when no retained confirmed arrow exists and the fallback path is active.
+        # even when no confirmed arrow exists.
         fractal_agrees = fractal_side in ("CALL", "PUT") and fractal_side == di_side
         award("Fractal", fractal_side, fractal_points, fractal_detail)
 
