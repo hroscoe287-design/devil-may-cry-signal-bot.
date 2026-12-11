@@ -172,10 +172,10 @@ def evaluate_persistence():
     now_bucket = int(time.time() // seconds) * seconds
     closed = [x for x in builder.snapshot()
               if int(x.get("ts", 0)) + seconds <= now_bucket]
-    if len(closed) < 50:
+    if len(closed) < 30:
         return {"trigger": False, "direction": None, "mpi": None,
                 "regime_hit_rate": None, "take": False, "components": None,
-                "status": f"WARMING UP • {len(closed)}/50 closed candles",
+                "status": f"WARMING UP • {len(closed)}/30 closed candles",
                 "gate_enabled": USE_PERSISTENCE_GATE}
     frame = pd.DataFrame(closed)[["open", "high", "low", "close"]].astype(float).reset_index(drop=True)
     try:
