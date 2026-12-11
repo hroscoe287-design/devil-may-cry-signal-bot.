@@ -107,35 +107,20 @@ class DMCSignalEngine:
         # possible reversal. DI alignment is context only, never a veto.
         last_arrow_side = v.get("fractal_last_arrow_side")
         last_arrow_age = v.get("fractal_last_arrow_age")
-        if last_arrow_side not in ("CALL", "PUT"):
-            # Backward-compatible fallback for feeds that have not yet
-            # populated the retained-arrow fields.
-            confirmed_fractal_side = "PUT" if v.get("fractal_up_arrow") else (
-                                     "CALL" if v.get("fractal_down_arrow") else "WAIT")
-            early_fractal_side = "PUT" if v.get("fractal_early_up_arrow") else (
-                                 "CALL" if v.get("fractal_early_down_arrow") else "WAIT")
-            fractal_side = confirmed_fractal_side if confirmed_fractal_side != "WAIT" else (
-                           early_fractal_side if early_fractal_side != "WAIT" else "WAIT")
-            fractal_points = 40 if confirmed_fractal_side != "WAIT" else (
-                             20 if early_fractal_side != "WAIT" else 0)
-            fractal_detail = (
-                f"NEW CONFIRMED ARROW • {fractal_side}; down arrow=BUY/CALL, "
-                "up arrow=SELL/PUT"
-                if confirmed_fractal_side != "WAIT" else
-                f"PROVISIONAL ARROW • {fractal_side}; may repaint"
-                if early_fractal_side != "WAIT" else
-                "Waiting for the first confirmed fractal arrow"
-            )
+        if last_arrow_side not in ("CALL", "PUT") or last_arrow_age is None:
+            fractal_side = "WAIT"
+            fractal_points = 0
+            fractal_detail = "NO CONFIRMED FRACTAL • provisional arrows receive 0 points"
         else:
             fractal_side = last_arrow_side
             fractal_points = 40
-            new_arrow = last_arrow_age is not None and int(last_arrow_age) == int(v.get("fractal_period", 2))
+            new_arrow = int(last_arrow_age) == int(v.get("fractal_period", 2))
             fractal_agrees = fractal_side == di_side
             fractal_detail = (
                 f"{'NEW CONFIRMED ARROW — POSSIBLE REVERSAL' if new_arrow else 'LAST CONFIRMED ARROW — PERSISTENT'} "
                 f"• {fractal_side} • arrow age {last_arrow_age} candles • "
                 f"{'DI ALIGNED' if fractal_agrees else 'DI NOT ALIGNED'} • "
-                "down arrow=BUY/CALL, up arrow=SELL/PUT • 40/40"
+                "red downward arrow=CALL, green upward arrow=PUT • 40/40"
             )
         # Always initialize this flag: downstream setup-stage and response fields use it
         # even when no retained confirmed arrow exists and the fallback path is active.
