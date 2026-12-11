@@ -73,15 +73,16 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(weights["Williams %R"], 15)
         self.assertEqual(weights["Bulls Power"], 15)
         self.assertEqual(weights['ATR'], 20)
+        self.assertEqual(weights["DIRECTION DOMINATOR"], 200)
         self.assertEqual(sum(weights.values()), 670)
         self.assertEqual({key for key, value in weights.items() if value > 0},
                          {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal",
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
                           "LOGOS • MARKET STRUCTURE", "LOGOS • MOMENTUM",
                           "LOGOS • VOLATILITY", "LOGOS • PRICE ACTION",
-                          "DIRECTION DOMINATOR • STRUCTURE", "DIRECTION DOMINATOR • PRESSURE",
-                          "DIRECTION DOMINATOR • EXPANSION", "DIRECTION DOMINATOR • MOMENTUM",
-                          "DIRECTION DOMINATOR • PULLBACK", "DIRECTION DOMINATOR • PERSISTENCE"})
+                          "DIRECTION DOMINATOR", "DIRECTION DOMINATOR",
+                          "DIRECTION DOMINATOR", "DIRECTION DOMINATOR",
+                          "DIRECTION DOMINATOR", "DIRECTION DOMINATOR"})
 
     def test_all_scored_votes_include_direction_dominator(self):
         result = self.evaluate()
@@ -90,10 +91,11 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
                           "LOGOS • MARKET STRUCTURE", "LOGOS • MOMENTUM",
                           "LOGOS • VOLATILITY", "LOGOS • PRICE ACTION",
-                          "DIRECTION DOMINATOR • STRUCTURE", "DIRECTION DOMINATOR • PRESSURE",
-                          "DIRECTION DOMINATOR • EXPANSION", "DIRECTION DOMINATOR • MOMENTUM",
-                          "DIRECTION DOMINATOR • PULLBACK", "DIRECTION DOMINATOR • PERSISTENCE"})
+                          "DIRECTION DOMINATOR", "DIRECTION DOMINATOR",
+                          "DIRECTION DOMINATOR", "DIRECTION DOMINATOR",
+                          "DIRECTION DOMINATOR", "DIRECTION DOMINATOR"})
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 670)
+        self.assertEqual(sum(v["indicator"] == "DIRECTION DOMINATOR" for v in result["votes"]), 1)
 
     def test_full_aligned_setup_normalizes_to_100(self):
         result = self.evaluate(di_spread_prev=20.0)
@@ -219,6 +221,13 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         result = self.evaluate(opposing_wick_ratio=0.90)
         self.assertEqual(result["signal"], "WAIT")
         self.assertEqual(result["fakeout_protection"], "BLOCKED")
+
+    def test_direction_dominator_is_one_averaged_200_point_vote(self):
+        result = self.evaluate()
+        vote = self.vote(result, "DIRECTION DOMINATOR")
+        self.assertEqual(vote["max_points"], 200)
+        self.assertEqual(len(result["direction_dominator"]["components"]), 6)
+        self.assertIn("AVERAGE OF SIX", vote["detail"])
 
     def test_signal_only_mode_is_preserved(self):
         result = self.evaluate()
