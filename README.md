@@ -4,7 +4,7 @@ Independent Pocket Option signal-only service. Automatic execution is hard-disab
 
 ## Core scoring system (350 points)
 
-Dante uses a fixed **350-point** core budget plus **120 LOGOS points**. Displayed strength is normalized to **100**.
+Dante uses a fixed **350-point** core budget plus **120 LOGOS points** and the additive **50-point DI DOMINATOR**. Displayed strength is normalized to **100**.
 
 | Indicator | Maximum points |
 |---|---:|
@@ -28,11 +28,11 @@ Vortex confirms directional movement when its VI+ / VI− spread agrees with the
 
 LOGOS adds four stages without changing DI direction authority: **Market Structure (35 points)** (DI gap, aligned spread velocity and acceleration), **Momentum (35 points)** (Vortex spread, velocity and acceleration), **Volatility (25 points)** (ATR quality plus Bollinger Bandwidth expansion), and **Price Action (25 points)** (Fractal alignment plus candle body/rejection-wick quality). The two directional stages receive the larger weights.
 
-The existing core + LOGOS system remains **470 raw points**, normalized together with the new engine below. LOGOS is a confluence heuristic, not a calibrated prediction model; compare results against a recorded sample before relying on it.\n\n## DIRECTION DOMINATOR — one averaged 200-point vote\n\nDIRECTION DOMINATOR is added **on top of** the existing 470-point system; none of the original indicator weights are reduced or redistributed. Its six sub-indicators—**Structure (45)**, **Pressure (40)**, **Expansion (35)**, **Momentum (30)**, **Pullback (25)**, and **Persistence (25)**—are normalized, signed, and averaged into one CALL/PUT vote worth up to 200 points. Opposing readings offset each other; WAIT readings count as neutral. The six sub-indicators are shown as diagnostics but are not six separate votes. The combined system is **670 raw points**, normalized to 0–100. The engine reports its own CALL/PUT comparison separately so disagreements are visible. The original DI leader remains the final signal-direction authority; the added engine does not silently rewrite that rule. These are confluence scores, not calibrated win probabilities or guarantees.
+The existing core + LOGOS system remains **470 raw points**. DI DOMINATOR adds 50 points, for **520** before the separate Direction Dominator vote. LOGOS is a confluence heuristic, not a calibrated prediction model; compare results against a recorded sample before relying on it.\n\n## DIRECTION DOMINATOR — one averaged 200-point vote\n\nDIRECTION DOMINATOR is added **on top of** the existing 470-point system; none of the original indicator weights are reduced or redistributed. Its six sub-indicators—**Structure (45)**, **Pressure (40)**, **Expansion (35)**, **Momentum (30)**, **Pullback (25)**, and **Persistence (25)**—are normalized, signed, and averaged into one CALL/PUT vote worth up to 200 points. Opposing readings offset each other; WAIT readings count as neutral. The six sub-indicators are shown as diagnostics but are not six separate votes. The combined system is **720 raw points**, normalized to 0–100. The engine reports its own CALL/PUT comparison separately so disagreements are visible. The original DI leader remains the final signal-direction authority; the added engine does not silently rewrite that rule. These are confluence scores, not calibrated win probabilities or guarantees.
 
 ## Score grades
 
-The raw 670-point total is normalized to a 0–100 displayed score:
+The raw 720-point total is normalized to a 0–100 displayed score:
 
 - 0–69: NOT STRONG
 - 70–74: GOOD
@@ -40,7 +40,7 @@ The raw 670-point total is normalized to a 0–100 displayed score:
 - 80–89: EXCELLENT
 - 90–100: DEVIL TRIGGER
 
-The original core and LOGOS votes plus Direction Dominator are normalized from 670 raw points to 100. The score measures indicator confluence, not a calibrated win probability or guarantee of profit.
+The original core and LOGOS votes plus DI DOMINATOR and Direction Dominator are normalized from 720 raw points to 100. The score measures indicator confluence, not a calibrated win probability or guarantee of profit.
 
 ## Candle quality and fakeout protection
 
