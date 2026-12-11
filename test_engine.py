@@ -11,6 +11,7 @@ def sample_values(**overrides):
         "di_velocity": 2.5, "di_acceleration": 1.5,
         "fractal_up_arrow": False, "fractal_down_arrow": True,
         "fractal_early_up_arrow": False, "fractal_early_down_arrow": False,
+        "fractal_last_arrow_side": "CALL", "fractal_last_arrow_age": 2,
         "aroon_up": 100.0, "aroon_down": 0.0, "aroon_spread_prev": 90.0,
         "osma_hist": 1.2, "osma_hist_prev": 0.8,
         "jaw": 1.0, "teeth": 2.0, "lips": 3.0,
@@ -168,11 +169,12 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
 
     def test_provisional_fractal_arrow_gets_zero_credit(self):
         result = self.evaluate(
+            fractal_last_arrow_side="WAIT", fractal_last_arrow_age=None,
             fractal_down_arrow=False, fractal_early_down_arrow=True,
             fractal_early_up_arrow=False,
         )
         vote = self.vote(result, "Fractal")
-        self.assertEqual(vote["direction"], "CALL")
+        self.assertEqual(vote["direction"], "WAIT")
         self.assertEqual(vote["points"], 0)
         self.assertEqual(vote["max_points"], 40)
 
