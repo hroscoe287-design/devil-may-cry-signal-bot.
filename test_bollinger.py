@@ -44,7 +44,7 @@ class BollingerJudgmentTests(unittest.TestCase):
         self.assertEqual(vote["max_points"], 15)
         self.assertEqual(vote["points"], 15.0)
         self.assertEqual(result["score_max"], 900)
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 645)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 900)
         self.assertLessEqual(result["score"], 100)
 
     def test_false_breakout_does_not_add_a_fourth_vote(self):
