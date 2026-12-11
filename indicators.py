@@ -267,6 +267,25 @@ def calculate(candles, tf):
     closed_df = df.iloc[:len(df) + closed_idx + 1].copy()
     up_arrow, down_arrow = fractals(closed_df, fractal_period)
     early_up_arrow, early_down_arrow = early_fractals(closed_df, fractal_period)
+    # Retain the newest fully confirmed pivot across closed history.
+    fractal_last_arrow_side = "WAIT"
+    fractal_last_arrow_age = None
+    if len(closed_df) >= (2 * fractal_period + 1):
+        highs = closed_df.high.astype(float).to_numpy()
+        lows = closed_df.low.astype(float).to_numpy()
+        for pivot_idx in range(fractal_period, len(closed_df) - fractal_period):
+            left = pivot_idx - fractal_period
+            right = pivot_idx + fractal_period + 1
+            high_window = highs[left:right]
+            low_window = lows[left:right]
+            is_up = highs[pivot_idx] == high_window.max() and (high_window == highs[pivot_idx]).sum() == 1
+            is_down = lows[pivot_idx] == low_window.min() and (low_window == lows[pivot_idx]).sum() == 1
+            if is_down:
+                fractal_last_arrow_side = "CALL"
+                fractal_last_arrow_age = len(closed_df) - 1 - pivot_idx
+            elif is_up:
+                fractal_last_arrow_side = "PUT"
+                fractal_last_arrow_age = len(closed_df) - 1 - pivot_idx
     q_open = float(df.open.iloc[closed_idx])
     q_high = float(df.high.iloc[closed_idx])
     q_low = float(df.low.iloc[closed_idx])
@@ -849,6 +868,8 @@ def calculate(candles, tf):
         "volatility_rapid": volatility_rapid,
         "fractal_up_arrow": up_arrow, "fractal_down_arrow": down_arrow,
         "fractal_early_up_arrow": early_up_arrow, "fractal_early_down_arrow": early_down_arrow,
+        "fractal_last_arrow_side": fractal_last_arrow_side,
+        "fractal_last_arrow_age": fractal_last_arrow_age,
         "fractal_period": fractal_period,
         "fractal_mapping": {"up_arrow": "PUT", "down_arrow": "CALL"},
         "candle_direction": direction, "candle_body_ratio": body_ratio, "candle_quality_timestamp": int(float(df.ts.iloc[closed_idx])),
