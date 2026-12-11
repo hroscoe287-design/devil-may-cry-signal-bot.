@@ -1,5 +1,5 @@
 class DMCSignalEngine:
-    """Independent 315-point core plus 100-point LOGOS confluence engine; displayed strength normalized to 100; signal-only."""
+    """Independent 350-point core plus 120-point LOGOS confluence engine; displayed strength normalized to 100; signal-only."""
 
     WEIGHTS = {
         "SUPREME DI VOTE": 110,
@@ -18,12 +18,12 @@ class DMCSignalEngine:
         "SUPREME FLOW DETECTOR": 0,
         "EMA": 0,
         "MACD": 0,
-        "LOGOS • MARKET STRUCTURE": 25,
-        "LOGOS • MOMENTUM": 25,
+        "LOGOS • MARKET STRUCTURE": 35,
+        "LOGOS • MOMENTUM": 35,
         "LOGOS • VOLATILITY": 25,
         "LOGOS • PRICE ACTION": 25,
     }
-    TOTAL_POINTS = 450
+    TOTAL_POINTS = 470
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -380,30 +380,30 @@ class DMCSignalEngine:
               f"velocity {'ALIGNED' if velocity_side == supreme_side else 'NOT ALIGNED'} | "
               f"opposes current DI leader {reversal_warning}")
 
-        # LOGOS: four separate 25-point review stages. They add confluence points,
+        # LOGOS: four review stages (35/35/25/25 = 120 points). They add confluence points,
         # but never change DI direction or bypass the existing candle-quality block.
-        logos_structure = 12.0 * self._clamp(abs(spread or 0.0) / 25.0)
+        logos_structure = 17.0 * self._clamp(abs(spread or 0.0) / 25.0)
         if velocity is not None and ((di_side == "CALL" and velocity > 0) or
                                      (di_side == "PUT" and velocity < 0)):
-            logos_structure += 8.0 * self._clamp(abs(float(velocity)) / 2.5)
+            logos_structure += 11.0 * self._clamp(abs(float(velocity)) / 2.5)
         if acceleration is not None and ((di_side == "CALL" and acceleration > 0) or
                                          (di_side == "PUT" and acceleration < 0)):
-            logos_structure += 5.0 * self._clamp(abs(float(acceleration)) / 1.5)
+            logos_structure += 7.0 * self._clamp(abs(float(acceleration)) / 1.5)
         award("LOGOS • MARKET STRUCTURE", di_side, logos_structure if di_side != "WAIT" else 0,
-              f"DI gap {abs(spread):.2f} | velocity {velocity} | acceleration {acceleration} | {logos_structure:.1f}/25")
+              f"DI gap {abs(spread):.2f} | velocity {velocity} | acceleration {acceleration} | {logos_structure:.1f}/35")
 
         vortex_velocity = v.get("vortex_velocity")
         vortex_acceleration = v.get("vortex_acceleration")
-        logos_momentum = 15.0 * self._clamp(abs(vortex_spread or 0.0) / 0.50)
+        logos_momentum = 21.0 * self._clamp(abs(vortex_spread or 0.0) / 0.50)
         if vortex_velocity is not None and ((di_side == "CALL" and vortex_velocity > 0) or
                                             (di_side == "PUT" and vortex_velocity < 0)):
-            logos_momentum += 6.0 * self._clamp(abs(float(vortex_velocity)) / 0.10)
+            logos_momentum += 8.0 * self._clamp(abs(float(vortex_velocity)) / 0.10)
         if vortex_acceleration is not None and ((di_side == "CALL" and vortex_acceleration > 0) or
                                                 (di_side == "PUT" and vortex_acceleration < 0)):
-            logos_momentum += 4.0 * self._clamp(abs(float(vortex_acceleration)) / 0.05)
-        logos_momentum = min(25.0, logos_momentum)
+            logos_momentum += 6.0 * self._clamp(abs(float(vortex_acceleration)) / 0.05)
+        logos_momentum = min(35.0, logos_momentum)
         award("LOGOS • MOMENTUM", di_side, logos_momentum if di_side != "WAIT" else 0,
-              f"Vortex spread {vortex_spread} | velocity {vortex_velocity} | acceleration {vortex_acceleration} | {logos_momentum:.1f}/25")
+              f"Vortex spread {vortex_spread} | velocity {vortex_velocity} | acceleration {vortex_acceleration} | {logos_momentum:.1f}/35")
 
         logos_volatility = (12.0 * self._clamp(atr_points / 20.0) +
                             13.0 * self._clamp(bbw_points / 15.0))
@@ -420,7 +420,7 @@ class DMCSignalEngine:
         award("LOGOS • PRICE ACTION", di_side, logos_pattern if di_side != "WAIT" else 0,
               f"Fractal {fractal_side} ({fractal_points}/40) | body {body_ratio:.2f} | opposing wick {wick_ratio:.2f} | {logos_pattern:.1f}/25")
 
-        # Preserve the 450-point budget; the DI line on top always owns direction.
+        # Preserve the 470-point budget; the DI line on top always owns direction.
         side = di_side
         raw_score = call if side == "CALL" else put if side == "PUT" else 0.0
         raw_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
@@ -460,7 +460,7 @@ class DMCSignalEngine:
         if signal == "WAIT" and blocked:
             reason = "WAIT: candle-quality/fakeout protection blocked this setup; score remains informational"
         elif signal == "WAIT":
-            reason = f"WAIT: leading side has {score}/100 strength ({raw_score}/450 raw points); minimum threshold is {signal_threshold}"
+            reason = f"WAIT: leading side has {score}/100 strength ({raw_score}/470 raw points); minimum threshold is {signal_threshold}"
         else:
             reason = f"{sum(1 for vote in votes if vote['direction'] == side)}/3 active indicators favor {side}"
 
