@@ -329,7 +329,7 @@ button{background:#a51f2a;font-weight:bold;margin-top:10px;cursor:pointer}.gener
 <div class="metric" style="margin:10px 0"><span class="muted">CANDLE QUALITY • BODY / REJECTION WICK</span><strong id="candleQuality">—</strong><span class="muted" id="candleQualityDetail">Waiting for candle analysis</span></div>
 <div class="metric" style="margin:10px 0;border-color:#2f8d66"><span class="muted">JUDGMENT DIRECTION • DI PRIMARY</span><strong id="diAuthority" style="font-size:20px;color:#4fe08b">WAITING</strong><span class="muted" id="diProjection">Measuring crossover strength and continuation</span></div>
 <p id="reason" class="muted">Waiting for live market data.</p><button class="generate" id="generate" onclick="generate()">⚔ GENERATE SIGNAL</button>
-<p class="muted" id="result"></p><div class="metric" style="margin-top:12px"><b>GENERATE ANALYSIS CHECKLIST</b><div id="analysisChecklist" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to inspect every scored component against the selected market and timeframe.</span></div></div></div>
+<p class="muted" id="result"></p><div class="metric" style="margin:12px 0;border-color:#b37a31"><b>FUTURE SIGHT • LAST 12 COMPLETED CANDLES • SIX VOTES</b><div id="futureSightAnalysis" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to run Future Sight on the latest 12 real broker candles.</span></div></div><div class="metric" style="margin-top:12px"><b>GENERATE ANALYSIS CHECKLIST</b><div id="analysisChecklist" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to inspect every scored component against the selected market and timeframe.</span></div></div></div>
 <div class="panel chart-panel"><b>LIVE PRICE CHART • REAL POCKET OPTION CANDLES</b><div class="chart-legend"><span class="legend-buy">▲ BUY fractal = lower pivot</span><span class="legend-sell">▼ SELL fractal = upper pivot</span></div><div id="priceChart" class="chart"></div><div class="chart-divider"></div><b>DI DIRECTIONAL LINES • +DI / −DI</b><div class="chart-legend"><span class="legend-buy">+DI • bullish pressure</span><span class="legend-sell">−DI • bearish pressure</span></div><div id="diChart" class="chart di-chart"></div><p class="muted" id="chartStatus">Waiting for real broker candles…</p></div>
 <div class="panel"><b>INDICATOR CONFLUENCE</b><div id="indicators" class="grid" style="margin-top:12px"></div><div id="scoreBreakdown" style="margin-top:14px"></div></div>
 <div class="panel"><b>LIVE FEED STATUS</b><p id="status" class="muted">Connecting…</p></div>
@@ -385,11 +385,21 @@ async function generate(){
  const b=document.getElementById('generate');b.disabled=true;b.textContent='CHECKING INDICATORS…';
  document.getElementById('analysisChecklist').innerHTML='<span class="muted">Reading live candles, selected timeframe, DI, fractals and every confirmation indicator…</span>';
  try{const r=await fetch('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}}).then(x=>x.json());
- renderSignal(r);renderAnalysisChecklist(r);document.getElementById("result").textContent=r.candle_count+" candles • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
+ renderSignal(r);renderAnalysisChecklist(r);renderFutureSight(r.future_sight||{});document.getElementById("result").textContent=r.candle_count+" candles • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
  }catch(e){document.getElementById('analysisChecklist').textContent='Checklist unavailable: '+e.message;document.getElementById('result').textContent='Could not generate: '+e.message}
  finally{b.disabled=false;b.textContent='⚔ GENERATE SIGNAL'}
 }
 function escapeChecklist(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+
+function renderFutureSight(fs){
+ const host=document.getElementById('futureSightAnalysis');if(!host)return;
+ const specs=[['Candle dominance','dominance'],['Momentum acceleration','momentum_acceleration'],['Swing structure','swing_structure'],['Wick rejection','wick_rejection'],['Breakout pressure','breakout_pressure'],['Reversal / continuation','reversal_continuation']];
+ const used=Number(fs.candles_used||0),ready=!!fs.ready;
+ const color=d=>d==='CALL'?'#4fe08b':d==='PUT'?'#ff5964':'#ffd36a';
+ const rows=specs.map(([label,key])=>{const score=Number(fs[key]||0),direction=score>=0.12?'CALL':score<=-0.12?'PUT':'WAIT';const points=direction==='WAIT'?0:(30*Math.min(1,Math.abs(score))).toFixed(1);return '<div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #343540"><span>'+label+'<div class="muted">Reading '+score.toFixed(3)+'</div></span><b style="color:'+color(direction)+';white-space:nowrap">'+direction+' • '+points+'/30</b></div>';}).join('');
+ host.innerHTML='<div style="font-weight:bold;color:'+(ready?'#4fe08b':'#ffd36a')+';margin-bottom:8px">'+(ready?'12/12 COMPLETED CANDLES ANALYZED':'WAITING • '+used+'/12 COMPLETED CANDLES')+'</div>'+rows+'<div class="muted" style="margin-top:8px">'+(fs.status||'Six independent directional readings; neutral readings do not favor either side.')+'</div>';
+}
+
 function renderAnalysisChecklist(r){
  const rows=r.analysis_checklist||[];const host=document.getElementById('analysisChecklist');
  if(!rows.length){host.textContent='No checklist data returned. Verify live candle history.';return;}
