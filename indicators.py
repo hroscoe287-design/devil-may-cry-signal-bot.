@@ -218,7 +218,7 @@ def calculate(candles, tf):
         "future_sight_ready": future_sight["ready"]})
     if available < required_candles:
         return {"ready": False,
-            "reason": f"Waiting for {required_candles} real candles for full Dante judgment; Future Sight independently reads 12 completed candles ({future_sight['candles_used']}/12)",
+            "reason": f"Waiting for {required_candles} real candles for full Dante judgment; Future Sight independently reads 30 completed candles ({future_sight['candles_used']}/30)",
             "values": settings}
     df = pd.DataFrame(candles)
     c = df.close.astype(float)
@@ -756,7 +756,7 @@ def calculate(candles, tf):
     else:
         supreme_stage = "SEPARATION STALLING"
 
-    # Future Sight is calculated independently from the latest 12 completed real candles.
+    # Future Sight is calculated independently from the latest 30 completed real candles.
     future_sight = calculate_future_sight(candles, selected_tf_seconds)
 
     return {"ready": True, "values": {
