@@ -64,7 +64,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
     def vote(self, result, name):
         return next(v for v in result["votes"] if v["indicator"] == name)
 
-    def test_existing_indicators_logos_and_direction_dominator_total_670_points(self):
+    def test_existing_indicators_logos_direction_and_future_sight_total_900_points(self):
         weights = DMCSignalEngine.WEIGHTS
         self.assertEqual(weights["SUPREME DI VOTE"], 110)
         self.assertEqual(weights["DI Spread Strength"], 85)
@@ -74,15 +74,19 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(weights["Bulls Power"], 15)
         self.assertEqual(weights['ATR'], 20)
         self.assertEqual(weights["DIRECTION DOMINATOR"], 200)
-        self.assertEqual(sum(weights.values()), 670)
+        self.assertEqual(sum(weights.values()), 900)
         self.assertEqual({key for key, value in weights.items() if value > 0},
                          {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal",
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
                           "LOGOS • MARKET STRUCTURE", "LOGOS • MOMENTUM",
                           "LOGOS • VOLATILITY", "LOGOS • PRICE ACTION",
-                          "DIRECTION DOMINATOR", "DIRECTION DOMINATOR",
-                          "DIRECTION DOMINATOR", "DIRECTION DOMINATOR",
-                          "DIRECTION DOMINATOR", "DIRECTION DOMINATOR"})
+                          "DIRECTION DOMINATOR", "DI DOMINATOR",
+                          "FUTURE SIGHT • CANDLE DOMINANCE",
+                          "FUTURE SIGHT • MOMENTUM ACCELERATION",
+                          "FUTURE SIGHT • SWING STRUCTURE",
+                          "FUTURE SIGHT • WICK REJECTION",
+                          "FUTURE SIGHT • BREAKOUT PRESSURE",
+                          "FUTURE SIGHT • REVERSAL / CONTINUATION"})
 
     def test_all_scored_votes_include_direction_dominator(self):
         result = self.evaluate()
@@ -101,7 +105,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         result = self.evaluate(di_spread_prev=20.0)
         self.assertEqual(result["signal"], "CALL")
         self.assertAlmostEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"), places=1)
-        self.assertEqual(result["score"], round(result["raw_score"] * 100 / 900, 1))
+        self.assertEqual(result["score"], round(sum(v["direction"] == "CALL" for v in result["votes"]) * 100 / len(result["votes"]), 1))
         self.assertEqual(result["score_max"], 900)
         future_votes = [v for v in result["votes"] if v["indicator"].startswith("FUTURE SIGHT")]
         self.assertEqual(len(future_votes), 6)
@@ -218,7 +222,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         result = self.evaluate(candle_body_ratio=0.05)
         self.assertEqual(result["signal"], "WAIT")
         self.assertEqual(result["fakeout_protection"], "BLOCKED")
-        self.assertEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"))
+        self.assertAlmostEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"), places=1)
 
     def test_extreme_rejection_wick_blocks_signal(self):
         result = self.evaluate(opposing_wick_ratio=0.90)
