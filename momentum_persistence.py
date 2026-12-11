@@ -56,9 +56,10 @@ class MomentumPersistence:
         # A diagnostic score is not an eligible Dante vote until a fresh,
         # confirmed DI-crossover + fractal event exists on this candle.
         last=len(df)-1
-        if len(df)<30:
-            return {"trigger":False,"direction":None,"mpi":None,"regime_hit_rate":None,
-                    "take":False,"components":None,"status":"WARMING UP"}
+        if len(df)==0:
+            return {"trigger":False,"direction":None,"mpi":0.0,"regime_hit_rate":None,
+                    "take":False,"components":{k:0.0 for k in COMPONENTS},
+                    "status":"NO CLOSED CANDLES • MPI DISPLAYED AS 0.0 UNTIL REAL HISTORY ARRIVES"}
         plus,minus,_=dmi(df,self.di_period,self.adx_smooth)
         if pd.isna(plus.iloc[-1]) or pd.isna(minus.iloc[-1]):
             return {"trigger":False,"direction":None,"mpi":0.0,"regime_hit_rate":None,
