@@ -506,13 +506,17 @@ class DMCSignalEngine:
         pullback_side = signed_side(williams_delta)
         candle_side = v.get("candle_direction", "WAIT")
         pullback_alignment = 1.0 if candle_side == pullback_side else 0.55
+        extreme_exit = bool(
+            williams_before is not None and williams_now is not None and (
+                (float(williams_before) <= -80 and float(williams_now) > -80) or
+                (float(williams_before) >= -20 and float(williams_now) < -20)
+            )
+        )
         pullback_recovery = (
             (0.65 * norm_abs(williams_delta, 12.0) +
-             0.35 * (1.0 if ((williams_before is not None and williams_now is not None and
-                             ((float(williams_before) <= -80 and float(williams_now) > -80) or
-                              (float(williams_before) >= -20 and float(williams_now) < -20))) else 0.0))
-            * pullback_alignment
-        ) if pullback_side != "WAIT" else 0.0
+             0.35 * (1.0 if extreme_exit else 0.0)) * pullback_alignment
+            if pullback_side != "WAIT" else 0.0
+        )
         pullback_points = 25.0 * pullback_recovery
         award("DIRECTION DOMINATOR • PULLBACK", pullback_side, pullback_points,
               f"Williams %R {williams_before} → {williams_now} | candle {candle_side} | "
