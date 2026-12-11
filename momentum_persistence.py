@@ -14,21 +14,31 @@ def _rsi(close,n=14):
     return (100-100/(1+up/dn.replace(0,np.nan))).fillna(50)
 
 def components(df,d,di_period=14,adx_smooth=7,ema_n=21):
+    """Return six continuously normalized directional-strength readings (0..1)."""
     o,h,l,c=df["open"],df["high"],df["low"],df["close"]
-    plus,minus,adx=dmi(df,di_period,adx_smooth); atr14=_atr(df,14).replace(0,np.nan)
-    net=(c-c.shift(10))*d; path=c.diff().abs().rolling(10).sum().replace(0,np.nan)
-    efficiency=(net/path).clip(0,1)
-    adx_rising=((adx-adx.shift(3))/2).clip(0,1)*(adx<45)
-    spread=(plus-minus)*d; di_expansion=((spread-spread.shift(3))/5).clip(0,1)
+    plus,minus,adx=dmi(df,di_period,adx_smooth)
+    atr14=_atr(df,14).replace(0,np.nan)
+    net=(c-c.shift(10))*d
+    path=c.diff().abs().rolling(10,min_periods=5).sum().replace(0,np.nan)
+    efficiency=(net/path).clip(0,1).div(0.35).clip(0,1)
+    adx_change=adx-adx.shift(3)
+    adx_rising=(adx_change/6.0).clip(0,1)*(1-(adx-35).clip(0,20)/20).clip(0,1)
+    spread=(plus-minus)*d
+    di_expansion=((spread-spread.shift(3))/3.0).clip(0,1)
     rng=(h-l).replace(0,np.nan)
-    close_power=((((c-l)-(h-c))/rng).rolling(3).mean()*d).clip(0,1)
-    vol_expansion=(((_atr(df,5)/_atr(df,20).replace(0,np.nan))-.9)/.4).clip(0,1)
-    rs=_rsi(c); rsi_dir=rs if d>0 else 100-rs
-    room_rsi=1-((rsi_dir-60)/15).clip(0,1)
-    stretch=(c-c.ewm(span=ema_n,adjust=False).mean())/atr14*d
-    room_ema=1-((stretch-1.5)/1.5).clip(0,1); room=(room_rsi+room_ema)/2
-    return pd.DataFrame(dict(efficiency=efficiency,adx_rising=adx_rising,di_expansion=di_expansion,
-      close_power=close_power,vol_expansion=vol_expansion,room=room)).fillna(0.0)
+    close_location=((2*c-h-l)/rng).clip(-1,1)*d
+    close_power=((close_location.rolling(3,min_periods=1).mean()+1)/2).clip(0,1)
+    vol_ratio=_atr(df,5)/_atr(df,20).replace(0,np.nan)
+    vol_expansion=((vol_ratio-0.70)/0.80).clip(0,1)
+    rs=_rsi(c)
+    rsi_dir=rs if d>0 else 100-rs
+    room_rsi=(1-(rsi_dir-55).abs()/45).clip(0,1)
+    stretch=((c-c.ewm(span=ema_n,adjust=False).mean())/atr14*d).abs()
+    room_ema=(1-stretch/3.0).clip(0,1)
+    room=(room_rsi+room_ema)/2
+    return pd.DataFrame(dict(efficiency=efficiency,adx_rising=adx_rising,
+      di_expansion=di_expansion,close_power=close_power,
+      vol_expansion=vol_expansion,room=room)).replace([np.inf,-np.inf],np.nan).fillna(0.0)
 
 def mpi_for_events(df,ev,di_period=14,adx_smooth=7):
     comp={1:components(df,1,di_period,adx_smooth),-1:components(df,-1,di_period,adx_smooth)}
