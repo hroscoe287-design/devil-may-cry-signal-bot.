@@ -22,8 +22,14 @@ class DMCSignalEngine:
         "LOGOS • MOMENTUM": 35,
         "LOGOS • VOLATILITY": 25,
         "LOGOS • PRICE ACTION": 25,
+        "DIRECTION DOMINATOR • STRUCTURE": 45,
+        "DIRECTION DOMINATOR • PRESSURE": 40,
+        "DIRECTION DOMINATOR • EXPANSION": 35,
+        "DIRECTION DOMINATOR • MOMENTUM": 30,
+        "DIRECTION DOMINATOR • PULLBACK": 25,
+        "DIRECTION DOMINATOR • PERSISTENCE": 25,
     }
-    TOTAL_POINTS = 470
+    TOTAL_POINTS = 670
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -420,7 +426,121 @@ class DMCSignalEngine:
         award("LOGOS • PRICE ACTION", di_side, logos_pattern if di_side != "WAIT" else 0,
               f"Fractal {fractal_side} ({fractal_points}/40) | body {body_ratio:.2f} | opposing wick {wick_ratio:.2f} | {logos_pattern:.1f}/25")
 
-        # Preserve the 470-point budget; the DI line on top always owns direction.
+        # DIRECTION DOMINATOR: an additional 200-point directional analysis engine.
+        # Its six independent sub-scores are additive; existing indicator weights remain untouched.
+        def signed_side(value):
+            try:
+                n = float(value)
+            except (TypeError, ValueError):
+                return "WAIT"
+            return "CALL" if n > 0 else "PUT" if n < 0 else "WAIT"
+
+        def norm_abs(value, scale):
+            try:
+                return self._clamp(abs(float(value)) / max(1e-9, float(scale)))
+            except (TypeError, ValueError):
+                return 0.0
+
+        ema9, ema21 = v.get("ema9"), v.get("ema21")
+        last_price = v.get("price")
+        atr_now = float(v.get("atr") or 0.0)
+        ema_gap = (float(ema9) - float(ema21)) if ema9 is not None and ema21 is not None else None
+        structure_side = signed_side(ema_gap)
+        structure_strength = (
+            0.65 * norm_abs(ema_gap, max(atr_now * 0.35, abs(float(last_price or 0)) * 0.000001)) +
+            0.35 * (1.0 if last_price is not None and ema21 is not None and
+                    ((structure_side == "CALL" and float(last_price) > float(ema21)) or
+                     (structure_side == "PUT" and float(last_price) < float(ema21))) else 0.0)
+        ) if structure_side != "WAIT" else 0.0
+        structure_points = 45.0 * structure_strength
+        award("DIRECTION DOMINATOR • STRUCTURE", structure_side, structure_points,
+              f"EMA9 {ema9} vs EMA21 {ema21} | price {last_price} | ATR {atr_now} | "
+              f"trend structure {structure_strength:.2f} • {structure_points:.1f}/45")
+
+        bulls_now, bulls_before = v.get("bulls_power"), v.get("bulls_power_prev")
+        candle_pressure = v.get("supreme_candle_pressure")
+        pressure_signal = (
+            0.55 * (float(bulls_now) if bulls_now is not None else 0.0) +
+            0.45 * (float(candle_pressure) if candle_pressure is not None else 0.0) *
+            max(atr_now, 1e-9)
+        )
+        pressure_side = signed_side(pressure_signal)
+        pressure_strength = (
+            0.60 * norm_abs(bulls_now, max(atr_now * 0.35, 1e-9)) +
+            0.40 * self._clamp(abs(float(candle_pressure or 0.0)))
+        ) if pressure_side != "WAIT" else 0.0
+        pressure_points = 40.0 * pressure_strength
+        award("DIRECTION DOMINATOR • PRESSURE", pressure_side, pressure_points,
+              f"Bulls Power {bulls_now} (previous {bulls_before}) | candle pressure {candle_pressure} | "
+              f"pressure side {pressure_side} • {pressure_points:.1f}/40")
+
+        roc_value = v.get("supreme_roc")
+        expansion_side = signed_side(roc_value)
+        atr_quality = self._clamp((float(v.get("atr_expansion_ratio", 1.0) or 1.0) - 0.85) / 0.75)
+        bandwidth_quality = self._clamp(float(v.get("bbw_slope_pct") or 0.0) / 5.0)
+        expansion_strength = (0.50 * norm_abs(roc_value, max(float(v.get("supreme_roc_scale") or 0.02), 0.02)) +
+                              0.25 * atr_quality + 0.25 * bandwidth_quality)
+        expansion_points = 35.0 * expansion_strength if expansion_side != "WAIT" else 0.0
+        award("DIRECTION DOMINATOR • EXPANSION", expansion_side, expansion_points,
+              f"Price ROC {roc_value} | ATR expansion x{v.get('atr_expansion_ratio')} | "
+              f"BBW slope {v.get('bbw_slope_pct')} | {expansion_points:.1f}/35")
+
+        vortex_velocity_now = v.get("vortex_velocity")
+        vortex_accel_now = v.get("vortex_acceleration")
+        di_velocity_now = v.get("di_velocity")
+        momentum_blend = (
+            0.40 * float(vortex_velocity_now or 0.0) / 0.10 +
+            0.25 * float(vortex_accel_now or 0.0) / 0.05 +
+            0.35 * float(di_velocity_now or 0.0) / 2.5
+        )
+        momentum_side = signed_side(momentum_blend)
+        momentum_strength = self._clamp(abs(momentum_blend))
+        momentum_points = 30.0 * momentum_strength if momentum_side != "WAIT" else 0.0
+        award("DIRECTION DOMINATOR • MOMENTUM", momentum_side, momentum_points,
+              f"Vortex velocity {vortex_velocity_now} | acceleration {vortex_accel_now} | "
+              f"DI velocity {di_velocity_now} | {momentum_points:.1f}/30")
+
+        williams_now, williams_before = v.get("williams_r"), v.get("williams_r_prev")
+        williams_delta = (float(williams_now) - float(williams_before)
+                          if williams_now is not None and williams_before is not None else None)
+        pullback_side = signed_side(williams_delta)
+        candle_side = v.get("candle_direction", "WAIT")
+        pullback_alignment = 1.0 if candle_side == pullback_side else 0.55
+        pullback_recovery = (
+            (0.65 * norm_abs(williams_delta, 12.0) +
+             0.35 * (1.0 if ((williams_before is not None and williams_now is not None and
+                             ((float(williams_before) <= -80 and float(williams_now) > -80) or
+                              (float(williams_before) >= -20 and float(williams_now) < -20))) else 0.0))
+            * pullback_alignment
+        ) if pullback_side != "WAIT" else 0.0
+        pullback_points = 25.0 * pullback_recovery
+        award("DIRECTION DOMINATOR • PULLBACK", pullback_side, pullback_points,
+              f"Williams %R {williams_before} → {williams_now} | candle {candle_side} | "
+              f"recovery {pullback_recovery:.2f} • {pullback_points:.1f}/25")
+
+        persistence_value = v.get("supreme_persistence")
+        if persistence_value is None:
+            persistence_value = v.get("flow_side") if v.get("flow_side") in ("CALL", "PUT") else 0.0
+            persistence_signed = 1.0 if persistence_value == "CALL" else -1.0 if persistence_value == "PUT" else 0.0
+        else:
+            persistence_signed = float(persistence_value)
+        persistence_side = signed_side(persistence_signed)
+        efficiency = self._clamp(float(v.get("flow_efficiency_ratio") or 0.0) / 0.60)
+        persistence_strength = (0.65 * self._clamp(abs(persistence_signed)) + 0.35 * efficiency)
+        persistence_points = 25.0 * persistence_strength if persistence_side != "WAIT" else 0.0
+        award("DIRECTION DOMINATOR • PERSISTENCE", persistence_side, persistence_points,
+              f"Price/DI persistence {persistence_value} | efficiency ratio {v.get('flow_efficiency_ratio')} | "
+              f"{persistence_points:.1f}/25")
+
+        # Preserve the original DI-led final signal rule; the new engine adds its own
+        # directional votes and can disagree visibly without silently changing the old rule.
+        dd_votes = [x for x in votes if x["indicator"].startswith("DIRECTION DOMINATOR")]
+        dd_call = sum(x["points"] for x in dd_votes if x["direction"] == "CALL")
+        dd_put = sum(x["points"] for x in dd_votes if x["direction"] == "PUT")
+        dd_side = "CALL" if dd_call > dd_put else "PUT" if dd_put > dd_call else "WAIT"
+        dd_score = max(dd_call, dd_put)
+
+        # Preserve the 670-point budget; the DI line on top always owns direction.
         side = di_side
         raw_score = call if side == "CALL" else put if side == "PUT" else 0.0
         raw_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS), 1)
@@ -476,6 +596,7 @@ class DMCSignalEngine:
             "di_widening": widening_di, "wide_x": bool(wide_x),
             "fractal_confirms_di": fractal_agrees,
             "score": score, "confidence": confidence,
+            "direction_dominator": {"signal": dd_side, "call_points": round(dd_call, 1), "put_points": round(dd_put, 1), "score": round(dd_score, 1), "max_points": 200},
             "score_label": ("DEVIL TRIGGER" if score >= 90 else "EXCELLENT" if score >= 80 else
                             "GREAT" if score >= 75 else "GOOD" if score >= 70 else "SHAKY"),
             "raw_score": raw_score, "score_max": self.TOTAL_POINTS,
