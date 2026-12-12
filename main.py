@@ -192,15 +192,16 @@ def evaluate_persistence(snapshot=None):
         result = persistence_model.evaluate_latest(frame)
         live_frame = pd.DataFrame(snapshot, columns=["open", "high", "low", "close"]).astype(float).reset_index(drop=True)
         live_result = persistence_model.evaluate_latest(live_frame) if len(live_frame) else result
+        closed_direction = result.get("direction")
         live_mpi = float(live_result.get("mpi") or 0.0)
-        live_direction = live_result.get("direction") or result.get("direction")
+        live_direction = live_result.get("direction") or closed_direction
         result["mpi"] = round(max(0.0, min(100.0, live_mpi)), 1)
         result["components"] = live_result.get("components") or result.get("components")
         result["direction"] = live_direction
         # Never let a forming candle create a confirmed trigger. The gate can
         # only pass when the closed-candle setup is confirmed and live MPI agrees.
         result["take"] = bool(
-            result.get("trigger") and live_direction == result.get("direction")
+            result.get("trigger") and live_direction == closed_direction
             and live_mpi >= persistence_model.mpi_threshold
             and (result.get("regime_hit_rate") is None
                  or result.get("regime_hit_rate") >= persistence_model.regime_min)
