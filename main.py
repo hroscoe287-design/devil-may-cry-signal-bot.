@@ -465,13 +465,16 @@ async function apply(){
  if(r.ok!==true){alert(r.error||'Could not apply selection');return}
  document.getElementById('result').textContent='Loading selected market history…';
 }
+let generating=false;
 async function generate(){
+ if(generating)return;
+ generating=true;
  const b=document.getElementById('generate');b.disabled=true;b.textContent='CHECKING INDICATORS…';
  document.getElementById('analysisChecklist').innerHTML='<span class="muted">Reading live candles, selected timeframe, DI, fractals and every confirmation indicator…</span>';
  try{const r=await fetch('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}}).then(x=>x.json());
- renderSignal(r);renderAnalysisChecklist(r);renderFutureSight(r.future_sight||{});renderPersistence(r.momentum_persistence||{});updateCharts(r.candles||[],r);await poll();document.getElementById("result").textContent=r.candle_count+" candles • refreshed "+new Date((r.generated_at||Date.now()/1000)*1000).toLocaleTimeString()+" • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
+ if(!r||typeof r!=='object'||r.detail){throw new Error(r?.detail||'Invalid analysis response')}renderSignal(r);renderAnalysisChecklist(r);renderFutureSight(r.future_sight||{});renderPersistence(r.momentum_persistence||{});updateCharts(r.candles||[],r);document.getElementById("result").textContent=r.candle_count+" candles • refreshed "+new Date((r.generated_at||Date.now()/1000)*1000).toLocaleTimeString()+" • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
  }catch(e){document.getElementById('analysisChecklist').textContent='Checklist unavailable: '+e.message;document.getElementById('result').textContent='Could not generate: '+e.message}
- finally{b.disabled=false;b.textContent='⚔ GENERATE SIGNAL'}
+ finally{generating=false;b.disabled=false;b.textContent='⚔ GENERATE SIGNAL'}
 }
 function escapeChecklist(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 
@@ -537,6 +540,7 @@ function renderSignal(s){
  document.getElementById('reason').textContent=s.reason||'';
 }
 async function poll(){
+ if(generating)return;
  const [s,h]=await Promise.all([fetch('/api/state').then(r=>r.json()),fetch('/api/health').then(r=>r.json())]);
  renderSignal({...s.signal,asset:s.asset,timeframe:s.timeframe});renderPersistence(s.persistence||{});
  updateCharts(s.candles||[],s.signal||{});
