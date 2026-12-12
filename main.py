@@ -448,7 +448,7 @@ async function generate(){
  const b=document.getElementById('generate');b.disabled=true;b.textContent='CHECKING INDICATORS…';
  document.getElementById('analysisChecklist').innerHTML='<span class="muted">Reading live candles, selected timeframe, DI, fractals and every confirmation indicator…</span>';
  try{const r=await fetch('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}}).then(x=>x.json());
- renderSignal(r);renderAnalysisChecklist(r);renderFutureSight(r.future_sight||{});renderPersistence(r.momentum_persistence||{});document.getElementById("result").textContent=r.candle_count+" candles • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
+ renderSignal(r);renderAnalysisChecklist(r);renderFutureSight(r.future_sight||{});renderPersistence(r.momentum_persistence||{});updateCharts(r.candles||[],r);await poll();document.getElementById("result").textContent=r.candle_count+" candles • refreshed "+new Date((r.generated_at||Date.now()/1000)*1000).toLocaleTimeString()+" • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
  }catch(e){document.getElementById('analysisChecklist').textContent='Checklist unavailable: '+e.message;document.getElementById('result').textContent='Could not generate: '+e.message}
  finally{b.disabled=false;b.textContent='⚔ GENERATE SIGNAL'}
 }
