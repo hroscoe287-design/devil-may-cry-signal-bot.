@@ -166,13 +166,15 @@ def on_tick(asset, price, ts):
     builder.update(price, ts)
     refresh()
 
-def evaluate_persistence():
+def evaluate_persistence(snapshot=None):
+    # Reuse the exact candle snapshot used by refresh() so MPI and the
+    # indicator engine cannot report values from different ticks.
+    snapshot = builder.snapshot() if snapshot is None else snapshot
     # Use broker candle timestamps first; if timestamp alignment yields no
     # closed bars, fall back to the ordered history excluding its newest bucket.
     # This prevents a broker timestamp/timeframe offset from silently feeding
     # an empty frame (which made every MPI component display 0%).
     seconds = TIMEFRAMES[state["timeframe"]]
-    snapshot = builder.snapshot()
     now_bucket = int(time.time() // seconds) * seconds
     closed = [x for x in snapshot
               if int(x.get("ts", 0)) + seconds <= now_bucket]
@@ -203,10 +205,12 @@ def evaluate_persistence():
 
 
 def refresh():
-    result = calculate(builder.snapshot(), TIMEFRAMES[state["timeframe"]])
+    # One immutable snapshot per refresh keeps all displayed scores aligned.
+    snapshot = builder.snapshot()
+    result = calculate(snapshot, TIMEFRAMES[state["timeframe"]])
     if result.get("ready"):
         state["indicators"] = result["values"]
-        state["persistence"] = evaluate_persistence()
+        state["persistence"] = evaluate_persistence(snapshot)
         evaluated = engine.evaluate(result, state["persistence"])
         state["signal"] = evaluated if isinstance(evaluated, dict) else {
             "signal": "WAIT", "score": 0, "confidence": 0,
@@ -227,7 +231,7 @@ def refresh():
         # Keep the selected timeframe's exact Aroon/OsMA settings visible while
         # real broker history is warming up; never substitute shorter periods.
         state["indicators"] = result.get("values", {})
-        state["persistence"] = evaluate_persistence()
+        state["persistence"] = evaluate_persistence(snapshot)
         state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
                            "reason": result.get("reason", "Waiting for candle history"), "votes": [],
                            "automatic_execution": False, "mode": "SIGNAL_ONLY"}
@@ -310,6 +314,7 @@ async def generate():
     }
     return {
         **signal_result, "momentum_persistence": state.get("persistence", {}),
+        "indicators": values, "candles": candles[-120:],
         "persistence_gate_enabled": USE_PERSISTENCE_GATE,
         "asset": state["asset"], "timeframe": state["timeframe"],
         "price": state["price"], "candle_count": len(candles),
