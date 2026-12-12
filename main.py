@@ -292,8 +292,9 @@ async def api_state():
 
 @app.post("/api/generate")
 async def generate():
-    # Recalculate once from the latest real broker candles for the selected market/timeframe.
-    refresh()
+    # The live feed already refreshes indicators on every real tick/history update.
+    # Reuse that current snapshot instead of running a duplicate full calculation
+    # inside the button request, which can stall the browser while indicators recalculate.
     signal_result = dict(state["signal"])
     values = state.get("indicators", {})
     candles = builder.snapshot()
