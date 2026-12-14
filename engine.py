@@ -31,8 +31,9 @@ class DMCSignalEngine:
         "FUTURE SIGHT • BREAKOUT PRESSURE": 30,
         "FUTURE SIGHT • REVERSAL / CONTINUATION": 30,
         "MOMENTUM PERSISTENCE": 60,
+        "DI FRACTAL CONTINUATION AI": 60,
     }
-    TOTAL_POINTS = 960
+    TOTAL_POINTS = 1020
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -612,6 +613,25 @@ class DMCSignalEngine:
               f"take={bool(persistence.get('take'))} • "
               f"regime hit rate={persistence.get('regime_hit_rate')} • "
               "live MPI diagnostic scored only in agreement with DI; not a win probability")
+
+        # DI FRACTAL CONTINUATION AI: its own additive 60-point allocation.
+        # The learned model's output is supplied by the candle-analysis layer;
+        # until a trained-model verdict is available this vote stays WAIT (0/60).
+        ai = v.get("di_fractal_ai", {}) or {}
+        ai_side = ai.get("direction") if ai.get("trigger") else "WAIT"
+        if ai_side not in ("CALL", "PUT") or ai_side != di_side:
+            ai_side = "WAIT"
+        try:
+            ai_probability = float(ai.get("p_continue") or 0.0)
+        except (TypeError, ValueError):
+            ai_probability = 0.0
+        ai_points = (60.0 * self._clamp(ai_probability)
+                     if ai_side in ("CALL", "PUT") and ai.get("take") else 0.0)
+        award("DI FRACTAL CONTINUATION AI", ai_side, ai_points,
+              f"learned DI-crossover + confirmed-fractal continuation probability "
+              f"{ai_probability:.1%} • {ai_points:.1f}/60 • "
+              f"trigger={bool(ai.get('trigger'))} • take={bool(ai.get('take'))} • "
+              f"{ai.get('status', 'model verdict unavailable')}")
 
         # FINAL JUDGMENT: count each active indicator's directional vote.
         # The consensus score is the share of active indicators backing the winner.
