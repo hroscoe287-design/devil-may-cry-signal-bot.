@@ -75,7 +75,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(weights["Bulls Power"], 15)
         self.assertEqual(weights['ATR'], 20)
         self.assertEqual(weights["DIRECTION DOMINATOR"], 200)
-        self.assertEqual(sum(weights.values()), 900)
+        self.assertEqual(sum(weights.values()), 960)
         self.assertEqual({key for key, value in weights.items() if value > 0},
                          {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal",
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
@@ -87,7 +87,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "FUTURE SIGHT • SWING STRUCTURE",
                           "FUTURE SIGHT • WICK REJECTION",
                           "FUTURE SIGHT • BREAKOUT PRESSURE",
-                          "FUTURE SIGHT • REVERSAL / CONTINUATION"})
+                          "FUTURE SIGHT • REVERSAL / CONTINUATION", "MOMENTUM PERSISTENCE"})
 
     def test_all_scored_votes_include_direction_dominator(self):
         result = self.evaluate()
@@ -102,8 +102,8 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "FUTURE SIGHT • SWING STRUCTURE",
                           "FUTURE SIGHT • WICK REJECTION",
                           "FUTURE SIGHT • BREAKOUT PRESSURE",
-                          "FUTURE SIGHT • REVERSAL / CONTINUATION"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 900)
+                          "FUTURE SIGHT • REVERSAL / CONTINUATION", "MOMENTUM PERSISTENCE"})
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 960)
         self.assertEqual(sum(v["indicator"] == "DIRECTION DOMINATOR" for v in result["votes"]), 1)
 
     def test_full_aligned_setup_normalizes_to_100(self):
@@ -111,7 +111,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(result["signal"], "CALL")
         self.assertAlmostEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"), places=1)
         self.assertEqual(result["score"], round(sum(v["direction"] == "CALL" for v in result["votes"]) * 100 / len(result["votes"]), 1))
-        self.assertEqual(result["score_max"], 900)
+        self.assertEqual(result["score_max"], 960)
         future_votes = [v for v in result["votes"] if v["indicator"].startswith("FUTURE SIGHT")]
         self.assertEqual(len(future_votes), 6)
         self.assertEqual(sum(v["max_points"] for v in future_votes), 180)
@@ -241,6 +241,27 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(vote["max_points"], 200)
         self.assertEqual(len(result["direction_dominator"]["components"]), 6)
         self.assertIn("AVERAGE OF SIX", vote["detail"])
+
+
+    def test_momentum_persistence_scores_live_diagnostic_without_fresh_trigger(self):
+        result = DMCSignalEngine().evaluate({
+            "ready": True, "values": sample_values(plus_di=5.0, minus_di=30.0)
+        }, persistence={"trigger": False, "direction": "PUT", "mpi": 75.0,
+                        "take": False, "regime_hit_rate": None})
+        vote = self.vote(result, "MOMENTUM PERSISTENCE")
+        self.assertEqual(vote["direction"], "PUT")
+        self.assertEqual(vote["points"], 45.0)
+        self.assertEqual(vote["max_points"], 60)
+        self.assertIn("fresh setup=False", vote["detail"])
+
+    def test_momentum_persistence_cannot_score_against_di_leader(self):
+        result = DMCSignalEngine().evaluate({
+            "ready": True, "values": sample_values(plus_di=5.0, minus_di=30.0)
+        }, persistence={"trigger": False, "direction": "CALL", "mpi": 90.0,
+                        "take": False, "regime_hit_rate": None})
+        vote = self.vote(result, "MOMENTUM PERSISTENCE")
+        self.assertEqual(vote["direction"], "WAIT")
+        self.assertEqual(vote["points"], 0.0)
 
     def test_signal_only_mode_is_preserved(self):
         result = self.evaluate()
