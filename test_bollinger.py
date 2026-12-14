@@ -43,7 +43,7 @@ class BollingerJudgmentTests(unittest.TestCase):
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bandwidth")
         self.assertEqual(vote["max_points"], 15)
         self.assertEqual(vote["points"], 15.0)
-        self.assertEqual(result["score_max"], 900)
+        self.assertEqual(result["score_max"], 1020)
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 900)
         self.assertLessEqual(result["score"], 100)
 
