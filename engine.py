@@ -591,7 +591,14 @@ class DMCSignalEngine:
         # changes direction; only a live DI+Fractal event supplies its side.
         persistence = persistence or {}
         mpi_value = persistence.get("mpi")
-        mpi_direction = persistence.get("direction") if persistence.get("trigger") else "WAIT"
+        # Score the live MPI diagnostic continuously when its direction agrees
+        # with the current DI leader. A fresh crossover+fractal event remains
+        # required for the optional TAKE gate, but must not suppress the 60-point
+        # diagnostic vote between setup events.
+        reported_mpi_direction = persistence.get("direction")
+        mpi_direction = (reported_mpi_direction
+                         if reported_mpi_direction in ("CALL", "PUT")
+                         and reported_mpi_direction == di_side else "WAIT")
         try:
             mpi_value = float(mpi_value) if mpi_value is not None else 0.0
         except (TypeError, ValueError):
@@ -601,9 +608,10 @@ class DMCSignalEngine:
                       if mpi_direction in ("CALL", "PUT") else 0.0)
         award("MOMENTUM PERSISTENCE", mpi_direction, mpi_points,
               f"MPI {mpi_value:.1f}/100 • {mpi_points:.1f}/60 points • "
+              f"fresh setup={bool(persistence.get('trigger'))} • "
               f"take={bool(persistence.get('take'))} • "
               f"regime hit rate={persistence.get('regime_hit_rate')} • "
-              "continuation-strength vote, not a win probability")
+              "live MPI diagnostic scored only in agreement with DI; not a win probability")
 
         # FINAL JUDGMENT: count each active indicator's directional vote.
         # The consensus score is the share of active indicators backing the winner.
