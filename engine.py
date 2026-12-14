@@ -619,10 +619,10 @@ class DMCSignalEngine:
         # until a trained-model verdict is available this vote stays WAIT (0/60).
         ai = v.get("di_fractal_ai", {}) or {}
         ai_side = ai.get("direction") if ai.get("trigger") else "WAIT"
-        if ai_side not in ("CALL", "PUT") or ai_side != di_side:
+        if ai_side not in ("CALL", "PUT") or ai_side != di_side or not ai.get("trained"):
             ai_side = "WAIT"
         try:
-            ai_probability = float(ai.get("p_continue") or 0.0)
+            ai_probability = float(ai.get("p_continue")) if ai.get("p_continue") is not None else 0.0
         except (TypeError, ValueError):
             ai_probability = 0.0
         ai_points = (60.0 * self._clamp(ai_probability)
@@ -630,6 +630,7 @@ class DMCSignalEngine:
         award("DI FRACTAL CONTINUATION AI", ai_side, ai_points,
               f"learned DI-crossover + confirmed-fractal continuation probability "
               f"{ai_probability:.1%} • {ai_points:.1f}/60 • "
+              f"events={ai.get('events', 0)} • trained={bool(ai.get('trained'))} • "
               f"trigger={bool(ai.get('trigger'))} • take={bool(ai.get('take'))} • "
               f"{ai.get('status', 'model verdict unavailable')}")
 
