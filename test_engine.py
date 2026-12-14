@@ -108,6 +108,36 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 1020)
         self.assertEqual(sum(v["indicator"] == "DIRECTION DOMINATOR" for v in result["votes"]), 1)
 
+    def test_di_fractal_ai_only_scores_when_trained_and_aligned_with_di(self):
+        result = self.evaluate(di_fractal_ai={
+            "trained": True, "trigger": True, "direction": "CALL",
+            "p_continue": 0.75, "take": True, "events": 120,
+            "status": "TRAINED"
+        })
+        vote = self.vote(result, "DI FRACTAL CONTINUATION AI")
+        self.assertEqual(vote["direction"], "CALL")
+        self.assertEqual(vote["points"], 45.0)
+        self.assertEqual(vote["max_points"], 60)
+
+        result = self.evaluate(plus_di=5.0, minus_di=30.0, di_fractal_ai={
+            "trained": True, "trigger": True, "direction": "CALL",
+            "p_continue": 0.99, "take": True, "events": 120,
+            "status": "TRAINED"
+        })
+        vote = self.vote(result, "DI FRACTAL CONTINUATION AI")
+        self.assertEqual(vote["direction"], "WAIT")
+        self.assertEqual(vote["points"], 0.0)
+
+    def test_di_fractal_ai_untrained_never_scores(self):
+        result = self.evaluate(di_fractal_ai={
+            "trained": False, "trigger": True, "direction": "CALL",
+            "p_continue": 0.99, "take": True, "events": 0,
+            "status": "NOT TRAINED"
+        })
+        vote = self.vote(result, "DI FRACTAL CONTINUATION AI")
+        self.assertEqual(vote["direction"], "WAIT")
+        self.assertEqual(vote["points"], 0.0)
+
     def test_full_aligned_setup_normalizes_to_100(self):
         result = self.evaluate(di_spread_prev=20.0)
         self.assertEqual(result["signal"], "CALL")
