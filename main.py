@@ -25,6 +25,7 @@ state = {
     "indicators": {},
     "persistence": {"trigger": False, "direction": None, "mpi": None, "regime_hit_rate": None, "take": False, "components": None},
     "advanced_features": {},
+    "advanced_features_candle_ts": None,
 }
 def candle_capacity(tf_seconds):
     # Aroon stays fixed at period 5; OsMA scales from its 1m baseline.
@@ -259,9 +260,12 @@ def refresh():
                     "WAIT: MPI persistence gate did not confirm the existing Dante signal. "
                     f"MPI={p.get('mpi')} • regime={p.get('regime_hit_rate')} • {old}"
                 )
-        feature_values = dict(state.get("indicators", {}))
-        feature_values["di_direction"] = state["signal"].get("di_direction", "WAIT")
-        state["advanced_features"] = feature_lab.analyze(snapshot, feature_values, state["signal"], state["asset"], state["timeframe"])
+        latest_feature_ts = int(snapshot[-1].get("ts", 0)) if snapshot else 0
+        if latest_feature_ts != state.get("advanced_features_candle_ts"):
+            feature_values = dict(state.get("indicators", {}))
+            feature_values["di_direction"] = state["signal"].get("di_direction", "WAIT")
+            state["advanced_features"] = feature_lab.analyze(snapshot, feature_values, state["signal"], state["asset"], state["timeframe"])
+            state["advanced_features_candle_ts"] = latest_feature_ts
         state["signal"]["advanced_features"] = state["advanced_features"]
     else:
         # Keep the selected timeframe's exact Aroon/OsMA settings visible while
@@ -271,7 +275,10 @@ def refresh():
         state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
                            "reason": result.get("reason", "Waiting for candle history"), "votes": [],
                            "automatic_execution": False, "mode": "SIGNAL_ONLY"}
-        state["advanced_features"] = feature_lab.analyze(snapshot, state["indicators"], state["signal"], state["asset"], state["timeframe"])
+        latest_feature_ts = int(snapshot[-1].get("ts", 0)) if snapshot else 0
+        if latest_feature_ts != state.get("advanced_features_candle_ts"):
+            state["advanced_features"] = feature_lab.analyze(snapshot, state["indicators"], state["signal"], state["asset"], state["timeframe"])
+            state["advanced_features_candle_ts"] = latest_feature_ts
         state["signal"]["advanced_features"] = state["advanced_features"]
 
 @app.on_event("startup")
@@ -411,7 +418,7 @@ async def config(request: Request):
         return {"ok": False, "error": "Unsupported timeframe."}
     state.update(asset=asset, timeframe=tf, price=None, last_tick=0,
                  signal={"signal": "WAIT", "confidence": 0, "reason": "Loading selected market"},
-                 indicators={})
+                 indicators={}, advanced_features={}, advanced_features_candle_ts=None)
     global builder
     builder = CandleBuilder(TIMEFRAMES[tf], candle_capacity(TIMEFRAMES[tf]))
     if feed:
