@@ -552,19 +552,35 @@ class DMCSignalEngine:
         add_dd_component("PERSISTENCE", persistence_side, persistence_points, 25,
                          f"Price/DI persistence {persistence_value} | efficiency ratio {v.get('flow_efficiency_ratio')}")
 
-        # Preserve the original DI-led final signal rule; the new engine adds its own
-        # directional votes and can disagree visibly without silently changing the old rule.
-        # Average all six normalized sub-indicator readings into one signed vote.
-        # Opposing readings offset one another; neutral WAIT readings contribute zero.
-        dd_average = (sum(x["signed"] for x in dd_components) / len(dd_components)
-                      if dd_components else 0.0)
-        dd_call = 200.0 * max(0.0, dd_average)
-        dd_put = 200.0 * max(0.0, -dd_average)
-        dd_side = "CALL" if dd_average > 0 else "PUT" if dd_average < 0 else "WAIT"
-        dd_score = max(dd_call, dd_put)
-        dd_detail = "AVERAGE OF SIX: " + " | ".join(
-            f'{x["name"]} {x["direction"]} {x["points"]}/{x["max_points"]}'
-            for x in dd_components
+        # STRUCTURE is the Direction Dominator's sole directional authority.
+        # The other five components can strengthen or weaken confidence, but can
+        # never flip CALL to PUT (or PUT to CALL) against the EMA structure.
+        dd_weights = {
+            "STRUCTURE": 0.50, "PRESSURE": 0.20, "MOMENTUM": 0.15,
+            "EXPANSION": 0.10, "PULLBACK": 0.025, "PERSISTENCE": 0.025,
+        }
+        dd_side = structure_side if structure_side in ("CALL", "PUT") else "WAIT"
+        dd_sign = 1.0 if dd_side == "CALL" else -1.0 if dd_side == "PUT" else 0.0
+        dd_strength = 0.0
+        if dd_side != "WAIT":
+            by_name = {x["name"]: x for x in dd_components}
+            dd_strength = sum(
+                dd_weights[name] * float(by_name[name]["signed"]) * dd_sign
+                for name in dd_weights
+            )
+        dd_average = dd_sign * self._clamp(dd_strength)
+        dd_score = 200.0 * self._clamp(dd_strength) if dd_side != "WAIT" else 0.0
+        dd_call = dd_score if dd_side == "CALL" else 0.0
+        dd_put = dd_score if dd_side == "PUT" else 0.0
+        dd_detail = (
+            f"STRUCTURE-LED • EMA structure controls direction: {dd_side} • "
+            f"weighted confirmation strength {self._clamp(dd_strength):.3f}/1.000 • "
+            "weights STRUCTURE 50%, PRESSURE 20%, MOMENTUM 15%, "
+            "EXPANSION 10%, PULLBACK 2.5%, PERSISTENCE 2.5% • "
+            + " | ".join(
+                f'{x["name"]} {x["direction"]} {x["points"]}/{x["max_points"]}'
+                for x in dd_components
+            )
         )
         award("DIRECTION DOMINATOR", dd_side, dd_score, dd_detail)
 
