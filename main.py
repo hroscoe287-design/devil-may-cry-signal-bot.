@@ -247,7 +247,9 @@ def refresh():
                 state["signal"]["signal"] = "WAIT"
                 state["signal"]["reason"] = (
                     "WAIT: MPI persistence gate did not confirm the existing Dante signal. "
-                    f"MPI={p.get('mpi')} • regime={p.get('regime_hit_rate')} • {old}")    else:
+                    f"MPI={p.get('mpi')} • regime={p.get('regime_hit_rate')} • {old}"
+                )
+    else:
         # Keep the selected timeframe's exact Aroon/OsMA settings visible while
         # real broker history is warming up; never substitute shorter periods.
         state["indicators"] = result.get("values", {})
