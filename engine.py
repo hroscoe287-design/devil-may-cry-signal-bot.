@@ -664,9 +664,9 @@ class DMCSignalEngine:
                 f"FUTURE SIGHT CONFLICT: {fs_opposing}/6 votes oppose {side}; "
                 f"only {fs_aligned}/6 support it"
             )
-        if di_spread_strength_score < 40:
+        if spread_strength_score < 40:
             conflict_warnings.append(
-                f"DI SPREAD IS WEAK: {di_spread_strength_score:.1f}/100; "
+                f"DI SPREAD IS WEAK: {spread_strength_score:.1f}/100; "
                 "leader exists but separation/follow-through is not established"
             )
         if dd_score < 80:
@@ -749,7 +749,7 @@ class DMCSignalEngine:
             "di_spread_strength": round(spread_strength_score, 2),
             "di_spread_strength_points": round(spread_strength_points, 2),
             "di_spread_state": spread_state,
-            "di_spread_strength_warning": (di_spread_strength_score < 40),
+            "di_spread_strength_warning": (spread_strength_score < 40),
             "future_sight_conflict_blocked": future_sight_conflict_blocked,
             "future_sight_aligned_votes": fs_aligned,
             "future_sight_opposing_votes": fs_opposing,
