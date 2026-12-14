@@ -44,6 +44,8 @@ def candle_capacity(tf_seconds):
 
 builder = CandleBuilder(TIMEFRAMES.get(DEFAULT_TIMEFRAME, 10),
                         candle_capacity(TIMEFRAMES.get(DEFAULT_TIMEFRAME, 10)))
+# Keep the live indicator buffer small; the AI gets a separate real-candle archive.
+di_fractal_builder = CandleBuilder(TIMEFRAMES.get(DEFAULT_TIMEFRAME, 10), 5000)
 engine = DMCSignalEngine()
 USE_PERSISTENCE_GATE = os.getenv("USE_PERSISTENCE_GATE", "false").strip().lower() in ("1", "true", "yes", "on")
 persistence_model = MomentumPersistence(expiry=2, di_period=14, adx_smooth=7, fractal_window=3,
