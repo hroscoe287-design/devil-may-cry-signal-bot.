@@ -174,7 +174,9 @@ def request_refresh():
         refresh_event.set()
 
 def on_history(items):
-    if builder.load_candles(items):
+    loaded = builder.load_candles(items)
+    di_fractal_builder.load_candles(items)
+    if loaded:
         request_refresh()
 
 def on_tick(asset, price, ts):
@@ -186,6 +188,7 @@ def on_tick(asset, price, ts):
     state["price"] = price
     state["last_tick"] = time.time()
     builder.update(price, ts)
+    di_fractal_builder.update(price, ts)
     request_refresh()
 
 def evaluate_persistence(snapshot=None):
@@ -291,8 +294,13 @@ def evaluate_di_fractal_ai(snapshot):
             di_fractal_status = f"TRAINING ERROR • {type(exc).__name__}: {exc}"
             return {"trigger": False, "direction": None, "p_continue": None, "take": False,
                     "status": di_fractal_status, "events": 0, "trained": False}
+    if di_fractal_model is None:
+        return {"trigger": False, "direction": None, "p_continue": None, "take": False,
+                "status": di_fractal_status, "events": 0, "trained": False}
     try:
-        verdict = di_fractal_model.evaluate_latest(frame)
+        # Training uses the longer real-candle archive; live inference only needs
+        # the recent window and avoids recalculating all historical events per tick.
+        verdict = di_fractal_model.evaluate_latest(frame.tail(500).reset_index(drop=True))
         verdict["events"] = int(di_fractal_model.meta.get("events", 0))
         verdict["trained"] = True
         verdict["status"] = (
@@ -314,7 +322,7 @@ def refresh():
     if result.get("ready"):
         state["indicators"] = result["values"]
         state["persistence"] = evaluate_persistence(snapshot)
-        result["values"]["di_fractal_ai"] = evaluate_di_fractal_ai(snapshot)
+        result["values"]["di_fractal_ai"] = evaluate_di_fractal_ai(di_fractal_builder.snapshot())
         state["di_fractal_ai"] = result["values"]["di_fractal_ai"]
         evaluated = engine.evaluate(result, state["persistence"])
         state["signal"] = evaluated if isinstance(evaluated, dict) else {
@@ -490,7 +498,7 @@ async def config(request: Request):
         return {"ok": False, "error": "Unknown asset. Refresh the broker catalog first."}
     if tf not in TIMEFRAMES:
         return {"ok": False, "error": "Unsupported timeframe."}
-    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status
+    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status, di_fractal_builder
     di_fractal_model = None
     di_fractal_last_train_ts = None
     di_fractal_last_attempt_ts = None
@@ -504,6 +512,7 @@ async def config(request: Request):
                                 "events": 0, "trained": False})
     global builder
     builder = CandleBuilder(TIMEFRAMES[tf], candle_capacity(TIMEFRAMES[tf]))
+    di_fractal_builder = CandleBuilder(TIMEFRAMES[tf], 5000)
     if feed:
         await feed.change_subscription(asset, TIMEFRAMES[tf])
     return {"ok": True, "asset": asset, "timeframe": tf, "automatic_execution": False}
