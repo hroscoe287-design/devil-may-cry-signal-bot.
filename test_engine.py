@@ -65,7 +65,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
     def vote(self, result, name):
         return next(v for v in result["votes"] if v["indicator"] == name)
 
-    def test_existing_indicators_logos_direction_and_future_sight_total_900_points(self):
+    def test_existing_indicators_logos_direction_future_sight_and_ai_total_1020_points(self):
         weights = DMCSignalEngine.WEIGHTS
         self.assertEqual(weights["SUPREME DI VOTE"], 110)
         self.assertEqual(weights["DI Spread Strength"], 85)
@@ -75,7 +75,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(weights["Bulls Power"], 15)
         self.assertEqual(weights['ATR'], 20)
         self.assertEqual(weights["DIRECTION DOMINATOR"], 200)
-        self.assertEqual(sum(weights.values()), 960)
+        self.assertEqual(sum(weights.values()), 1020)
         self.assertEqual({key for key, value in weights.items() if value > 0},
                          {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal",
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
@@ -87,7 +87,8 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "FUTURE SIGHT • SWING STRUCTURE",
                           "FUTURE SIGHT • WICK REJECTION",
                           "FUTURE SIGHT • BREAKOUT PRESSURE",
-                          "FUTURE SIGHT • REVERSAL / CONTINUATION", "MOMENTUM PERSISTENCE"})
+                          "FUTURE SIGHT • REVERSAL / CONTINUATION", "MOMENTUM PERSISTENCE",
+                           "DI FRACTAL CONTINUATION AI"})
 
     def test_all_scored_votes_include_direction_dominator(self):
         result = self.evaluate()
@@ -102,8 +103,9 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "FUTURE SIGHT • SWING STRUCTURE",
                           "FUTURE SIGHT • WICK REJECTION",
                           "FUTURE SIGHT • BREAKOUT PRESSURE",
-                          "FUTURE SIGHT • REVERSAL / CONTINUATION", "MOMENTUM PERSISTENCE"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 960)
+                          "FUTURE SIGHT • REVERSAL / CONTINUATION", "MOMENTUM PERSISTENCE",
+                          "DI FRACTAL CONTINUATION AI"})
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 1020)
         self.assertEqual(sum(v["indicator"] == "DIRECTION DOMINATOR" for v in result["votes"]), 1)
 
     def test_full_aligned_setup_normalizes_to_100(self):
@@ -111,7 +113,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(result["signal"], "CALL")
         self.assertAlmostEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"), places=1)
         self.assertEqual(result["score"], round(sum(v["direction"] == "CALL" for v in result["votes"]) * 100 / len(result["votes"]), 1))
-        self.assertEqual(result["score_max"], 960)
+        self.assertEqual(result["score_max"], 1020)
         future_votes = [v for v in result["votes"] if v["indicator"].startswith("FUTURE SIGHT")]
         self.assertEqual(len(future_votes), 6)
         self.assertEqual(sum(v["max_points"] for v in future_votes), 180)
