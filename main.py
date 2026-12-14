@@ -43,6 +43,8 @@ persistence_model = MomentumPersistence(expiry=2, di_period=14, adx_smooth=7, fr
                                          mpi_threshold=60.0, regime_min=0.50, lookback=30)
 feed = None
 feed_task = None
+refresh_event = None
+refresh_task = None
 broker_assets = {}
 
 def flatten_catalog(obj):
@@ -151,9 +153,14 @@ def on_assets(payload):
         log = logging.getLogger("dmc.assets")
         log.warning("Pocket Option broker catalog received: %d symbols", len(names))
 
+def request_refresh():
+    # Keep websocket callbacks lightweight; heavy indicator work runs off the event loop.
+    if refresh_event is not None:
+        refresh_event.set()
+
 def on_history(items):
     if builder.load_candles(items):
-        refresh()
+        request_refresh()
 
 def on_tick(asset, price, ts):
     # Normalize broker symbols consistently before matching the active market.
@@ -164,7 +171,7 @@ def on_tick(asset, price, ts):
     state["price"] = price
     state["last_tick"] = time.time()
     builder.update(price, ts)
-    refresh()
+    request_refresh()
 
 def evaluate_persistence(snapshot=None):
     # Reuse the exact candle snapshot used by refresh() so MPI and the
@@ -260,7 +267,20 @@ def refresh():
 
 @app.on_event("startup")
 async def startup():
-    global feed, feed_task
+    global feed, feed_task, refresh_event, refresh_task
+    refresh_event = asyncio.Event()
+    async def refresh_worker():
+        while True:
+            await refresh_event.wait()
+            # Coalesce rapid ticks into one calculation instead of recalculating
+            # on every websocket message and starving HTTP/page requests.
+            await asyncio.sleep(0.25)
+            refresh_event.clear()
+            try:
+                await asyncio.to_thread(refresh)
+            except Exception:
+                logging.getLogger("dmc.refresh").exception("Background refresh failed")
+    refresh_task = asyncio.create_task(refresh_worker())
     feed = PocketOptionFeed(WS_URL, AUTH_JSON, on_tick, on_history,
                             asset=state["asset"], period=TIMEFRAMES[state["timeframe"]],
                             on_assets=on_assets)
@@ -270,8 +290,9 @@ async def startup():
 async def shutdown():
     if feed:
         await feed.stop()
-    if feed_task:
-        feed_task.cancel()
+    for task in (feed_task, refresh_task):
+        if task:
+            task.cancel()
 
 @app.get("/api/health")
 async def health():
@@ -394,7 +415,7 @@ async def dashboard():
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DEVIL MAY CRY — SIGNAL LAB</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,rgba(5,6,11,.68),rgba(5,6,11,.91)),url('https://i.playground.ru/p/bagp1B2UZx51YcXXs55Arg.jpeg') center 18%/cover fixed no-repeat,#090a10;color:#f5f5f5;font:15px Arial,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,rgba(5,6,11,.68),rgba(5,6,11,.91)),#090a10;color:#f5f5f5;font:15px Arial,sans-serif}
 header{padding:22px;background:linear-gradient(90deg,#100d12,#451015);border-bottom:2px solid #b52a32}
 h1{margin:0;font-size:28px;letter-spacing:3px}small{color:#e0a5a5;letter-spacing:2px}
 .wrap{max-width:1000px;margin:auto;padding:16px}.panel{background:#14151d;border:1px solid #56323a;border-radius:12px;padding:16px;margin:12px 0;box-shadow:0 8px 25px #0008}
@@ -420,7 +441,7 @@ button{background:#a51f2a;font-weight:bold;margin-top:10px;cursor:pointer}.gener
 <div class="panel"><b>INDICATOR CONFLUENCE</b><div id="indicators" class="grid" style="margin-top:12px"></div><div id="scoreBreakdown" style="margin-top:14px"></div></div>
 <div class="panel"><b>LIVE FEED STATUS</b><p id="status" class="muted">Connecting…</p></div>
 </div>
-<script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
+<script defer src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
 <script>
 let priceChart,diChart,candleSeries,plusSeries,minusSeries,fractalMarkers,chartReady=false,chartsFitted=false;
 function initCharts(){
