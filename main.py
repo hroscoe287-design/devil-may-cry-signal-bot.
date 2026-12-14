@@ -53,6 +53,7 @@ feature_lab = DanteFeatureLab()
 # after 20 new closed candles and remains in memory for this service process.
 di_fractal_model = None
 di_fractal_last_train_ts = None
+di_fractal_last_attempt_ts = None
 di_fractal_last_train_key = None
 di_fractal_status = "WAITING FOR REAL CANDLE HISTORY"
 feed = None
@@ -247,7 +248,7 @@ def evaluate_persistence(snapshot=None):
 
 
 def evaluate_di_fractal_ai(snapshot):
-    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_train_key, di_fractal_status
+    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status
     seconds = TIMEFRAMES[state["timeframe"]]
     now_bucket = int(time.time() // seconds) * seconds
     closed = [x for x in snapshot if int(x.get("ts", 0)) + seconds <= now_bucket]
@@ -265,7 +266,10 @@ def evaluate_di_fractal_ai(snapshot):
         or di_fractal_last_train_ts is None
         or latest_ts - di_fractal_last_train_ts >= 20 * seconds
     )
-    if needs_training:
+    retry_due = (di_fractal_last_attempt_ts is None
+                 or latest_ts - di_fractal_last_attempt_ts >= 20 * seconds)
+    if needs_training and retry_due:
+        di_fractal_last_attempt_ts = latest_ts
         try:
             events = label_events(frame, build_events(frame, 14, 3, adx_smooth=7), 2)
             if len(events) < 60:
@@ -486,9 +490,10 @@ async def config(request: Request):
         return {"ok": False, "error": "Unknown asset. Refresh the broker catalog first."}
     if tf not in TIMEFRAMES:
         return {"ok": False, "error": "Unsupported timeframe."}
-    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_train_key, di_fractal_status
+    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status
     di_fractal_model = None
     di_fractal_last_train_ts = None
+    di_fractal_last_attempt_ts = None
     di_fractal_last_train_key = None
     di_fractal_status = "WAITING FOR NEW MARKET HISTORY"
     state.update(asset=asset, timeframe=tf, price=None, last_tick=0,
