@@ -247,8 +247,7 @@ def refresh():
                 state["signal"]["signal"] = "WAIT"
                 state["signal"]["reason"] = (
                     "WAIT: MPI persistence gate did not confirm the existing Dante signal. "
-                    f"MPI={p.get('mpi')} • regime={p.get('regime_hit_rate')} • {old}")
-    else:
+                    f"MPI={p.get('mpi')} • regime={p.get('regime_hit_rate')} • {old}")    else:
         # Keep the selected timeframe's exact Aroon/OsMA settings visible while
         # real broker history is warming up; never substitute shorter periods.
         state["indicators"] = result.get("values", {})
@@ -453,13 +452,27 @@ function updateCharts(candles,signal){
 }
 let catalog={}, allAssetGroups={};
 function filterAssets(){const q=document.getElementById("assetSearch").value.trim().toLowerCase();const sel=document.getElementById("market");const chosen=sel.value;sel.innerHTML="";for(const [group,items] of Object.entries(allAssetGroups)){const matches=items.filter(name=>name.toLowerCase().includes(q));if(!matches.length)continue;const o=document.createElement("optgroup");o.label=group;for(const name of matches){const op=document.createElement("option");op.value=name;op.textContent=name;o.append(op)}sel.append(o)}if([...sel.options].some(o=>o.value===chosen))sel.value=chosen;}
+async function fetchJson(url,options={},timeoutMs=8000){
+ const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),timeoutMs);
+ try{const response=await fetch(url,{...options,signal:controller.signal,cache:'no-store'});if(!response.ok)throw new Error(url+' returned HTTP '+response.status);return await response.json();}
+ finally{clearTimeout(timer);}
+}
 async function load(){
- const a=await fetch('/api/assets').then(r=>r.json());catalog=a;
- allAssetGroups=a.categories||{};filterAssets();const sel=document.getElementById("market");
- document.getElementById('catalog').textContent=a.count+' symbols • '+a.source+(a.complete_from_broker?' • broker catalog received':' • broker catalog pending');
- const t=await fetch('/api/timeframes').then(r=>r.json());const tf=document.getElementById('tf');
- tf.innerHTML=Object.keys(t.timeframes).map(x=>'<option value="'+x+'">'+x+'</option>').join('');
- sel.value='EURUSD_otc';tf.value='10s';
+ const sel=document.getElementById("market"),tf=document.getElementById('tf');
+ const results=await Promise.allSettled([fetchJson('/api/assets'),fetchJson('/api/timeframes')]);
+ if(results[0].status==='fulfilled'){
+  const a=results[0].value;catalog=a;allAssetGroups=a.categories||{};filterAssets();
+  document.getElementById('catalog').textContent=a.count+' symbols • '+a.source+(a.complete_from_broker?' • broker catalog received':' • broker catalog pending');
+ }else{
+  document.getElementById('catalog').textContent='Market catalog temporarily unavailable • live dashboard will keep updating • '+results[0].reason.message;
+ }
+ if(results[1].status==='fulfilled'){
+  const t=results[1].value;tf.innerHTML=Object.keys(t.timeframes||{}).map(x=>'<option value="'+x+'">'+x+'</option>').join('');
+ }else{
+  tf.innerHTML='<option value="10s">10s</option>';document.getElementById('catalog').textContent+=' • timeframe list unavailable; using 10s';
+ }
+ if([...sel.options].some(o=>o.value==='EURUSD_otc'))sel.value='EURUSD_otc';
+ if([...tf.options].some(o=>o.value==='10s'))tf.value='10s';
 }
 async function apply(){
  const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset:document.getElementById('market').value,timeframe:document.getElementById('tf').value})}).then(r=>r.json());
@@ -497,8 +510,7 @@ function renderPersistence(p){
  const regime=p.regime_hit_rate==null?'INSUFFICIENT RESOLVED SETUPS':(Number(p.regime_hit_rate)*100).toFixed(1)+'%';
  const direction=p.direction||'WAIT';
  const color=score>=90?'#ff5964':score>=80?'#4fe08b':score>=70?'#ffd36a':'#aeb4c0';
- const parts=p.components||{};
- host.innerHTML='<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><strong style="font-size:34px;color:'+color+'">'+mpi+'/100</strong><b style="color:'+color+';font-size:18px">'+label+'</b></div><div style="font-weight:bold;margin:4px 0 8px;color:'+color+'">'+direction+'</div><div class="muted">'+(p.status||'Fresh MPI diagnostic')+' • Recent resolved-setup hit rate: '+regime+'</div><div class="meter"><div class="fill" style="width:'+score+'%;background:'+color+'"></div></div>'+names.map(([label,key])=>'<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #343540"><span>'+label+'</span><b>'+((parts[key]===undefined)?'—':(Number(parts[key])*100).toFixed(0)+'%')+'</b></div>').join('')+'<div class="muted" style="margin-top:8px">MPI take: '+(p.take?'YES':'NO')+' • Persistence gate: '+(p.gate_enabled?'ON':'OFF')+'. MPI is a continuation-strength score, not a win probability.</div>';
+ const parts=p.components||{}; host.innerHTML='<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><strong style="font-size:34px;color:'+color+'">'+mpi+'/100</strong><b style="color:'+color+';font-size:18px">'+label+'</b></div><div style="font-weight:bold;margin:4px 0 8px;color:'+color+'">'+direction+'</div><div class="muted">'+(p.status||'Fresh MPI diagnostic')+' • Recent resolved-setup hit rate: '+regime+'</div><div class="meter"><div class="fill" style="width:'+score+'%;background:'+color+'"></div></div>'+names.map(([label,key])=>'<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #343540"><span>'+label+'</span><b>'+((parts[key]===undefined)?'—':(Number(parts[key])*100).toFixed(0)+'%')+'</b></div>').join('')+'<div class="muted" style="margin-top:8px">MPI take: '+(p.take?'YES':'NO')+' • Persistence gate: '+(p.gate_enabled?'ON':'OFF')+'. MPI is a continuation-strength score, not a win probability.</div>';
 }
 function renderAnalysisChecklist(r){
  const rows=r.analysis_checklist||[];const host=document.getElementById('analysisChecklist');
@@ -540,15 +552,23 @@ function renderSignal(s){
  document.getElementById('diProjection').textContent=stage+' • '+direction+spread+' • '+projection+cross+' • DI chooses direction; other indicators confirm';
  document.getElementById('reason').textContent=s.reason||'';
 }
+let polling=false;
 async function poll(){
- if(generating)return;
- const [s,h]=await Promise.all([fetch('/api/state').then(r=>r.json()),fetch('/api/health').then(r=>r.json())]);
+ if(generating||polling)return;
+ polling=true;
+ try{
+ const [s,h]=await Promise.all([fetchJson('/api/state',{},7000),fetchJson('/api/health',{},7000)]);
  renderSignal({...s.signal,asset:s.asset,timeframe:s.timeframe});renderPersistence(s.persistence||{});
  updateCharts(s.candles||[],s.signal||{});
  const z=s.signal||{};
  const scoreSide=(Number(z.raw_call_score??0)>Number(z.raw_put_score??0))?'CALL':(Number(z.raw_put_score??0)>Number(z.raw_call_score??0))?'PUT':'WAIT';const scoreSummary='<div style="padding:12px;margin:10px 0;border:1px solid #8b5960;border-radius:9px;background:#21191e"><div class="muted">OVERALL DIRECTIONAL SCORE</div><strong style="font-size:28px;color:'+(scoreSide==='CALL'?'#4fe08b':scoreSide==='PUT'?'#ff5964':'#ffd36a')+'">'+(z.score??0)+' / 100 • '+scoreSide+'</strong><div class="muted">'+(z.raw_score??0)+' / '+(z.score_max??900)+' aligned points • ACTION '+(z.signal||'WAIT')+' • '+(z.score_label||'SHAKY')+'</div></div>';document.getElementById('scoreBreakdown').innerHTML='<b class="muted">DANTE JUDGMENT • 21 SCORED VOTES • 960-POINT BUDGET (720 EXISTING + 180 FUTURE SIGHT + 60 MPI) • DISPLAYED STRENGTH NORMALIZED TO 100 • CANDLE QUALITY / FAKEOUT FILTER</b>'+scoreSummary+((z.votes||[]).map(x=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #343540"><span>'+x.indicator+' <small style="letter-spacing:0;color:#a6a8b2">• '+x.direction+'</small></span><b>'+(x.points??0)+' / '+(x.max_points??0)+'</b></div>').join('')||'<p class="muted">Waiting for enough real candles to calculate indicator scores.</p>');
  const v=s.indicators||{};document.getElementById('indicators').innerHTML=['future_sight_candles_used','future_sight_ready','jaw','teeth','lips','adx','plus_di','minus_di','di_spread','di_spread_strength','di_spread_state','di_velocity','di_acceleration','di_crossover_status','di_crossover_target','di_crossover_eta_candles','di_crossover_eta_seconds','di_persistence_status','di_persistence_confidence','di_expected_hold_candles','di_expected_hold_seconds','di_recent_cross_flips','di_completed_spreads_used','supreme_side','supreme_strength','supreme_stage','supreme_spread_macd','supreme_roc','supreme_components','supreme_macd_fast','supreme_macd_slow','supreme_macd_signal','supreme_roc_lookback','supreme_persistence_lookback','supreme_normalization_lookback','supreme_velocity_scale','supreme_acceleration_scale','supreme_spread_macd_scale','supreme_roc_scale','di_spread_prev','ema9','ema21','macd_hist','aroon_up','aroon_down','osma_hist','fractal_up_arrow','fractal_down_arrow','fractal_early_up_arrow','fractal_early_down_arrow','fractal_period','aroon_period','osma_fast','osma_slow','osma_signal_period','selected_timeframe_seconds','reference_timeframe_seconds','indicator_scale_factor','required_candles','available_candles','history_ready','reference_trade_duration_seconds','vortex_plus','vortex_minus','vortex_spread','vortex_period','vortex_plus_prev','vortex_minus_prev','vortex_spread_prev2','vortex_velocity','vortex_acceleration','vortex_projected_spread','vortex_projected_side','vortex_cross_approaching','vortex_cross_eta_candles','bollinger_upper','bollinger_middle','bollinger_lower','bollinger_close','bollinger_period','bollinger_deviation','bollinger_width','bollinger_width_prev','bollinger_middle_slope','bollinger_expanding','bollinger_squeeze','bollinger_position','bollinger_false_breakout_side','bbw_period','bbw_deviation','bbw_width','bbw_width_prev','bbw_change_5_pct','bbw_slope','bbw_slope_pct','bbw_acceleration','bbw_expansion_ratio','bbw_expanding','bbw_accelerating','bbw_squeeze','bbw_squeeze_release','flow_efficiency_ratio','flow_efficiency_ratio_prev','flow_choppiness','flow_side','flow_er_period','flow_chop_period','flow_momentum_exhaustion'].map(k=>'<div><span class="muted">'+(k==='fractal_up_arrow'?'GREEN UP ARROW = PUT':k==='fractal_down_arrow'?'RED DOWN ARROW = CALL':k==='fractal_last_arrow_side'?'LAST CONFIRMED FRACTAL SIDE':k==='fractal_last_arrow_age'?'LAST CONFIRMED FRACTAL AGE (CANDLES)':k==='fractal_period'?'FRACTAL SETTING':k==='di_persistence_confidence'?'DI PERSISTENCE SCORE (HEURISTIC)':k.replaceAll('_',' ').toUpperCase())+'</span><br><b>'+(v[k]??'—')+'</b></div>').join('');
  document.getElementById("status").textContent="Feed: "+(h.feed_connected?"CONNECTED":"DISCONNECTED")+" • Auth: "+(h.authenticated?"OK":"NOT VERIFIED")+" • Auth configured: "+h.auth_configured+" • Live price: "+(s.price??"—")+" • Auto-trading: OFF"+(h.last_feed_error?" • "+h.last_feed_error:"");
+ }catch(e){
+  document.getElementById("status").textContent="Dashboard reconnecting • "+e.message+" • Auto-trading: OFF";
+ }finally{polling=false;}
 }
-load().then(()=>{poll();setInterval(poll,1500)});
+poll();
+setInterval(poll,1500);
+load().catch(e=>{document.getElementById('catalog').textContent='Catalog load failed • dashboard remains live • '+e.message;});
 </script></body></html>""")
