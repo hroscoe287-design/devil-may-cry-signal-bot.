@@ -162,7 +162,7 @@ class DanteFeatureLab:
             con.execute("""INSERT OR IGNORE INTO signals(asset,timeframe,candle_ts,side,entry,created)
                            VALUES(?,?,?,?,?,?)""",
                         (asset, timeframe, ts, signal["signal"], float(candle["close"]), time.time()))
-            rows = con.execute("""SELECT id,candle_ts,side,entry FROM signals
+            rows = con.execute("""SELECT id,candle_ts,side,entry,outcome_1,outcome_2 FROM signals
                                   WHERE asset=? AND timeframe=? AND (outcome_1 IS NULL OR outcome_2 IS NULL)""",
                                (asset, timeframe)).fetchall()
             ordered = sorted(candles, key=lambda x: int(x.get("ts", 0)))
