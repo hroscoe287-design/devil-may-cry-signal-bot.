@@ -12,6 +12,7 @@ from pocket_feed import PocketOptionFeed
 from indicators import calculate
 from engine import DMCSignalEngine
 from momentum_persistence import MomentumPersistence
+from di_fractal_filter import DIFractalFilter, build_events, label_events
 from feature_lab import DanteFeatureLab
 
 logging.basicConfig(level=logging.INFO)
@@ -26,6 +27,9 @@ state = {
     "persistence": {"trigger": False, "direction": None, "mpi": None, "regime_hit_rate": None, "take": False, "components": None},
     "advanced_features": {},
     "advanced_features_candle_ts": None,
+    "di_fractal_ai": {"trigger": False, "direction": None, "p_continue": None,
+                      "take": False, "status": "WAITING FOR REAL CANDLE HISTORY",
+                      "events": 0, "trained": False},
 }
 def candle_capacity(tf_seconds):
     # Aroon stays fixed at period 5; OsMA scales from its 1m baseline.
@@ -45,6 +49,12 @@ USE_PERSISTENCE_GATE = os.getenv("USE_PERSISTENCE_GATE", "false").strip().lower(
 persistence_model = MomentumPersistence(expiry=2, di_period=14, adx_smooth=7, fractal_window=3,
                                          mpi_threshold=60.0, regime_min=0.50, lookback=30)
 feature_lab = DanteFeatureLab()
+# Trained only from real, completed broker candles. The model is retrained
+# after 20 new closed candles and remains in memory for this service process.
+di_fractal_model = None
+di_fractal_last_train_ts = None
+di_fractal_last_train_key = None
+di_fractal_status = "WAITING FOR REAL CANDLE HISTORY"
 feed = None
 feed_task = None
 refresh_event = None
@@ -236,6 +246,63 @@ def evaluate_persistence(snapshot=None):
                 "gate_enabled": USE_PERSISTENCE_GATE}
 
 
+def evaluate_di_fractal_ai(snapshot):
+    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_train_key, di_fractal_status
+    seconds = TIMEFRAMES[state["timeframe"]]
+    now_bucket = int(time.time() // seconds) * seconds
+    closed = [x for x in snapshot if int(x.get("ts", 0)) + seconds <= now_bucket]
+    if not closed and len(snapshot) > 1:
+        closed = snapshot[:-1]
+    if len(closed) < 80:
+        di_fractal_status = f"WAITING FOR HISTORY • {len(closed)} CLOSED CANDLES • NEED 80+"
+        return {"trigger": False, "direction": None, "p_continue": None, "take": False,
+                "status": di_fractal_status, "events": 0, "trained": False}
+    frame = pd.DataFrame(closed, columns=["open", "high", "low", "close"]).astype(float).reset_index(drop=True)
+    latest_ts = int(closed[-1].get("ts", 0))
+    train_key = (state["asset"], state["timeframe"])
+    needs_training = (
+        di_fractal_model is None or di_fractal_last_train_key != train_key
+        or di_fractal_last_train_ts is None
+        or latest_ts - di_fractal_last_train_ts >= 20 * seconds
+    )
+    if needs_training:
+        try:
+            events = label_events(frame, build_events(frame, 14, 3, adx_smooth=7), 2)
+            if len(events) < 60:
+                di_fractal_status = (
+                    f"NOT TRAINED • {len(events)}/60 RESOLVED DI + FRACTAL EVENTS • "
+                    "MORE REAL CANDLE HISTORY REQUIRED"
+                )
+                return {"trigger": False, "direction": None, "p_continue": None, "take": False,
+                        "status": di_fractal_status, "events": int(len(events)), "trained": False}
+            candidate = DIFractalFilter(di_period=14, fractal_window=3, expiry=2,
+                                        payout=0.85, threshold=0.58, adx_smooth=7)
+            candidate.fit(frame, verbose=False)
+            di_fractal_model = candidate
+            di_fractal_last_train_ts = latest_ts
+            di_fractal_last_train_key = train_key
+            di_fractal_status = f"TRAINED • {len(events)} RESOLVED EVENTS • OUT-OF-SAMPLE VALIDATION RUN"
+        except Exception as exc:
+            logging.getLogger("dmc.di_fractal_ai").exception("DI Fractal AI training failed")
+            di_fractal_status = f"TRAINING ERROR • {type(exc).__name__}: {exc}"
+            return {"trigger": False, "direction": None, "p_continue": None, "take": False,
+                    "status": di_fractal_status, "events": 0, "trained": False}
+    try:
+        verdict = di_fractal_model.evaluate_latest(frame)
+        verdict["events"] = int(di_fractal_model.meta.get("events", 0))
+        verdict["trained"] = True
+        verdict["status"] = (
+            f"{di_fractal_status} • {verdict.get('direction') or 'NO NEW SETUP'}"
+            if verdict.get("trigger") else f"{di_fractal_status} • NO NEW CONFIRMED SETUP"
+        )
+        return verdict
+    except Exception as exc:
+        logging.getLogger("dmc.di_fractal_ai").exception("DI Fractal AI scoring failed")
+        return {"trigger": False, "direction": None, "p_continue": None, "take": False,
+                "status": f"SCORING ERROR • {type(exc).__name__}: {exc}",
+                "events": 0, "trained": True}
+
+
 def refresh():
     # One immutable snapshot per refresh keeps all displayed scores aligned.
     snapshot = builder.snapshot()
@@ -243,6 +310,8 @@ def refresh():
     if result.get("ready"):
         state["indicators"] = result["values"]
         state["persistence"] = evaluate_persistence(snapshot)
+        result["values"]["di_fractal_ai"] = evaluate_di_fractal_ai(snapshot)
+        state["di_fractal_ai"] = result["values"]["di_fractal_ai"]
         evaluated = engine.evaluate(result, state["persistence"])
         state["signal"] = evaluated if isinstance(evaluated, dict) else {
             "signal": "WAIT", "score": 0, "confidence": 0,
@@ -376,6 +445,7 @@ async def generate():
         **signal_result, "momentum_persistence": state.get("persistence", {}),
         "indicators": values, "candles": candles[-120:],
         "persistence_gate_enabled": USE_PERSISTENCE_GATE,
+        "di_fractal_ai": state.get("di_fractal_ai", {}),
         "asset": state["asset"], "timeframe": state["timeframe"],
         "price": state["price"], "candle_count": len(candles),
         "generated_at": time.time(),
@@ -416,9 +486,17 @@ async def config(request: Request):
         return {"ok": False, "error": "Unknown asset. Refresh the broker catalog first."}
     if tf not in TIMEFRAMES:
         return {"ok": False, "error": "Unsupported timeframe."}
+    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_train_key, di_fractal_status
+    di_fractal_model = None
+    di_fractal_last_train_ts = None
+    di_fractal_last_train_key = None
+    di_fractal_status = "WAITING FOR NEW MARKET HISTORY"
     state.update(asset=asset, timeframe=tf, price=None, last_tick=0,
                  signal={"signal": "WAIT", "confidence": 0, "reason": "Loading selected market"},
-                 indicators={}, advanced_features={}, advanced_features_candle_ts=None)
+                 indicators={}, advanced_features={}, advanced_features_candle_ts=None,
+                 di_fractal_ai={"trigger": False, "direction": None, "p_continue": None,
+                                "take": False, "status": di_fractal_status,
+                                "events": 0, "trained": False})
     global builder
     builder = CandleBuilder(TIMEFRAMES[tf], candle_capacity(TIMEFRAMES[tf]))
     if feed:
