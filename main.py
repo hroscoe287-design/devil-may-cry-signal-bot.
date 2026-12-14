@@ -475,7 +475,7 @@ async function load(){
  if([...tf.options].some(o=>o.value==='10s'))tf.value='10s';
 }
 async function apply(){
- const r=await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset:document.getElementById('market').value,timeframe:document.getElementById('tf').value})}).then(r=>r.json());
+ const r=await fetchJson('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset:document.getElementById('market').value,timeframe:document.getElementById('tf').value})},10000);
  if(r.ok!==true){alert(r.error||'Could not apply selection');return}
  document.getElementById('result').textContent='Loading selected market history…';
 }
@@ -485,7 +485,7 @@ async function generate(){
  generating=true;
  const b=document.getElementById('generate');b.disabled=true;b.textContent='CHECKING INDICATORS…';
  document.getElementById('analysisChecklist').innerHTML='<span class="muted">Reading live candles, selected timeframe, DI, fractals and every confirmation indicator…</span>';
- try{const r=await fetch('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}}).then(x=>x.json());
+ try{const r=await fetchJson('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}},25000);
  if(!r||typeof r!=='object'||r.detail){throw new Error(r?.detail||'Invalid analysis response')}renderSignal(r);renderAnalysisChecklist(r);renderFutureSight(r.future_sight||{});renderPersistence(r.momentum_persistence||{});updateCharts(r.candles||[],r);document.getElementById("result").textContent=r.candle_count+" candles • refreshed "+new Date((r.generated_at||Date.now()/1000)*1000).toLocaleTimeString()+" • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
  }catch(e){document.getElementById('analysisChecklist').textContent='Checklist unavailable: '+e.message;document.getElementById('result').textContent='Could not generate: '+e.message}
  finally{generating=false;b.disabled=false;b.textContent='⚔ GENERATE SIGNAL'}
