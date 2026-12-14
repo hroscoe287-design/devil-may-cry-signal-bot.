@@ -267,12 +267,35 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(result["signal"], "WAIT")
         self.assertEqual(result["fakeout_protection"], "BLOCKED")
 
-    def test_direction_dominator_is_one_averaged_200_point_vote(self):
+    def test_direction_dominator_is_structure_led_with_weighted_confirmations(self):
         result = self.evaluate()
         vote = self.vote(result, "DIRECTION DOMINATOR")
         self.assertEqual(vote["max_points"], 200)
         self.assertEqual(len(result["direction_dominator"]["components"]), 6)
-        self.assertIn("AVERAGE OF SIX", vote["detail"])
+        self.assertEqual(vote["direction"], "CALL")
+        self.assertIn("STRUCTURE-LED", vote["detail"])
+        self.assertIn("STRUCTURE 50%", vote["detail"])
+
+    def test_direction_dominator_structure_cannot_be_overruled_by_five_confirmations(self):
+        result = self.evaluate(
+            ema9=1.0, ema21=2.0,
+            bulls_power=-2.0, supreme_candle_pressure=-1.0,
+            supreme_roc=-0.10,
+            vortex_velocity=-0.10, vortex_acceleration=-0.05, di_velocity=-2.5,
+            williams_r=-20.0, williams_r_prev=-10.0,
+            candle_direction="PUT",
+            supreme_components={"di_persistence": -1.0},
+            flow_efficiency_ratio=0.8,
+        )
+        vote = self.vote(result, "DIRECTION DOMINATOR")
+        self.assertEqual(vote["direction"], "PUT")
+        self.assertEqual(result["direction_dominator"]["signal"], "PUT")
+
+    def test_direction_dominator_waits_when_structure_has_no_direction(self):
+        result = self.evaluate(ema9=2.0, ema21=2.0)
+        vote = self.vote(result, "DIRECTION DOMINATOR")
+        self.assertEqual(vote["direction"], "WAIT")
+        self.assertEqual(vote["points"], 0.0)
 
 
     def test_momentum_persistence_scores_live_diagnostic_without_fresh_trigger(self):
