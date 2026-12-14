@@ -295,6 +295,31 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(vote["direction"], "WAIT")
         self.assertEqual(vote["points"], 0.0)
 
+    def test_future_sight_tied_opposition_blocks_directional_action_without_changing_budget(self):
+        result = self.evaluate(future_sight={
+            "candles_used": 30, "dominance": 0.40,
+            "momentum_acceleration": 0.35, "swing_structure": 0.0,
+            "wick_rejection": 0.0, "breakout_pressure": -0.40,
+            "reversal_continuation": -0.35,
+        })
+        self.assertEqual(result["di_direction"], "CALL")
+        self.assertTrue(result["future_sight_conflict_blocked"])
+        self.assertEqual(result["future_sight_aligned_votes"], 2)
+        self.assertEqual(result["future_sight_opposing_votes"], 2)
+        self.assertEqual(result["signal"], "WAIT")
+        self.assertEqual(result["score_max"], 1020)
+        self.assertFalse(result["automatic_execution"])
+
+    def test_future_sight_conflict_does_not_block_when_aligned_votes_dominate(self):
+        result = self.evaluate(future_sight={
+            "candles_used": 30, "dominance": 0.70,
+            "momentum_acceleration": 0.55, "swing_structure": 0.40,
+            "wick_rejection": 0.0, "breakout_pressure": -0.20,
+            "reversal_continuation": -0.15,
+        })
+        self.assertFalse(result["future_sight_conflict_blocked"])
+        self.assertEqual(result["signal"], "CALL")
+
     def test_signal_only_mode_is_preserved(self):
         result = self.evaluate()
         self.assertFalse(result["automatic_execution"])
