@@ -165,17 +165,15 @@ class DanteFeatureLab:
             rows = con.execute("""SELECT id,candle_ts,side,entry FROM signals
                                   WHERE asset=? AND timeframe=? AND (outcome_1 IS NULL OR outcome_2 IS NULL)""",
                                (asset, timeframe)).fetchall()
-            by_ts = {int(x.get("ts", 0)): float(x["close"]) for x in candles}
-            step = max(1, int(candles[-1].get("ts", 0)-candles[-2].get("ts", 0)))
+            ordered = sorted(candles, key=lambda x: int(x.get("ts", 0)))
             for row in rows:
+                future = [x for x in ordered if int(x.get("ts", 0)) > int(row["candle_ts"])]
                 for horizon in (1, 2):
                     field = f"outcome_{horizon}"
-                    if row[field] is not None:
+                    if row[field] is not None or len(future) < horizon:
                         continue
-                    future_ts = int(row["candle_ts"])+step*horizon
-                    if future_ts not in by_ts:
-                        continue
-                    change = by_ts[future_ts]-float(row["entry"])
+                    future_close = float(future[horizon-1]["close"])
+                    change = future_close-float(row["entry"])
                     won = change > 0 if row["side"] == "CALL" else change < 0
                     con.execute(f"UPDATE signals SET {field}=? WHERE id=?",
                                 ("WIN" if won else "LOSS" if change != 0 else "FLAT", row["id"]))
