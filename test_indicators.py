@@ -68,7 +68,7 @@ class SupremeCandlePredictorTests(unittest.TestCase):
         self.assertTrue(result["ready"])
         values = result["values"]
         self.assertTrue(values["future_sight_ready"])
-        self.assertEqual(values["future_sight_candles_used"], 12)
+        self.assertEqual(values["future_sight_candles_used"], 30)
         self.assertLess(values["future_sight"]["dominance"], 0)
         self.assertLess(values["supreme_candle_pressure"], -0.15)
         self.assertEqual(values["supreme_candle_pressure_side"], "PUT")
