@@ -1,5 +1,5 @@
 class DMCSignalEngine:
-    """Existing weighted Dante judgment plus additive Direction Dominator, Future Sight, and MPI; signal-only."""
+    """Existing weighted Dante judgment plus additive Direction Dominator, Future Sight, MPI, and learned DI/fractal continuation; signal-only."""
 
     WEIGHTS = {
         "SUPREME DI VOTE": 110,
