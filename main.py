@@ -180,7 +180,7 @@ def evaluate_persistence(snapshot=None):
               if int(x.get("ts", 0)) + seconds <= now_bucket]
     if not closed and len(snapshot) > 1:
         closed = snapshot[:-1]
-        logging.getLogger("dmc.persistence").warning(
+        logging.getLogger("dmc.persistence").debug(
             "MPI timestamp fallback used: snapshot=%d closed=%d timeframe=%s latest_ts=%s now_bucket=%s",
             len(snapshot), len(closed), seconds, snapshot[-1].get("ts"), now_bucket)
     frame = pd.DataFrame(closed, columns=["open", "high", "low", "close"]).astype(float).reset_index(drop=True)
@@ -420,7 +420,7 @@ button{background:#a51f2a;font-weight:bold;margin-top:10px;cursor:pointer}.gener
 </div>
 <script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
 <script>
-let priceChart,diChart,candleSeries,plusSeries,minusSeries,fractalMarkers,chartReady=false;
+let priceChart,diChart,candleSeries,plusSeries,minusSeries,fractalMarkers,chartReady=false,chartsFitted=false;
 function initCharts(){
  if(chartReady||!window.LightweightCharts)return;
  const L=window.LightweightCharts,common={layout:{background:{type:'solid',color:'#101116'},textColor:'#c8c9d1'},grid:{vertLines:{color:'#242631'},horzLines:{color:'#242631'}},rightPriceScale:{borderColor:'#41434e'},timeScale:{borderColor:'#41434e',timeVisible:true,secondsVisible:true},crosshair:{mode:L.CrosshairMode.Normal}};
@@ -447,7 +447,7 @@ function updateCharts(candles,signal){
  const d=chartDmi(valid),pd=[],md=[];valid.forEach((c,i)=>{if(Number.isFinite(d.p[i]))pd.push({time:+c.ts,value:d.p[i]});if(Number.isFinite(d.m[i]))md.push({time:+c.ts,value:d.m[i]})});plusSeries.setData(pd);minusSeries.setData(md);
  const marks=[],period=2;for(let i=period;i<valid.length-period;i++){let hi=true,lo=true,ph=+valid[i].high,pl=+valid[i].low;for(let j=i-period;j<=i+period;j++){if(j===i)continue;if(+valid[j].high>=ph)hi=false;if(+valid[j].low<=pl)lo=false}if(i+period<valid.length-1){if(hi)marks.push({time:+valid[i].ts,position:'aboveBar',color:'#4fe08b',shape:'arrowUp',text:'PUT'});if(lo)marks.push({time:+valid[i].ts,position:'belowBar',color:'#ff5964',shape:'arrowDown',text:'CALL'})}}
  const last=valid[valid.length-1],side=signal&&signal.signal;if(side==='CALL'||side==='BUY'||side==='UP')marks.push({time:+last.ts,position:'aboveBar',color:'#ff5964',shape:'arrowDown',text:'CALL SIGNAL'});if(side==='PUT'||side==='SELL'||side==='DOWN')marks.push({time:+last.ts,position:'belowBar',color:'#4fe08b',shape:'arrowUp',text:'PUT SIGNAL'});
- marks.sort((a,b)=>a.time-b.time);fractalMarkers.setMarkers(marks);priceChart.timeScale().fitContent();diChart.timeScale().fitContent();
+ marks.sort((a,b)=>a.time-b.time);fractalMarkers.setMarkers(marks);if(!chartsFitted){priceChart.timeScale().fitContent();diChart.timeScale().fitContent();chartsFitted=true;}
  document.getElementById('chartStatus').textContent=valid.length+' real candles • period-2 confirmed fractals • DI lines calculated from OHLC • '+(side==='CALL'?'BUY bias':side==='PUT'?'SELL bias':'no active signal');
 }
 let catalog={}, allAssetGroups={};
@@ -569,6 +569,6 @@ async function poll(){
  }finally{polling=false;}
 }
 poll();
-setInterval(poll,1500);
+setInterval(poll,5000);
 load().catch(e=>{document.getElementById('catalog').textContent='Catalog load failed • dashboard remains live • '+e.message;});
 </script></body></html>""")
