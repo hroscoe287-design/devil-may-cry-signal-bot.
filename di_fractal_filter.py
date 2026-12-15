@@ -62,9 +62,11 @@ def build_events(df,di_period=14,fractal_window=3,ema_n=21,willr_n=9,power_n=11,
     return pd.concat(rows).sort_index()
 
 def label_events(df,ev,expiry):
-    c=df["close"].values; out=ev.copy(); pos=out.index.values; ok=pos+expiry<len(c)
-    out,pos=out[ok],pos[ok]; diff=(c[pos+expiry]-c[pos])*out["dir"].values
-    out["y"]=(diff>0).astype(int); out["tie"]=diff==0
+    c=df["close"].values; pos=ev.index.values; ok=pos+expiry<len(c)
+    # Materialize a real copy before assigning labels; avoids pandas chained-
+    # assignment warnings on every live refresh and keeps the label frame safe.
+    out=ev.loc[ok].copy(); pos=pos[ok]; diff=(c[pos+expiry]-c[pos])*out["dir"].values
+    out.loc[:, "y"]=(diff>0).astype(int); out.loc[:, "tie"]=diff==0
     return out[~out["tie"]].drop(columns="tie")
 
 class DIFractalFilter:
