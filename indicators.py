@@ -130,7 +130,7 @@ def vortex(df, period=10):
 
 
 def calculate_future_sight(candles, timeframe_seconds):
-    """Return six directional readings from the latest 30 completed real broker candles."""
+    """Six adaptive readings from the latest 30 completed real broker candles."""
     frame = pd.DataFrame(candles)
     completed = frame.copy()
     if not completed.empty and "ts" in completed.columns and len(completed) > 1:
@@ -138,44 +138,117 @@ def calculate_future_sight(candles, timeframe_seconds):
             last_ts = float(completed["ts"].iloc[-1])
             if last_ts > 10_000_000_000:
                 last_ts /= 1000.0
-            now_ts = time.time()
             tf = max(1.0, float(timeframe_seconds))
-            if last_ts >= now_ts - tf and last_ts + tf > now_ts + 0.25:
+            if last_ts >= time.time() - tf and last_ts + tf > time.time() + 0.25:
                 completed = completed.iloc[:-1]
         except (TypeError, ValueError):
             pass
+
     fs = completed.tail(30).copy()
-    result = {"candles_used": int(len(fs)), "ready": len(fs) == 30,
-        "dominance": 0.0, "momentum_acceleration": 0.0, "swing_structure": 0.0,
-        "wick_rejection": 0.0, "breakout_pressure": 0.0, "reversal_continuation": 0.0,
-        "status": "READY" if len(fs) == 30 else f"NEED {30-len(fs)} MORE COMPLETED CANDLES"}
+    result = {
+        "candles_used": int(len(fs)), "ready": len(fs) == 30,
+        "dominance": 0.0, "momentum_acceleration": 0.0,
+        "swing_structure": 0.0, "wick_rejection": 0.0,
+        "breakout_pressure": 0.0, "reversal_continuation": 0.0,
+        "quality": 0.0, "trend_efficiency": 0.0,
+        "status": "READY" if len(fs) == 30 else f"NEED {30-len(fs)} MORE COMPLETED CANDLES",
+    }
     if len(fs) != 30:
         return result
-    fso=fs.open.astype(float).to_numpy(); fsh=fs.high.astype(float).to_numpy()
-    fsl=fs.low.astype(float).to_numpy(); fsc=fs.close.astype(float).to_numpy()
-    ranges=np.maximum(fsh-fsl,1e-12); bodies=fsc-fso; weights=np.arange(1.0,31.0)
-    result["dominance"]=float(np.clip(np.sum((bodies/ranges)*weights)/weights.sum(),-1,1))
-    mean_range=max(float(np.mean(ranges)),1e-12)
-    recent=float(fsc[-1]-fsc[-5]); prior=float(fsc[-5]-fsc[-9])
-    result["momentum_acceleration"]=float(np.clip((recent-prior)/(8.0*mean_range),-1,1))
-    structure=[]
-    for j in range(1,12):
-        if fsh[j]>fsh[j-1] and fsl[j]>fsl[j-1]: structure.append(1.0)
-        elif fsh[j]<fsh[j-1] and fsl[j]<fsl[j-1]: structure.append(-1.0)
-        else: structure.append(0.0)
-    result["swing_structure"]=float(np.mean(structure))
-    upper=np.maximum(0.0,fsh-np.maximum(fso,fsc)); lower=np.maximum(0.0,np.minimum(fso,fsc)-fsl)
-    result["wick_rejection"]=float(np.clip(np.sum(((lower-upper)/ranges)*weights)/weights.sum(),-1,1))
-    prior_high=float(np.max(fsh[:24])); prior_low=float(np.min(fsl[:24])); band=max(prior_high-prior_low,1e-12)
-    pos=float(np.clip((fsc[-1]-prior_low)/band,0,1))
-    push=float(np.clip((fsc[-1]-fsc[-4])/(3.0*mean_range),-1,1))
-    edge=float(np.clip((pos-0.5)*2.0,-1,1))
-    result["breakout_pressure"]=float(np.clip(0.65*edge+0.35*push,-1,1))
-    recent_body=float(np.mean(bodies[-6:]/ranges[-6:])); prior_body=float(np.mean(bodies[-12:-6]/ranges[-12:-6]))
-    continuation=float(np.clip(np.sum((bodies[-12:]/ranges[-12:])*np.arange(1.0,13.0))/78.0,-1,1))
-    reversal=float(np.clip((recent_body-prior_body)*0.5,-1,1))
-    reversal_side=reversal if abs(reversal)>0.18 and np.sign(reversal)!=np.sign(prior_body) else 0.0
-    result["reversal_continuation"]=float(np.clip(0.60*reversal_side+0.40*continuation,-1,1))
+
+    op = fs.open.astype(float).to_numpy()
+    hi = fs.high.astype(float).to_numpy()
+    lo = fs.low.astype(float).to_numpy()
+    cl = fs.close.astype(float).to_numpy()
+    ranges = np.maximum(hi - lo, 1e-12)
+    bodies = cl - op
+    body_ratio = np.clip(bodies / ranges, -1.0, 1.0)
+    close_location = np.clip((2.0 * cl - hi - lo) / ranges, -1.0, 1.0)
+    weights = np.linspace(0.55, 1.65, 30)
+    weights /= weights.sum()
+    mean_range = max(float(np.median(ranges)), 1e-12)
+
+    # 1) Candle dominance: recent bodies plus where candles finish in their range.
+    dominance = 0.65 * float(np.sum(body_ratio * weights)) + 0.35 * float(np.sum(close_location * weights))
+    result["dominance"] = float(np.clip(dominance, -1.0, 1.0))
+
+    # 2) Momentum acceleration: compare short and medium horizons, normalized
+    # by observed candle range so the same thresholds work across assets.
+    r3 = (cl[-1] - cl[-4]) / (3.0 * mean_range)
+    r6 = (cl[-1] - cl[-7]) / (6.0 * mean_range)
+    prior6 = (cl[-7] - cl[-13]) / (6.0 * mean_range)
+    acceleration = 0.55 * np.tanh((r3 - prior6) / 1.8) + 0.45 * np.tanh((r6 - prior6) / 2.5)
+    result["momentum_acceleration"] = float(np.clip(acceleration, -1.0, 1.0))
+
+    # 3) Swing structure: compare the most recent confirmed 2-left/2-right
+    # pivots with the prior pivots; ignore unconfirmed edge candidates.
+    pivot_highs, pivot_lows = [], []
+    for j in range(2, 28):
+        if hi[j] > np.max(hi[j-2:j]) and hi[j] >= np.max(hi[j+1:j+3]):
+            pivot_highs.append((j, hi[j]))
+        if lo[j] < np.min(lo[j-2:j]) and lo[j] <= np.min(lo[j+1:j+3]):
+            pivot_lows.append((j, lo[j]))
+    high_progress = 0.0
+    low_progress = 0.0
+    if len(pivot_highs) >= 2:
+        high_progress = np.tanh((pivot_highs[-1][1] - pivot_highs[-2][1]) / (2.0 * mean_range))
+    if len(pivot_lows) >= 2:
+        low_progress = np.tanh((pivot_lows[-1][1] - pivot_lows[-2][1]) / (2.0 * mean_range))
+    structure = 0.5 * (high_progress + low_progress)
+    result["swing_structure"] = float(np.clip(structure, -1.0, 1.0))
+
+    # 4) Wick rejection: weighted lower-wick demand versus upper-wick supply,
+    # adjusted by whether each candle actually closed in the rejection direction.
+    upper = np.maximum(0.0, hi - np.maximum(op, cl)) / ranges
+    lower = np.maximum(0.0, np.minimum(op, cl) - lo) / ranges
+    wick_signal = np.clip((lower - upper) + 0.25 * close_location, -1.0, 1.0)
+    result["wick_rejection"] = float(np.clip(np.sum(wick_signal * weights), -1.0, 1.0))
+
+    # 5) Breakout pressure: require a meaningful close beyond the prior range;
+    # a wick-only poke receives little credit and can count as rejection.
+    prior_high = float(np.max(hi[:24]))
+    prior_low = float(np.min(lo[:24]))
+    band = max(prior_high - prior_low, mean_range)
+    up_break = max(0.0, (cl[-1] - prior_high) / band)
+    down_break = max(0.0, (prior_low - cl[-1]) / band)
+    range_position = np.clip((cl[-1] - prior_low) / band, 0.0, 1.0)
+    short_push = np.tanh((cl[-1] - cl[-4]) / (3.0 * mean_range))
+    confirmed_break = np.tanh(4.0 * (up_break - down_break))
+    edge_pressure = (2.0 * range_position) - 1.0
+    breakout = 0.50 * confirmed_break + 0.30 * short_push + 0.20 * edge_pressure
+    result["breakout_pressure"] = float(np.clip(breakout, -1.0, 1.0))
+
+    # 6) Reversal/continuation: compare recent pressure with the preceding
+    # leg, then discount reversals that have not reclaimed/failed key closes.
+    recent_pressure = float(np.mean(body_ratio[-5:]))
+    prior_pressure = float(np.mean(body_ratio[-10:-5]))
+    full_leg = float(np.sum(body_ratio[-12:] * np.linspace(0.5, 1.5, 12)) / 12.0)
+    reversal_impulse = recent_pressure - prior_pressure
+    reversal = 0.0
+    if prior_pressure > 0.12 and reversal_impulse < -0.12 and cl[-1] < np.mean(cl[-6:-1]):
+        reversal = -min(1.0, abs(reversal_impulse) * 2.2)
+    elif prior_pressure < -0.12 and reversal_impulse > 0.12 and cl[-1] > np.mean(cl[-6:-1]):
+        reversal = min(1.0, abs(reversal_impulse) * 2.2)
+    continuation = float(np.tanh(full_leg * 2.0))
+    result["reversal_continuation"] = float(np.clip(0.60 * reversal + 0.40 * continuation, -1.0, 1.0))
+
+    # Adaptive quality reflects agreement among the six independent readings
+    # and price-path efficiency; it is diagnostic, not a probability of profit.
+    readings = np.array([result[k] for k in (
+        "dominance", "momentum_acceleration", "swing_structure",
+        "wick_rejection", "breakout_pressure", "reversal_continuation"
+    )], dtype=float)
+    non_neutral = readings[np.abs(readings) >= 0.12]
+    agreement = (abs(float(np.mean(np.sign(non_neutral)))) if len(non_neutral) else 0.0)
+    path = float(np.sum(np.abs(np.diff(cl))))
+    net = abs(float(cl[-1] - cl[0]))
+    efficiency = net / max(path, 1e-12)
+    result["trend_efficiency"] = round(float(np.clip(efficiency, 0.0, 1.0)), 3)
+    result["quality"] = round(float(np.clip(0.65 * agreement + 0.35 * efficiency, 0.0, 1.0)), 3)
+    result["status"] = (
+        f"30 COMPLETED REAL CANDLES • QUALITY {result['quality']:.2f} • "
+        f"TREND EFFICIENCY {result['trend_efficiency']:.2f}"
+    )
     return result
 
 def calculate(candles, tf):
