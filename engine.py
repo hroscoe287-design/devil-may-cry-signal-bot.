@@ -32,8 +32,9 @@ class DMCSignalEngine:
         "FUTURE SIGHT • REVERSAL / CONTINUATION": 30,
         "MOMENTUM PERSISTENCE": 60,
         "DI FRACTAL CONTINUATION AI": 60,
+        "BUYER vs SELLER DOMINANCE AI": 150,
     }
-    TOTAL_POINTS = 1020
+    TOTAL_POINTS = 1170
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -583,6 +584,62 @@ class DMCSignalEngine:
             )
         )
         award("DIRECTION DOMINATOR", dd_side, dd_score, dd_detail)
+
+        # BUYER vs SELLER DOMINANCE AI: 150-point control assessment.
+        # DI determines the directional side; supporting readings measure who backs it.
+        def control_unit(value, scale):
+            try:
+                return max(-1.0, min(1.0, float(value) / max(1e-9, float(scale))))
+            except (TypeError, ValueError):
+                return 0.0
+        control_atr = max(float(v.get("atr") or 0.0), 1e-9)
+        di_control = self._clamp(abs(float(spread or 0.0)) / 25.0)
+        bulls_now, bears_now = v.get("bulls_power"), v.get("bears_power")
+        power_raw = ((float(bulls_now) if bulls_now is not None else 0.0) +
+                     (float(bears_now) if bears_now is not None else 0.0)) / 2.0
+        power_control = control_unit(power_raw, control_atr * 0.35)
+        candle_control = self._clamp(float(v.get("supreme_candle_pressure") or 0.0), -1.0, 1.0)
+        wick_control = self._clamp(float(v.get("buyer_seller_wick_pressure") or 0.0), -1.0, 1.0)
+        volume_control = v.get("buyer_seller_volume_pressure")
+        force_control = v.get("buyer_seller_force_index")
+        volume_control = self._clamp(float(volume_control), -1.0, 1.0) if volume_control is not None else None
+        force_control = self._clamp(float(force_control), -1.0, 1.0) if force_control is not None else None
+        control_parts = [
+            ("DI LEAD", di_side, 35.0 * di_control, 35.0, f"DI spread {spread}"),
+            ("BULLS / BEARS POWER", signed_side(power_control), 30.0 * abs(power_control), 30.0,
+             f"Bulls Power {bulls_now} | Bears Power {bears_now}"),
+            ("CANDLE BODY PRESSURE", signed_side(candle_control), 30.0 * abs(candle_control), 30.0,
+             f"closed-candle pressure {candle_control:+.3f}"),
+            ("WICK REJECTION", signed_side(wick_control), 20.0 * abs(wick_control), 20.0,
+             f"lower-wick buyers vs upper-wick sellers {wick_control:+.3f}"),
+        ]
+        control_parts.append(("BUY / SELL VOLUME FLOW",
+            signed_side(volume_control) if volume_control is not None else "WAIT",
+            20.0 * abs(volume_control) if volume_control is not None else 0.0, 20.0,
+            f"real broker volume pressure {volume_control:+.3f}" if volume_control is not None
+            else "real volume unavailable; no synthetic volume used"))
+        control_parts.append(("FORCE INDEX",
+            signed_side(force_control) if force_control is not None else "WAIT",
+            15.0 * abs(force_control) if force_control is not None else 0.0, 15.0,
+            f"close-change × real volume {force_control:+.3f}" if force_control is not None
+            else "requires real broker volume; unavailable"))
+        control_points = 0.0
+        control_opposes = []
+        for name, component_side, points, maximum, detail in control_parts:
+            if name == "DI LEAD" and di_side in ("CALL", "PUT"):
+                control_points += points
+            elif component_side == di_side and di_side in ("CALL", "PUT"):
+                control_points += points
+            elif component_side in ("CALL", "PUT") and di_side in ("CALL", "PUT"):
+                control_opposes.append(name + " " + component_side)
+        control_detail = (
+            f"DI-LED • buyers raw {sum(p for n,s,p,m,d in control_parts if s == 'CALL'):.1f}/150; "
+            f"sellers raw {sum(p for n,s,p,m,d in control_parts if s == 'PUT'):.1f}/150 • "
+            f"{control_points:.1f}/150 aligned with DI • "
+            f"opposition: {', '.join(control_opposes) if control_opposes else 'none'} • " +
+            " | ".join(f"{n} {s} {p:.1f}/{m:.0f}: {d}" for n,s,p,m,d in control_parts)
+        )
+        award("BUYER vs SELLER DOMINANCE AI", di_side, control_points, control_detail)
 
         # FUTURE SIGHT: six independent 30-completed-candle price-action votes.
         # Each component contributes up to 30 points; neutral readings do not favor either side.
