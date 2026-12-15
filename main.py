@@ -254,7 +254,7 @@ def evaluate_persistence(snapshot=None):
                 "gate_enabled": USE_PERSISTENCE_GATE}
 
 
-def evaluate_di_fractal_ai(snapshot):
+def _evaluate_di_fractal_ai_uncached(snapshot):
     global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status
     seconds = TIMEFRAMES[state["timeframe"]]
     now_bucket = int(time.time() // seconds) * seconds
@@ -328,6 +328,29 @@ def evaluate_di_fractal_ai(snapshot):
         return {"trigger": False, "direction": None, "p_continue": None, "take": False,
                 "status": f"PREVIEW ERROR • {type(exc).__name__}: {exc}",
                 "events": int(len(events)), "trained": False, "provisional": True}
+
+
+# DI Fractal AI is based on completed broker candles. Cache its expensive
+# event-labeling/training/scoring pass until the next completed candle arrives;
+# live tick refreshes still update the main Dante engine immediately.
+_di_fractal_cache_key = None
+_di_fractal_cache_value = None
+
+def evaluate_di_fractal_ai(snapshot):
+    global _di_fractal_cache_key, _di_fractal_cache_value
+    seconds = TIMEFRAMES[state["timeframe"]]
+    now_bucket = int(time.time() // seconds) * seconds
+    closed = [x for x in snapshot if int(x.get("ts", 0)) + seconds <= now_bucket]
+    if not closed and len(snapshot) > 1:
+        closed = snapshot[:-1]
+    latest_ts = int(closed[-1].get("ts", 0)) if closed else 0
+    key = (state["asset"], state["timeframe"], latest_ts, len(closed))
+    if key == _di_fractal_cache_key and _di_fractal_cache_value is not None:
+        return dict(_di_fractal_cache_value)
+    result = _evaluate_di_fractal_ai_uncached(snapshot)
+    _di_fractal_cache_key = key
+    _di_fractal_cache_value = dict(result)
+    return dict(result)
 
 
 def _refresh_unlocked():
