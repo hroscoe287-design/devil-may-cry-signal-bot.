@@ -181,6 +181,23 @@ class PocketOptionFeed:
         }))
         log.info("Pocket Option market subscription sent; timeframe=%ss", self.period)
 
+    async def request_history(self):
+        """Request a fresh window of real broker candles for the active subscription."""
+        if not (self.ws and self.connected and self.authenticated):
+            return False
+        end_time = int(time.time())
+        end_time -= end_time % max(1, self.period)
+        await self.ws.send(self._event_packet("loadHistoryPeriod", {
+            "asset": self._wire_asset(self.asset),
+            "index": end_time,
+            "time": end_time,
+            "offset": 500,
+            "period": self.period,
+        }))
+        log.info("Manual Generate requested fresh broker candle history: %s/%ss",
+                 self.asset, self.period)
+        return True
+
     async def change_subscription(self, asset, period):
         """Switch the live Pocket Option subscription without restarting the service."""
         try:
