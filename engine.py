@@ -825,14 +825,42 @@ class DMCSignalEngine:
                           if super_x_side in ("CALL", "PUT") else 0.0)
         selected_tf_seconds = int(v.get("selected_timeframe_seconds") or v.get("reference_trade_duration_seconds") or 0)
         measured_hold_seconds = v.get("di_expected_hold_seconds")
+        # Track whether the DI gap is opening or closing against the current
+        # leader. A closing gap shortens the usable window; it must never be
+        # reported as a full-timeframe continuation by default.
+        gap_now_for_hold = abs(float(spread_now)) if spread_now is not None else 0.0
+        gap_velocity_for_hold = float(velocity or 0.0)
+        gap_closing = (
+            (di_side == "CALL" and gap_velocity_for_hold < 0) or
+            (di_side == "PUT" and gap_velocity_for_hold > 0)
+        )
+        gap_closing_rate = abs(gap_velocity_for_hold) if gap_closing else 0.0
         if measured_hold_seconds is not None:
-            super_x_hold_seconds = max(0, int(round(float(measured_hold_seconds))))
-        elif selected_tf_seconds > 0 and wide_x_momentum_score >= 60:
-            # Conservative fallback: only one selected-timeframe candle until
-            # a measured hold estimate is available from DI persistence.
-            super_x_hold_seconds = selected_tf_seconds
+            estimated_hold = max(0.0, float(measured_hold_seconds))
+        elif selected_tf_seconds > 0:
+            # Estimate a conservative fraction of the selected window from
+            # SUPER X's measured force score. This is a heuristic horizon,
+            # not a calibrated probability or guarantee.
+            estimated_hold = selected_tf_seconds * self._clamp(wide_x_momentum_score / 100.0)
+            if gap_closing and gap_now_for_hold > 0:
+                # Penalize a shrinking DI separation in proportion to how
+                # quickly the leader's advantage is being erased.
+                closing_pressure = self._clamp(
+                    gap_closing_rate * max(1, selected_tf_seconds) / gap_now_for_hold
+                )
+                estimated_hold *= (1.0 - 0.70 * closing_pressure)
         else:
-            super_x_hold_seconds = 0
+            estimated_hold = 0.0
+        super_x_hold_seconds = (
+            min(selected_tf_seconds, max(1, int(round(estimated_hold))))
+            if selected_tf_seconds > 0 and estimated_hold > 0 else 0
+        )
+        if selected_tf_seconds > 0 and wide_x_momentum_score < 60:
+            # A WEAK verdict is explicitly a shorter-duration signal.
+            super_x_hold_seconds = min(
+                super_x_hold_seconds or selected_tf_seconds,
+                max(1, int(round(selected_tf_seconds * max(0.20, wide_x_momentum_score / 100.0))))
+            )
         if super_x_side == "WAIT":
             super_x_verdict = "WAIT • DI LINES TIED / UNAVAILABLE"
         elif not leader_di_rising:
