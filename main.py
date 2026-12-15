@@ -2,6 +2,7 @@ import asyncio
 import logging
 import json
 import time
+import threading
 import math
 import os
 import pandas as pd
@@ -329,7 +330,7 @@ def evaluate_di_fractal_ai(snapshot):
                 "events": int(len(events)), "trained": False, "provisional": True}
 
 
-def refresh():
+def _refresh_unlocked():
     # One immutable snapshot per refresh keeps all displayed scores aligned.
     snapshot = builder.snapshot()
     result = calculate(snapshot, TIMEFRAMES[state["timeframe"]])
@@ -375,6 +376,14 @@ def refresh():
             state["advanced_features"] = feature_lab.analyze(snapshot, state["indicators"], state["signal"], state["asset"], state["timeframe"])
             state["advanced_features_candle_ts"] = latest_feature_ts
         state["signal"]["advanced_features"] = state["advanced_features"]
+
+# Serialize live-feed refreshes and button-triggered refreshes so an older
+# background calculation cannot overwrite the result of a newer button press.
+refresh_mutex = threading.Lock()
+
+def refresh():
+    with refresh_mutex:
+        _refresh_unlocked()
 
 @app.on_event("startup")
 async def startup():
