@@ -46,7 +46,7 @@ def build_events(df,di_period=14,fractal_window=3,ema_n=21,willr_n=9,power_n=11,
     willr=-100*(hh-c)/(hh-ll).replace(0,np.nan)
     ema_p=c.ewm(span=power_n,adjust=False).mean(); bulls,bears=h-ema_p,l-ema_p
     ema_t=c.ewm(span=ema_n,adjust=False).mean()
-    atr_pct=atr.rolling(200,min_periods=50).rank(pct=True)
+    atr_pct=atr.rolling(200,min_periods=20).rank(pct=True)
     def bars_since(flag):
         idx=pd.Series(np.where(flag,np.arange(len(flag)),np.nan),index=flag.index).ffill()
         return (pd.Series(np.arange(len(flag)),index=flag.index)-idx).clip(upper=fractal_window)
