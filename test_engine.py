@@ -75,7 +75,9 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(weights["Bulls Power"], 40)
         self.assertEqual(weights['ATR'], 20)
         self.assertEqual(weights["DIRECTION DOMINATOR"], 200)
-         self.assertEqual(weights["AI SUPER X"], 300)\n        self.assertEqual(weights["BUYER vs SELLER DOMINANCE AI"], 150)\n        self.assertEqual(sum(weights.values()), 1520)
+        self.assertEqual(weights["AI SUPER X"], 300)
+        self.assertEqual(weights["BUYER vs SELLER DOMINANCE AI"], 150)
+        self.assertEqual(sum(weights.values()), 1520)
         self.assertEqual({key for key, value in weights.items() if value > 0},
                          {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal",
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
@@ -104,8 +106,8 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "FUTURE SIGHT • WICK REJECTION",
                           "FUTURE SIGHT • BREAKOUT PRESSURE",
                           "FUTURE SIGHT • REVERSAL / CONTINUATION", "MOMENTUM PERSISTENCE",
-                          "DI FRACTAL CONTINUATION AI"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 1020)
+                          "DI FRACTAL CONTINUATION AI", "BUYER vs SELLER DOMINANCE AI", "AI SUPER X"})
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 1520)
         self.assertEqual(sum(v["indicator"] == "DIRECTION DOMINATOR" for v in result["votes"]), 1)
 
 
@@ -126,7 +128,8 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(sx["expected_hold_seconds"], 45)
         self.assertIn("CALL", sx["verdict"])
         self.assertIn("45s", vote["detail"])
-\n    def test_di_fractal_ai_only_scores_when_trained_and_aligned_with_di(self):
+
+    def test_di_fractal_ai_only_scores_when_trained_and_aligned_with_di(self):
         result = self.evaluate(di_fractal_ai={
             "trained": True, "trigger": True, "direction": "CALL",
             "p_continue": 0.75, "take": True, "events": 120,
