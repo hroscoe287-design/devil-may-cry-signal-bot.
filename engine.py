@@ -754,14 +754,8 @@ class DMCSignalEngine:
         velocity_component = 20.0 * self._clamp(abs(float(velocity or 0.0)) / 5.0) if velocity_aligned else 0.0
         acceleration_component = 15.0 * self._clamp(abs(float(acceleration or 0.0)) / 3.0) if acceleration_aligned else 0.0
         volatility_component = 10.0 * self._clamp((float(v.get("atr_expansion_ratio", 1.0) or 1.0) - 0.85) / 0.75)
-        leader_di_component = (15.0 * self._clamp(abs(float(leader_di_change or 0.0)) / 3.0)
-                               if leader_di_rising else 0.0)
-        confluence_component = 15.0 if three_way_confluence else 7.5 if (williams_aligned or bulls_aligned) else 0.0
-        wide_x_momentum_score = round(self._clamp(
-            gap_size_component + velocity_component + acceleration_component +
-            volatility_component + leader_di_component + confluence_component, 0.0, 100.0), 1)
         # SUPER X direction is owned by the DI line that is currently on top.
-        # Its own slope decides whether that direction is strengthening or weak.
+        # Calculate the leader slope before using it in the point model.
         plus_di_prev = v.get("plus_di_prev")
         minus_di_prev = v.get("minus_di_prev")
         plus_di_change = (float(plus_di) - float(plus_di_prev)
@@ -771,6 +765,12 @@ class DMCSignalEngine:
         leader_di_change = (plus_di_change if di_side == "CALL" else
                             minus_di_change if di_side == "PUT" else None)
         leader_di_rising = leader_di_change is not None and leader_di_change > 0
+        leader_di_component = (15.0 * self._clamp(abs(float(leader_di_change or 0.0)) / 3.0)
+                               if leader_di_rising else 0.0)
+        confluence_component = 15.0 if three_way_confluence else 7.5 if (williams_aligned or bulls_aligned) else 0.0
+        wide_x_momentum_score = round(self._clamp(
+            gap_size_component + velocity_component + acceleration_component +
+            volatility_component + leader_di_component + confluence_component, 0.0, 100.0), 1)
         momentum_fading = (di_side in ("CALL", "PUT") and velocity is not None and
                            not velocity_aligned)
         if di_side == "WAIT":
