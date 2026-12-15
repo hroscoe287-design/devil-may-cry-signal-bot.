@@ -2,6 +2,7 @@ import asyncio
 import logging
 import json
 import time
+import math
 import os
 import pandas as pd
 from fastapi import FastAPI, Request
@@ -259,62 +260,73 @@ def evaluate_di_fractal_ai(snapshot):
     closed = [x for x in snapshot if int(x.get("ts", 0)) + seconds <= now_bucket]
     if not closed and len(snapshot) > 1:
         closed = snapshot[:-1]
-    if len(closed) < 80:
-        di_fractal_status = f"WAITING FOR HISTORY • {len(closed)} CLOSED CANDLES • NEED 80+"
+    # Quick start from 20 real closed candles; training has a separate threshold.
+    if len(closed) < 20:
+        di_fractal_status = f"QUICK START WARM-UP • {len(closed)}/20 CLOSED REAL CANDLES"
         return {"trigger": False, "direction": None, "p_continue": None, "take": False,
-                "status": di_fractal_status, "events": 0, "trained": False}
+                "status": di_fractal_status, "events": 0, "trained": False, "provisional": False}
     frame = pd.DataFrame(closed, columns=["open", "high", "low", "close"]).astype(float).reset_index(drop=True)
     latest_ts = int(closed[-1].get("ts", 0))
     train_key = (state["asset"], state["timeframe"])
-    needs_training = (
-        di_fractal_model is None or di_fractal_last_train_key != train_key
-        or di_fractal_last_train_ts is None
-        or latest_ts - di_fractal_last_train_ts >= 20 * seconds
-    )
+    needs_training = (di_fractal_model is None or di_fractal_last_train_key != train_key
+                      or di_fractal_last_train_ts is None
+                      or latest_ts - di_fractal_last_train_ts >= 20 * seconds)
     retry_due = (di_fractal_last_attempt_ts is None
                  or latest_ts - di_fractal_last_attempt_ts >= 20 * seconds)
+    events = label_events(frame, build_events(frame, 14, 3, adx_smooth=7), 2)
     if needs_training and retry_due:
         di_fractal_last_attempt_ts = latest_ts
         try:
-            events = label_events(frame, build_events(frame, 14, 3, adx_smooth=7), 2)
-            if len(events) < 60:
-                di_fractal_status = (
-                    f"NOT TRAINED • {len(events)}/60 RESOLVED DI + FRACTAL EVENTS • "
-                    "MORE REAL CANDLE HISTORY REQUIRED"
-                )
-                return {"trigger": False, "direction": None, "p_continue": None, "take": False,
-                        "status": di_fractal_status, "events": int(len(events)), "trained": False}
-            candidate = DIFractalFilter(di_period=14, fractal_window=3, expiry=2,
-                                        payout=0.85, threshold=0.58, adx_smooth=7)
-            candidate.fit(frame, verbose=False)
-            di_fractal_model = candidate
-            di_fractal_last_train_ts = latest_ts
-            di_fractal_last_train_key = train_key
-            di_fractal_status = f"TRAINED • {len(events)} RESOLVED EVENTS • OUT-OF-SAMPLE VALIDATION RUN"
+            if len(events) >= 60:
+                candidate = DIFractalFilter(di_period=14, fractal_window=3, expiry=2,
+                                            payout=0.85, threshold=0.58, adx_smooth=7)
+                candidate.fit(frame, verbose=False)
+                di_fractal_model = candidate
+                di_fractal_last_train_ts = latest_ts
+                di_fractal_last_train_key = train_key
+                di_fractal_status = f"TRAINED • {len(events)} RESOLVED REAL EVENTS"
+            else:
+                di_fractal_status = (f"QUICK START • {len(events)}/60 RESOLVED EVENTS • "
+                                     "PROVISIONAL LIVE READ • TRAINING CONTINUES ON REAL CANDLES")
         except Exception as exc:
             logging.getLogger("dmc.di_fractal_ai").exception("DI Fractal AI training failed")
             di_fractal_status = f"TRAINING ERROR • {type(exc).__name__}: {exc}"
-            return {"trigger": False, "direction": None, "p_continue": None, "take": False,
-                    "status": di_fractal_status, "events": 0, "trained": False}
-    if di_fractal_model is None:
-        return {"trigger": False, "direction": None, "p_continue": None, "take": False,
-                "status": di_fractal_status, "events": 0, "trained": False}
+    if di_fractal_model is not None and di_fractal_last_train_key == train_key:
+        try:
+            verdict = di_fractal_model.evaluate_latest(frame.tail(500).reset_index(drop=True))
+            verdict["events"] = int(di_fractal_model.meta.get("events", len(events)))
+            verdict["trained"] = True
+            verdict["provisional"] = False
+            verdict["status"] = (f"{di_fractal_status} • {verdict.get('direction') or 'NO NEW SETUP'}"
+                                 if verdict.get("trigger") else f"{di_fractal_status} • NO NEW CONFIRMED SETUP")
+            return verdict
+        except Exception as exc:
+            logging.getLogger("dmc.di_fractal_ai").exception("DI Fractal AI scoring failed")
+            di_fractal_status = f"SCORING ERROR • {type(exc).__name__}: {exc}"
+    # Until 60 resolved events exist, provide a bounded, explicitly provisional preview.
     try:
-        # Training uses the longer real-candle archive; live inference only needs
-        # the recent window and avoids recalculating all historical events per tick.
-        verdict = di_fractal_model.evaluate_latest(frame.tail(500).reset_index(drop=True))
-        verdict["events"] = int(di_fractal_model.meta.get("events", 0))
-        verdict["trained"] = True
-        verdict["status"] = (
-            f"{di_fractal_status} • {verdict.get('direction') or 'NO NEW SETUP'}"
-            if verdict.get("trigger") else f"{di_fractal_status} • NO NEW CONFIRMED SETUP"
-        )
-        return verdict
+        live_events = build_events(frame, 14, 3, adx_smooth=7)
+        if len(live_events) == 0 or int(live_events.index[-1]) != len(frame) - 1:
+            return {"trigger": False, "direction": None, "p_continue": None, "take": False,
+                    "status": f"{di_fractal_status} • WAITING FOR A FRESH CONFIRMED DI + FRACTAL SETUP",
+                    "events": int(len(events)), "trained": False, "provisional": True}
+        row = live_events.iloc[-1]
+        spread = math.tanh(float(row["spread"]) / 20.0)
+        slope = math.tanh(float(row["spread_slope"]) / 8.0)
+        momentum = math.tanh((float(row["willr_mom"]) + float(row["power_mom"])) / 2.0)
+        body = math.tanh(float(row["body"]))
+        evidence = 0.30 * spread + 0.25 * slope + 0.20 * momentum + 0.15 * body + 0.10
+        probability = max(0.50, min(0.75, 0.50 + 0.25 * evidence))
+        direction = "CALL" if int(row["dir"]) > 0 else "PUT"
+        return {"trigger": True, "direction": direction, "p_continue": round(probability, 4),
+                "take": probability >= 0.62,
+                "status": f"{di_fractal_status} • PROVISIONAL HEURISTIC • NOT TRAINED",
+                "events": int(len(events)), "trained": False, "provisional": True}
     except Exception as exc:
-        logging.getLogger("dmc.di_fractal_ai").exception("DI Fractal AI scoring failed")
+        logging.getLogger("dmc.di_fractal_ai").exception("DI Fractal AI preview failed")
         return {"trigger": False, "direction": None, "p_continue": None, "take": False,
-                "status": f"SCORING ERROR • {type(exc).__name__}: {exc}",
-                "events": 0, "trained": True}
+                "status": f"PREVIEW ERROR • {type(exc).__name__}: {exc}",
+                "events": int(len(events)), "trained": False, "provisional": True}
 
 
 def refresh():
