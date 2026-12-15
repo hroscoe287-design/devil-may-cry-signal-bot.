@@ -425,9 +425,9 @@ async def api_state():
 
 @app.post("/api/generate")
 async def generate():
-    # The live feed already refreshes indicators on every real tick/history update.
-    # Reuse that current snapshot instead of running a duplicate full calculation
-    # inside the button request, which can stall the browser while indicators recalculate.
+    # A button press must produce a new judgment, not replay the cached one.
+    # Recalculate off the event loop using the latest real broker-candle snapshot.
+    await asyncio.to_thread(refresh)
     signal_result = dict(state["signal"])
     values = state.get("indicators", {})
     candles = builder.snapshot()
@@ -469,7 +469,8 @@ async def generate():
     }
     return {
         **signal_result, "momentum_persistence": state.get("persistence", {}),
-        "indicators": values, "candles": candles[-120:],
+        "indicators": values, "future_sight": values.get("future_sight", {}),
+        "candles": candles[-120:],
         "persistence_gate_enabled": USE_PERSISTENCE_GATE,
         "di_fractal_ai": state.get("di_fractal_ai", {}),
         "asset": state["asset"], "timeframe": state["timeframe"],
