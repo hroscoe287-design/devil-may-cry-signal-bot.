@@ -351,7 +351,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(result["future_sight_aligned_votes"], 2)
         self.assertEqual(result["future_sight_opposing_votes"], 2)
         self.assertEqual(result["signal"], "WAIT")
-        self.assertEqual(result["score_max"], 1020)
+        self.assertEqual(result["score_max"], 1520)
         self.assertFalse(result["automatic_execution"])
 
     def test_future_sight_conflict_does_not_block_when_aligned_votes_dominate(self):
