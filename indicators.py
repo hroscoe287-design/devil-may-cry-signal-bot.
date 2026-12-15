@@ -759,6 +759,29 @@ def calculate(candles, tf):
     # Future Sight is calculated independently from the latest 30 completed real candles.
     future_sight = calculate_future_sight(candles, selected_tf_seconds)
 
+    # Buyer/seller features. Volume measures are emitted only when actual
+    # broker candle volume is present; never manufacture volume from price ticks.
+    bears_power = df.low.astype(float) - bulls_power_ema
+    upper_wick_series = df.high.astype(float) - pd.concat([df.open.astype(float), c], axis=1).max(axis=1)
+    lower_wick_series = pd.concat([df.open.astype(float), c], axis=1).min(axis=1) - df.low.astype(float)
+    range_series = (df.high.astype(float) - df.low.astype(float)).replace(0, np.nan)
+    wick_pressure_series = ((lower_wick_series - upper_wick_series) / range_series).clip(-1.0, 1.0)
+    wick_pressure = float(wick_pressure_series.iloc[closed_idx]) if pd.notna(wick_pressure_series.iloc[closed_idx]) else 0.0
+    volume_col = next((name for name in ("volume", "tick_volume", "vol") if name in df.columns), None)
+    volume_pressure = force_index_score = None
+    if volume_col is not None:
+        real_volume = pd.to_numeric(df[volume_col], errors="coerce").fillna(0.0).astype(float)
+        recent_volume = real_volume.iloc[:len(df) + closed_idx + 1].tail(10)
+        if float(recent_volume.sum()) > 0:
+            signed_volume = ((2.0 * c - df.high.astype(float) - df.low.astype(float)) /
+                             range_series).fillna(0.0) * real_volume
+            recent_signed = signed_volume.iloc[:len(df) + closed_idx + 1].tail(10)
+            volume_pressure = float(recent_signed.sum() / max(1e-9, recent_volume.sum()))
+            force = c.diff().fillna(0.0) * real_volume
+            force_scale = float((atrv * real_volume).iloc[:len(df) + closed_idx + 1].tail(20).median())
+            force_value = float(force.iloc[closed_idx])
+            force_index_score = max(-1.0, min(1.0, force_value / max(1e-9, force_scale))) if force_scale > 0 else None
+
     return {"ready": True, "values": {
         "future_sight": future_sight,
         "future_sight_candles_used": future_sight["candles_used"],
@@ -776,6 +799,10 @@ def calculate(candles, tf):
         "williams_r": last(williams_r), "williams_r_prev": prev(williams_r),
         "williams_period": williams_period,
         "bulls_power": last(bulls_power), "bulls_power_prev": prev(bulls_power),
+        "bears_power": last(bears_power), "bears_power_prev": prev(bears_power),
+        "buyer_seller_wick_pressure": wick_pressure,
+        "buyer_seller_volume_pressure": volume_pressure,
+        "buyer_seller_force_index": force_index_score,
         "bulls_power_ema": last(bulls_power_ema), "bulls_power_ema_period": bulls_power_ema_period,
         "vortex_plus_prev": prev(vi_plus), "vortex_minus_prev": prev(vi_minus),
         "vortex_spread": (last(vi_plus)-last(vi_minus)) if last(vi_plus) is not None and last(vi_minus) is not None else None,
