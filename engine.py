@@ -742,20 +742,24 @@ class DMCSignalEngine:
         # WIDE X MOMENTUM FORECAST: quantify the force behind the DI leader.
         # This is a directional momentum index, not a forecast of price distance
         # or a calibrated win probability. DI sign owns CALL/PUT direction.
-        gap_size_component = 30.0 * self._clamp(abs(spread_now or 0.0) / 30.0)
+        # Balanced 100-point force model. The DI leader's own slope now earns
+        # direct credit instead of acting as a blanket pass/fail cap.
+        gap_size_component = 25.0 * self._clamp(abs(spread_now or 0.0) / 30.0)
         velocity_aligned = (velocity is not None and di_side in ("CALL", "PUT") and
                             ((di_side == "CALL" and velocity > 0) or
                              (di_side == "PUT" and velocity < 0)))
         acceleration_aligned = (acceleration is not None and di_side in ("CALL", "PUT") and
                                 ((di_side == "CALL" and acceleration > 0) or
                                  (di_side == "PUT" and acceleration < 0)))
-        velocity_component = 25.0 * self._clamp(abs(float(velocity or 0.0)) / 5.0) if velocity_aligned else 0.0
-        acceleration_component = 20.0 * self._clamp(abs(float(acceleration or 0.0)) / 3.0) if acceleration_aligned else 0.0
+        velocity_component = 20.0 * self._clamp(abs(float(velocity or 0.0)) / 5.0) if velocity_aligned else 0.0
+        acceleration_component = 15.0 * self._clamp(abs(float(acceleration or 0.0)) / 3.0) if acceleration_aligned else 0.0
         volatility_component = 10.0 * self._clamp((float(v.get("atr_expansion_ratio", 1.0) or 1.0) - 0.85) / 0.75)
+        leader_di_component = (15.0 * self._clamp(abs(float(leader_di_change or 0.0)) / 3.0)
+                               if leader_di_rising else 0.0)
         confluence_component = 15.0 if three_way_confluence else 7.5 if (williams_aligned or bulls_aligned) else 0.0
         wide_x_momentum_score = round(self._clamp(
             gap_size_component + velocity_component + acceleration_component +
-            volatility_component + confluence_component, 0.0, 100.0), 1)
+            volatility_component + leader_di_component + confluence_component, 0.0, 100.0), 1)
         # SUPER X direction is owned by the DI line that is currently on top.
         # Its own slope decides whether that direction is strengthening or weak.
         plus_di_prev = v.get("plus_di_prev")
@@ -797,6 +801,7 @@ class DMCSignalEngine:
             "projected_next_candle_gap": round(projected_spread, 3) if projected_spread is not None else None,
             "components": {
                 "gap_size": round(gap_size_component, 1),
+                "leading_di_slope": round(leader_di_component, 1),
                 "gap_expansion": round(velocity_component, 1),
                 "acceleration": round(acceleration_component, 1),
                 "volatility": round(volatility_component, 1),
@@ -808,10 +813,9 @@ class DMCSignalEngine:
         # AI SUPER X: high-weight selected-timeframe DI continuation verdict.
         # 300 points scale directly with the measured wide-X force score.
         # Direction always follows the upper DI line (+DI=CALL, -DI=PUT).
-        # A non-rising leader is still shown directionally, but is capped as WEAK.
+        # A non-rising leader loses the dedicated slope points, but the other
+        # measured force components still count. Direction remains DI-owned.
         if di_side in ("CALL", "PUT") and not leader_di_rising:
-            wide_x_momentum_score = min(wide_x_momentum_score, 34.9)
-            wide_x_momentum["score"] = wide_x_momentum_score
             wide_x_momentum["state"] = "WEAK • LEADING DI LINE NOT RISING"
         super_x_side = di_side
         super_x_points = (self.WEIGHTS["AI SUPER X"] * (wide_x_momentum_score / 100.0)
