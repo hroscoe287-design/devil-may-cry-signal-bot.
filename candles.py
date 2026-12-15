@@ -1,5 +1,6 @@
 from dataclasses import dataclass,asdict
 import time
+from bisect import bisect_left
 
 @dataclass
 class Candle:
@@ -29,11 +30,20 @@ class CandleBuilder:
   return len(loaded)
 
  def update(self,price,ts=None,volume=0.0):
-  ts=time.time() if ts is None else ts; bucket=int(ts//self.timeframe)*self.timeframe
-  if not self.candles or self.candles[-1].ts!=bucket:
-   self.candles.append(Candle(bucket,price,price,price,price,volume)); self.candles=self.candles[-self.max_candles:]
+  ts=time.time() if ts is None else ts
+  bucket=int(ts//self.timeframe)*self.timeframe
+  # Broker tick packets can arrive late or out of order. Never append an old
+  # timestamp as the newest candle: merge it into its own bucket and preserve
+  # chronological order so indicators always evaluate the actual latest bar.
+  stamps=[c.ts for c in self.candles]
+  index=bisect_left(stamps,bucket)
+  if index<len(self.candles) and self.candles[index].ts==bucket:
+   c=self.candles[index]
+   c.high=max(c.high,price); c.low=min(c.low,price); c.close=price; c.volume+=volume
   else:
-   c=self.candles[-1]; c.high=max(c.high,price); c.low=min(c.low,price); c.close=price; c.volume+=volume
-  return self.candles[-1]
+   c=Candle(bucket,price,price,price,price,volume)
+   self.candles.insert(index,c)
+   self.candles=self.candles[-self.max_candles:]
+  return c
 
  def snapshot(self): return [c.as_dict() for c in self.candles]
