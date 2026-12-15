@@ -931,6 +931,7 @@ class DMCSignalEngine:
         else:
             reason = f"{aligned}/{len(votes)} indicators agree on {side} ({score}/100 consensus); weighted strength {weighted_score}/100"
 
+
         confidence = round(score)
         win_probability = max(50, min(85, round(50 + max(0, score - 55) * 0.6))) if signal != "WAIT" else 50
         return {
