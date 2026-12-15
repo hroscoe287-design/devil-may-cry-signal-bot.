@@ -303,36 +303,53 @@ class DMCSignalEngine:
         # Aroon pressure, price ROC, and persistence into one predictor vote.
         reversal_warning = False
 
-        # Williams %R (9): use momentum slope, with extreme-zone exits receiving full confirmation.
-        # It is supporting evidence only and cannot overrule the DI/Supreme direction.
+        # Three-indicator direction confluence: DI leader establishes direction;
+        # Williams %R confirms momentum and Bulls Power confirms buying/selling pressure.
+        # ADX main-line magnitude is deliberately not used as a direction source.
         williams = v.get("williams_r")
         williams_prev = v.get("williams_r_prev")
-        williams_side = ("CALL" if williams is not None and williams_prev is not None and williams > williams_prev else
-                         "PUT" if williams is not None and williams_prev is not None and williams < williams_prev else "WAIT")
+        williams_raw_side = ("CALL" if williams is not None and williams_prev is not None and williams > williams_prev else
+                             "PUT" if williams is not None and williams_prev is not None and williams < williams_prev else "WAIT")
         williams_exit = ((williams is not None and williams_prev is not None and williams_prev <= -80 and williams > -80) or
                          (williams is not None and williams_prev is not None and williams_prev >= -20 and williams < -20))
-        williams_side = williams_side if williams_side == di_side else "WAIT"
-        williams_max = self.WEIGHTS["Williams %R"]
-        williams_points = (williams_max if williams_side != "WAIT" and (williams_exit or abs(williams - williams_prev) >= 3.0) else (williams_max * 0.5 if williams_side != "WAIT" else 0.0))
-        award("Williams %R", williams_side, williams_points,
-              f"Williams %R({v.get('williams_period', 9)}) {williams} | previous {williams_prev} | "
-              f"{'extreme-zone exit' if williams_exit else 'momentum slope'}; supporting vote only")
 
-        # Bulls Power (EMA 11): positive/negative pressure plus change in pressure.
         bulls = v.get("bulls_power")
         bulls_prev = v.get("bulls_power_prev")
-        bulls_side = ("CALL" if bulls is not None and bulls > 0 else
-                      "PUT" if bulls is not None and bulls < 0 else "WAIT")
-        bulls_side = bulls_side if bulls_side == di_side else "WAIT"
+        bulls_raw_side = ("CALL" if bulls is not None and bulls > 0 else
+                          "PUT" if bulls is not None and bulls < 0 else "WAIT")
         bulls_change = (bulls - bulls_prev) if bulls is not None and bulls_prev is not None else None
+        williams_aligned = di_side in ("CALL", "PUT") and williams_raw_side == di_side
+        bulls_aligned = di_side in ("CALL", "PUT") and bulls_raw_side == di_side
+        three_way_confluence = williams_aligned and bulls_aligned
+        confluence_state = ("FULL 3/3" if three_way_confluence else
+                            "PARTIAL 2/3" if williams_aligned or bulls_aligned else "NO CONFIRMATION")
+        # A lone oscillator confirmation receives half credit; both must agree
+        # with the DI leader for full credit. This rewards agreement without
+        # allowing either supporting indicator to reverse the DI direction.
+        support_factor = 1.0 if three_way_confluence else 0.5
+
+        williams_side = di_side if williams_aligned else "WAIT"
+        williams_max = self.WEIGHTS["Williams %R"]
+        williams_base_points = (williams_max if williams_aligned and
+                                (williams_exit or abs(williams - williams_prev) >= 3.0)
+                                else williams_max * 0.5 if williams_aligned else 0.0)
+        williams_points = williams_base_points * support_factor
+        award("Williams %R", williams_side, williams_points,
+              f"Williams %R({v.get('williams_period', 9)}) {williams} | previous {williams_prev} | "
+              f"momentum {williams_raw_side} | {confluence_state} with DI {di_side} and Bulls Power | "
+              f"confluence multiplier x{support_factor:.1f}")
+
+        bulls_side = di_side if bulls_aligned else "WAIT"
         bulls_strengthening = ((bulls_side == "CALL" and bulls_change is not None and bulls_change > 0) or
                                (bulls_side == "PUT" and bulls_change is not None and bulls_change < 0))
         bulls_max = self.WEIGHTS["Bulls Power"]
-        bulls_points = (bulls_max if bulls_side != "WAIT" and bulls_strengthening else
-                        bulls_max * 0.5 if bulls_side != "WAIT" else 0.0)
+        bulls_base_points = (bulls_max if bulls_aligned and bulls_strengthening else
+                             bulls_max * 0.5 if bulls_aligned else 0.0)
+        bulls_points = bulls_base_points * support_factor
         award("Bulls Power", bulls_side, bulls_points,
               f"Bulls Power EMA({v.get('bulls_power_ema_period', 11)}) {bulls} | previous {bulls_prev} | "
-              f"pressure change {bulls_change} | strengthening {bulls_strengthening}; supporting vote only")
+              f"pressure {bulls_raw_side} | change {bulls_change} | strengthening {bulls_strengthening} | "
+              f"{confluence_state} with DI {di_side} and Williams %R | confluence multiplier x{support_factor:.1f}")
 
         # SUPREME FLOW DETECTOR: quality confirmation, not a direction generator.
         # It never vetoes an otherwise valid DI/Supreme signal.
