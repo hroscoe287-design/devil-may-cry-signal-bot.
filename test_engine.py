@@ -5,7 +5,7 @@ from engine import DMCSignalEngine
 
 def sample_values(**overrides):
     values = {
-        "plus_di": 30.0, "minus_di": 5.0, "adx": 25.0,
+        "plus_di": 30.0, "minus_di": 5.0, "plus_di_prev": 28.0, "minus_di_prev": 4.0, "adx": 25.0,
         "adx_prev": 23.5, "adx_prev2": 22.5,
         "di_spread_prev": 24.0, "di_spread_prev2": 22.0,
         "di_velocity": 2.5, "di_acceleration": 1.5,
@@ -128,6 +128,37 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(sx["expected_hold_seconds"], 45)
         self.assertIn("CALL", sx["verdict"])
         self.assertIn("45s", vote["detail"])
+
+    def test_super_x_direction_follows_rising_di_leader_and_stays_weak_if_not_rising(self):
+        rising_call = self.evaluate(
+            plus_di=30.0, minus_di=5.0, plus_di_prev=28.0, minus_di_prev=4.0,
+            di_velocity=2.0, di_acceleration=1.0,
+            selected_timeframe_seconds=15,
+        )
+        call_vote = self.vote(rising_call, "AI SUPER X")
+        self.assertEqual(call_vote["direction"], "CALL")
+        self.assertTrue(rising_call["wide_x_momentum"]["leading_di_rising"])
+        self.assertEqual(rising_call["wide_x_momentum"]["leading_di_line"], "+DI")
+
+        falling_call_leader = self.evaluate(
+            plus_di=30.0, minus_di=5.0, plus_di_prev=31.0, minus_di_prev=4.0,
+            di_velocity=2.0, di_acceleration=1.0,
+            selected_timeframe_seconds=15,
+        )
+        weak_vote = self.vote(falling_call_leader, "AI SUPER X")
+        self.assertEqual(weak_vote["direction"], "CALL")
+        self.assertIn("WEAK", falling_call_leader["wide_x_momentum"]["verdict"])
+        self.assertLessEqual(weak_vote["points"], 104.7)
+
+        rising_put = self.evaluate(
+            plus_di=5.0, minus_di=30.0, plus_di_prev=4.0, minus_di_prev=28.0,
+            di_velocity=-2.0, di_acceleration=-1.0,
+            selected_timeframe_seconds=15,
+        )
+        put_vote = self.vote(rising_put, "AI SUPER X")
+        self.assertEqual(put_vote["direction"], "PUT")
+        self.assertEqual(rising_put["wide_x_momentum"]["leading_di_line"], "-DI")
+        self.assertTrue(rising_put["wide_x_momentum"]["leading_di_rising"])
 
     def test_di_fractal_ai_only_scores_when_trained_and_aligned_with_di(self):
         result = self.evaluate(di_fractal_ai={
