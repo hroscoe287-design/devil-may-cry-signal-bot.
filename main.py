@@ -380,8 +380,18 @@ def _refresh_unlocked():
 # Serialize live-feed refreshes and button-triggered refreshes so an older
 # background calculation cannot overwrite the result of a newer button press.
 refresh_mutex = threading.Lock()
+generate_in_progress = threading.Event()
 
 def refresh():
+    # A manual Generate request has priority over background tick refreshes.
+    if generate_in_progress.is_set():
+        return
+    with refresh_mutex:
+        if generate_in_progress.is_set():
+            return
+        _refresh_unlocked()
+
+def _refresh_with_priority():
     with refresh_mutex:
         _refresh_unlocked()
 
@@ -434,9 +444,14 @@ async def api_state():
 
 @app.post("/api/generate")
 async def generate():
-    # A button press must produce a new judgment, not replay the cached one.
-    # Recalculate off the event loop using the latest real broker-candle snapshot.
-    await asyncio.to_thread(refresh)
+    # Give a manual request priority: pause background refreshes, wait for any
+    # calculation already in progress, then calculate once from the newest real
+    # broker-candle snapshot before returning the updated signal.
+    generate_in_progress.set()
+    try:
+        await asyncio.to_thread(_refresh_with_priority)
+    finally:
+        generate_in_progress.clear()
     signal_result = dict(state["signal"])
     values = state.get("indicators", {})
     candles = builder.snapshot()
@@ -640,7 +655,7 @@ async function generate(){
  generating=true;
  const b=document.getElementById('generate');b.disabled=true;b.textContent='CHECKING INDICATORS…';
  document.getElementById('analysisChecklist').innerHTML='<span class="muted">Reading live candles, selected timeframe, DI, fractals and every confirmation indicator…</span>';
- try{const r=await fetchJson('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}},25000);
+ try{const r=await fetchJson('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}},90000);
  if(!r||typeof r!=='object'||r.detail){throw new Error(r?.detail||'Invalid analysis response')}renderSignal(r);renderAnalysisChecklist(r);renderFutureSight(r.future_sight||{});renderPersistence(r.momentum_persistence||{});renderAdvancedFeatures(r.advanced_features||{});updateCharts(r.candles||[],r);document.getElementById("result").textContent=r.candle_count+" candles • refreshed "+new Date((r.generated_at||Date.now()/1000)*1000).toLocaleTimeString()+" • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
  }catch(e){document.getElementById('analysisChecklist').textContent='Checklist unavailable: '+e.message;document.getElementById('result').textContent='Could not generate: '+e.message}
  finally{generating=false;b.disabled=false;b.textContent='⚔ GENERATE SIGNAL'}
