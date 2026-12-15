@@ -65,17 +65,17 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
     def vote(self, result, name):
         return next(v for v in result["votes"] if v["indicator"] == name)
 
-    def test_existing_indicators_logos_direction_future_sight_and_ai_total_1020_points(self):
+    def test_full_indicator_budget_includes_ai_super_x_and_buyer_seller_ai(self):
         weights = DMCSignalEngine.WEIGHTS
         self.assertEqual(weights["SUPREME DI VOTE"], 110)
         self.assertEqual(weights["DI Spread Strength"], 85)
         self.assertEqual(weights["Vortex"], 50)
         self.assertEqual(weights["Fractal"], 40)
-        self.assertEqual(weights["Williams %R"], 15)
-        self.assertEqual(weights["Bulls Power"], 15)
+        self.assertEqual(weights["Williams %R"], 40)
+        self.assertEqual(weights["Bulls Power"], 40)
         self.assertEqual(weights['ATR'], 20)
         self.assertEqual(weights["DIRECTION DOMINATOR"], 200)
-        self.assertEqual(sum(weights.values()), 1020)
+        self.assertEqual(weights["AI SUPER X"], 300)\n        self.assertEqual(weights["BUYER vs SELLER DOMINANCE AI"], 150)\n        self.assertEqual(sum(weights.values()), 1520)
         self.assertEqual({key for key, value in weights.items() if value > 0},
                          {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal",
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
@@ -88,7 +88,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "FUTURE SIGHT • WICK REJECTION",
                           "FUTURE SIGHT • BREAKOUT PRESSURE",
                           "FUTURE SIGHT • REVERSAL / CONTINUATION", "MOMENTUM PERSISTENCE",
-                           "DI FRACTAL CONTINUATION AI"})
+                           "DI FRACTAL CONTINUATION AI", "BUYER vs SELLER DOMINANCE AI", "AI SUPER X"})
 
     def test_all_scored_votes_include_direction_dominator(self):
         result = self.evaluate()
@@ -108,7 +108,25 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 1020)
         self.assertEqual(sum(v["indicator"] == "DIRECTION DOMINATOR" for v in result["votes"]), 1)
 
-    def test_di_fractal_ai_only_scores_when_trained_and_aligned_with_di(self):
+
+    def test_ai_super_x_scores_300_points_and_reports_selected_timeframe_hold(self):
+        result = self.evaluate(
+            selected_timeframe_seconds=15,
+            di_expected_hold_seconds=45,
+            di_velocity=5.0,
+            di_acceleration=3.0,
+            atr_expansion_ratio=2.0,
+        )
+        vote = self.vote(result, "AI SUPER X")
+        self.assertEqual(vote["direction"], "CALL")
+        self.assertEqual(vote["max_points"], 300)
+        self.assertGreater(vote["points"], 0)
+        sx = result["wide_x_momentum"]
+        self.assertEqual(sx["selected_timeframe_seconds"], 15)
+        self.assertEqual(sx["expected_hold_seconds"], 45)
+        self.assertIn("CALL", sx["verdict"])
+        self.assertIn("45s", vote["detail"])
+\n    def test_di_fractal_ai_only_scores_when_trained_and_aligned_with_di(self):
         result = self.evaluate(di_fractal_ai={
             "trained": True, "trigger": True, "direction": "CALL",
             "p_continue": 0.75, "take": True, "events": 120,
@@ -143,7 +161,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(result["signal"], "CALL")
         self.assertAlmostEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"), places=1)
         self.assertEqual(result["score"], round(sum(v["direction"] == "CALL" for v in result["votes"]) * 100 / len(result["votes"]), 1))
-        self.assertEqual(result["score_max"], 1020)
+        self.assertEqual(result["score_max"], 1520)
         future_votes = [v for v in result["votes"] if v["indicator"].startswith("FUTURE SIGHT")]
         self.assertEqual(len(future_votes), 6)
         self.assertEqual(sum(v["max_points"] for v in future_votes), 180)
