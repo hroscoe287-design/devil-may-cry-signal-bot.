@@ -7,8 +7,8 @@ class DMCSignalEngine:
         "Fractal": 40,
         "Vortex": 50,
         "SUPREME INDICATOR": 0,
-        "Williams %R": 15,
-        "Bulls Power": 15,
+        "Williams %R": 40,
+        "Bulls Power": 40,
         "ATR": 20,
         "Bollinger Bandwidth": 15,
         "Williams Alligator": 0,
@@ -34,7 +34,7 @@ class DMCSignalEngine:
         "DI FRACTAL CONTINUATION AI": 60,
         "BUYER vs SELLER DOMINANCE AI": 150,
     }
-    TOTAL_POINTS = 1170
+    TOTAL_POINTS = 1220
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -312,7 +312,8 @@ class DMCSignalEngine:
         williams_exit = ((williams is not None and williams_prev is not None and williams_prev <= -80 and williams > -80) or
                          (williams is not None and williams_prev is not None and williams_prev >= -20 and williams < -20))
         williams_side = williams_side if williams_side == di_side else "WAIT"
-        williams_points = 15.0 if williams_side != "WAIT" and (williams_exit or abs(williams - williams_prev) >= 3.0) else (7.5 if williams_side != "WAIT" else 0.0)
+        williams_max = self.WEIGHTS["Williams %R"]
+        williams_points = (williams_max if williams_side != "WAIT" and (williams_exit or abs(williams - williams_prev) >= 3.0) else (williams_max * 0.5 if williams_side != "WAIT" else 0.0))
         award("Williams %R", williams_side, williams_points,
               f"Williams %R({v.get('williams_period', 9)}) {williams} | previous {williams_prev} | "
               f"{'extreme-zone exit' if williams_exit else 'momentum slope'}; supporting vote only")
@@ -326,8 +327,9 @@ class DMCSignalEngine:
         bulls_change = (bulls - bulls_prev) if bulls is not None and bulls_prev is not None else None
         bulls_strengthening = ((bulls_side == "CALL" and bulls_change is not None and bulls_change > 0) or
                                (bulls_side == "PUT" and bulls_change is not None and bulls_change < 0))
-        bulls_points = (15.0 if bulls_side != "WAIT" and bulls_strengthening else
-                        7.5 if bulls_side != "WAIT" else 0.0)
+        bulls_max = self.WEIGHTS["Bulls Power"]
+        bulls_points = (bulls_max if bulls_side != "WAIT" and bulls_strengthening else
+                        bulls_max * 0.5 if bulls_side != "WAIT" else 0.0)
         award("Bulls Power", bulls_side, bulls_points,
               f"Bulls Power EMA({v.get('bulls_power_ema_period', 11)}) {bulls} | previous {bulls_prev} | "
               f"pressure change {bulls_change} | strengthening {bulls_strengthening}; supporting vote only")
