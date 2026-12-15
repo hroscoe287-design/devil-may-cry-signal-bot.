@@ -811,6 +811,61 @@ class DMCSignalEngine:
         widening_di = ((di_side == "CALL" and velocity is not None and velocity > 0) or
                        (di_side == "PUT" and velocity is not None and velocity < 0))
         wide_x = spread_now is not None and abs(spread_now) >= 15
+
+        # WIDE X MOMENTUM FORECAST: quantify the force behind the DI leader.
+        # This is a directional momentum index, not a forecast of price distance
+        # or a calibrated win probability. DI sign owns CALL/PUT direction.
+        gap_size_component = 30.0 * self._clamp(abs(spread_now or 0.0) / 30.0)
+        velocity_aligned = (velocity is not None and di_side in ("CALL", "PUT") and
+                            ((di_side == "CALL" and velocity > 0) or
+                             (di_side == "PUT" and velocity < 0)))
+        acceleration_aligned = (acceleration is not None and di_side in ("CALL", "PUT") and
+                                ((di_side == "CALL" and acceleration > 0) or
+                                 (di_side == "PUT" and acceleration < 0)))
+        velocity_component = 25.0 * self._clamp(abs(float(velocity or 0.0)) / 5.0) if velocity_aligned else 0.0
+        acceleration_component = 20.0 * self._clamp(abs(float(acceleration or 0.0)) / 3.0) if acceleration_aligned else 0.0
+        volatility_component = 10.0 * self._clamp((float(v.get("atr_expansion_ratio", 1.0) or 1.0) - 0.85) / 0.75)
+        confluence_component = 15.0 if three_way_confluence else 7.5 if (williams_aligned or bulls_aligned) else 0.0
+        wide_x_momentum_score = round(self._clamp(
+            gap_size_component + velocity_component + acceleration_component +
+            volatility_component + confluence_component, 0.0, 100.0), 1)
+        momentum_fading = (di_side in ("CALL", "PUT") and velocity is not None and
+                           not velocity_aligned)
+        if di_side == "WAIT":
+            wide_x_momentum_state = "NO DI DIRECTION"
+        elif momentum_fading:
+            wide_x_momentum_state = "FADING"
+        elif wide_x_momentum_score >= 80 and wide_x:
+            wide_x_momentum_state = "EXPLOSIVE / STRONG"
+        elif wide_x_momentum_score >= 60:
+            wide_x_momentum_state = "STRONG / BUILDING"
+        elif wide_x_momentum_score >= 35:
+            wide_x_momentum_state = "MODERATE"
+        else:
+            wide_x_momentum_state = "WEAK"
+        wide_x_momentum = {
+            "direction": di_side,
+            "score": wide_x_momentum_score,
+            "state": wide_x_momentum_state,
+            "wide_x": bool(wide_x),
+            "gap": round(abs(spread_now), 3) if spread_now is not None else None,
+            "gap_velocity": round(float(velocity), 4) if velocity is not None else None,
+            "gap_acceleration": round(float(acceleration), 4) if acceleration is not None else None,
+            "velocity_aligned": bool(velocity_aligned),
+            "acceleration_aligned": bool(acceleration_aligned),
+            "williams_r_confirms": bool(williams_aligned),
+            "bulls_power_confirms": bool(bulls_aligned),
+            "three_indicator_confluence": bool(three_way_confluence),
+            "projected_next_candle_gap": round(projected_spread, 3) if projected_spread is not None else None,
+            "components": {
+                "gap_size": round(gap_size_component, 1),
+                "gap_expansion": round(velocity_component, 1),
+                "acceleration": round(acceleration_component, 1),
+                "volatility": round(volatility_component, 1),
+                "momentum_confirmation": round(confluence_component, 1),
+            },
+            "note": "Directional force index only; not expected pips, price distance, or win probability."
+        }
         if di_side == "WAIT":
             setup_stage = "WAITING FOR DI CROSS"
         elif wide_x and widening_di and fractal_agrees:
@@ -851,6 +906,7 @@ class DMCSignalEngine:
             "future_sight_opposing_votes": fs_opposing,
             "conflict_warnings": conflict_warnings,
             "di_widening": widening_di, "wide_x": bool(wide_x),
+            "wide_x_momentum": wide_x_momentum,
             "di_carry_through_blocked": di_carry_through_blocked,
             "di_projected_next_candle_spread": (round(projected_spread, 3) if projected_spread is not None else None),
             "fractal_confirms_di": fractal_agrees,
