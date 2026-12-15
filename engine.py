@@ -731,82 +731,8 @@ class DMCSignalEngine:
               f"trigger={bool(ai.get('trigger'))} • take={bool(ai.get('take'))} • "
               f"{ai.get('status', 'model verdict unavailable')}")
 
-        # FINAL JUDGMENT: count each active indicator's directional vote.
-        # The consensus score is the share of active indicators backing the winner.
-        # Weighted points remain visible as a separate strength measure and break ties.
-        call_votes = sum(1 for vote in votes if vote["direction"] == "CALL")
-        put_votes = sum(1 for vote in votes if vote["direction"] == "PUT")
-        active_votes = call_votes + put_votes
-        side = ("CALL" if call_votes > put_votes else
-                "PUT" if put_votes > call_votes else
-                "CALL" if call > put else "PUT" if put > call else "WAIT")
-        aligned = call_votes if side == "CALL" else put_votes if side == "PUT" else 0
-        raw_score = round(max(call, put), 1)
-        weighted_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS) * 100.0 / self.TOTAL_POINTS, 1)
-        score = round(aligned * 100.0 / len(votes), 1) if votes and side != "WAIT" else 0.0
-        vote_margin = round(abs(call - put), 1)
-
-        # Future Sight conflict check: a directional judgment is not cleared when
-        # at least two of its six completed-candle votes oppose the leader and
-        # opposition is tied with or exceeds aligned Future Sight votes.
-        fs_votes = [vote for vote in votes if vote["indicator"].startswith("FUTURE SIGHT")]
-        fs_aligned = sum(1 for vote in fs_votes if vote["direction"] == side)
-        fs_opposing = sum(1 for vote in fs_votes if vote["direction"] in ("CALL", "PUT") and vote["direction"] != side)
-        future_sight_conflict_blocked = bool(
-            side in ("CALL", "PUT") and fs_opposing >= 2 and fs_opposing >= fs_aligned
-        )
-        conflict_warnings = []
-        if future_sight_conflict_blocked:
-            conflict_warnings.append(
-                f"FUTURE SIGHT CONFLICT: {fs_opposing}/6 votes oppose {side}; "
-                f"only {fs_aligned}/6 support it"
-            )
-        if spread_strength_score < 40:
-            conflict_warnings.append(
-                f"DI SPREAD IS WEAK: {spread_strength_score:.1f}/100; "
-                "leader exists but separation/follow-through is not established"
-            )
-        if dd_score < 80:
-            conflict_warnings.append(
-                f"DIRECTION DOMINATOR IS WEAK: {dd_score:.1f}/200; "
-                "its six sub-readings provide limited net directional support"
-            )
-        ai_status = (v.get("di_fractal_ai", {}) or {}).get("status", "")
-        if not (v.get("di_fractal_ai", {}) or {}).get("trained"):
-            conflict_warnings.append(
-                "DI FRACTAL CONTINUATION AI NOT TRAINED: " + str(ai_status or "waiting for real resolved setups")
-            )
-
-        # Candle quality/fakeout protection is a safety filter, not bonus points.
-        body_ratio = float(v.get("candle_body_ratio") or 0.0)
-        wick_ratio = float(v.get("opposing_wick_ratio") or 0.0)
-        candle_direction = v.get("candle_direction", "WAIT")
-        blocked = body_ratio < 0.12 or wick_ratio >= 0.82
-        candle_quality = ("POOR" if blocked else
-                          "HIGH" if body_ratio >= 0.55 and wick_ratio <= 0.25 else
-                          "GOOD" if body_ratio >= 0.30 and wick_ratio <= 0.45 else "FAIR")
-        fakeout_risk = "HIGH" if blocked else "MEDIUM" if (
-            candle_direction not in ("WAIT", side) or wick_ratio > 0.55) else "LOW"
-        volatility_early = bool(v.get("volatility_expanding", False))
-        # Early crossover prediction is informational only; it cannot override the averaged vote result.
-        # DI carry-through gate: don't issue a direction if the measured
-        # one-candle DI projection says the current leader is about to lose
-        # its advantage. A small pullback is tolerated; near-erasure or a
-        # projected crossover is not. This is a forecast guard, not a new vote.
         projection_delta = (velocity or 0.0) + 0.5 * (acceleration or 0.0)
         projected_spread = (spread + projection_delta) if spread is not None else None
-        opposing_projection = (spread is not None and spread != 0 and
-                                projection_delta * spread < 0)
-        di_carry_through_blocked = bool(
-            di_side in ("CALL", "PUT") and side == di_side and
-            opposing_projection and projected_spread is not None and
-            (projected_spread * spread <= 0 or
-             abs(projected_spread) < max(1.0, 0.25 * abs(spread)))
-        )
-        signal_threshold = 55
-        signal = (side if side != "WAIT" and score >= signal_threshold
-                  and not blocked and not di_carry_through_blocked
-                  and not future_sight_conflict_blocked else "WAIT")
         spread_now = spread
         spread_before = v.get("di_spread_prev")
         widening_di = ((di_side == "CALL" and velocity is not None and velocity > 0) or
@@ -917,6 +843,83 @@ class DMCSignalEngine:
             setup_stage = "X FORMING"
         else:
             setup_stage = "X WEAKENING / WAIT"
+
+        # FINAL JUDGMENT: count each active indicator's directional vote.
+        # The consensus score is the share of active indicators backing the winner.
+        # Weighted points remain visible as a separate strength measure and break ties.
+        call_votes = sum(1 for vote in votes if vote["direction"] == "CALL")
+        put_votes = sum(1 for vote in votes if vote["direction"] == "PUT")
+        active_votes = call_votes + put_votes
+        side = ("CALL" if call_votes > put_votes else
+                "PUT" if put_votes > call_votes else
+                "CALL" if call > put else "PUT" if put > call else "WAIT")
+        aligned = call_votes if side == "CALL" else put_votes if side == "PUT" else 0
+        raw_score = round(max(call, put), 1)
+        weighted_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS) * 100.0 / self.TOTAL_POINTS, 1)
+        score = round(aligned * 100.0 / len(votes), 1) if votes and side != "WAIT" else 0.0
+        vote_margin = round(abs(call - put), 1)
+
+        # Future Sight conflict check: a directional judgment is not cleared when
+        # at least two of its six completed-candle votes oppose the leader and
+        # opposition is tied with or exceeds aligned Future Sight votes.
+        fs_votes = [vote for vote in votes if vote["indicator"].startswith("FUTURE SIGHT")]
+        fs_aligned = sum(1 for vote in fs_votes if vote["direction"] == side)
+        fs_opposing = sum(1 for vote in fs_votes if vote["direction"] in ("CALL", "PUT") and vote["direction"] != side)
+        future_sight_conflict_blocked = bool(
+            side in ("CALL", "PUT") and fs_opposing >= 2 and fs_opposing >= fs_aligned
+        )
+        conflict_warnings = []
+        if future_sight_conflict_blocked:
+            conflict_warnings.append(
+                f"FUTURE SIGHT CONFLICT: {fs_opposing}/6 votes oppose {side}; "
+                f"only {fs_aligned}/6 support it"
+            )
+        if spread_strength_score < 40:
+            conflict_warnings.append(
+                f"DI SPREAD IS WEAK: {spread_strength_score:.1f}/100; "
+                "leader exists but separation/follow-through is not established"
+            )
+        if dd_score < 80:
+            conflict_warnings.append(
+                f"DIRECTION DOMINATOR IS WEAK: {dd_score:.1f}/200; "
+                "its six sub-readings provide limited net directional support"
+            )
+        ai_status = (v.get("di_fractal_ai", {}) or {}).get("status", "")
+        if not (v.get("di_fractal_ai", {}) or {}).get("trained"):
+            conflict_warnings.append(
+                "DI FRACTAL CONTINUATION AI NOT TRAINED: " + str(ai_status or "waiting for real resolved setups")
+            )
+
+        # Candle quality/fakeout protection is a safety filter, not bonus points.
+        body_ratio = float(v.get("candle_body_ratio") or 0.0)
+        wick_ratio = float(v.get("opposing_wick_ratio") or 0.0)
+        candle_direction = v.get("candle_direction", "WAIT")
+        blocked = body_ratio < 0.12 or wick_ratio >= 0.82
+        candle_quality = ("POOR" if blocked else
+                          "HIGH" if body_ratio >= 0.55 and wick_ratio <= 0.25 else
+                          "GOOD" if body_ratio >= 0.30 and wick_ratio <= 0.45 else "FAIR")
+        fakeout_risk = "HIGH" if blocked else "MEDIUM" if (
+            candle_direction not in ("WAIT", side) or wick_ratio > 0.55) else "LOW"
+        volatility_early = bool(v.get("volatility_expanding", False))
+        # Early crossover prediction is informational only; it cannot override the averaged vote result.
+        # DI carry-through gate: don't issue a direction if the measured
+        # one-candle DI projection says the current leader is about to lose
+        # its advantage. A small pullback is tolerated; near-erasure or a
+        # projected crossover is not. This is a forecast guard, not a new vote.
+        projection_delta = (velocity or 0.0) + 0.5 * (acceleration or 0.0)
+        projected_spread = (spread + projection_delta) if spread is not None else None
+        opposing_projection = (spread is not None and spread != 0 and
+                                projection_delta * spread < 0)
+        di_carry_through_blocked = bool(
+            di_side in ("CALL", "PUT") and side == di_side and
+            opposing_projection and projected_spread is not None and
+            (projected_spread * spread <= 0 or
+             abs(projected_spread) < max(1.0, 0.25 * abs(spread)))
+        )
+        signal_threshold = 55
+        signal = (side if side != "WAIT" and score >= signal_threshold
+                  and not blocked and not di_carry_through_blocked
+                  and not future_sight_conflict_blocked else "WAIT")
         if signal == "WAIT" and blocked:
             reason = "WAIT: candle-quality/fakeout protection blocked this setup; score remains informational"
         elif signal == "WAIT" and future_sight_conflict_blocked:
