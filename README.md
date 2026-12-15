@@ -12,11 +12,11 @@ Dante uses a fixed **350-point** core budget plus **120 LOGOS points** and the a
 | **DI Spread Strength** (gap size + widening) | **85** |
 | **Vortex** (period 10) | **50** |
 | **Fractal** (period 3; latest confirmed arrow persists) | **40** |
-| **Williams %R** (period 9) | **15** |
-| **Bulls Power** (EMA 11) | **15** |
+| **Williams %R** (period 9) | **40** |
+| **Bulls Power** (EMA 11) | **40** |
 | **ATR** (period 14) | **20** |
 | **Bollinger Bandwidth** (period 20) | **15** |
-| **Core total** | **350** |
+| **Core total** | **400** |
 
 **Additional DI DOMINATOR vote: 50 points** (15 leader direction, 15 gap separation, 10 gap widening, 10 fresh crossover). This is additive and does not reduce existing weights.
 
@@ -24,7 +24,7 @@ The Supreme DI Vote gives its 110-point vote to whichever of +DI or −DI is on 
 
 Fractal remains an independent directional vote: lower/down arrow = bullish CALL/BUY; upper/up arrow = bearish PUT/SELL. The latest confirmed arrow remains visible as the current fractal state until a newer confirmed arrow appears.
 
-Vortex confirms directional movement when its VI+ / VI− spread agrees with the DI leader. Williams %R (9) contributes supporting momentum points, with stronger credit for an extreme-zone exit or a clear momentum move. Bulls Power (EMA 11) contributes supporting pressure points, with stronger credit when pressure is strengthening. These supporting indicators do not override the DI direction.
+Vortex confirms directional movement when its VI+ / VI− spread agrees with the DI leader. Williams %R (9) contributes up to 40 supporting momentum points: 40 for a strong slope / extreme-zone exit and 20 for aligned momentum. Bulls Power (EMA 11) contributes up to 40 supporting pressure points: 40 when aligned pressure is strengthening and 20 when aligned pressure is present but not strengthening. Both remain supporting votes and cannot override DI direction. The full engine budget is now 1,220 raw points after this +50-point increase. These supporting indicators do not override the DI direction.
 
 ## LOGOS second-pass analysis (120 points)
 
