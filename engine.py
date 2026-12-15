@@ -731,43 +731,6 @@ class DMCSignalEngine:
               f"trigger={bool(ai.get('trigger'))} • take={bool(ai.get('take'))} • "
               f"{ai.get('status', 'model verdict unavailable')}")
 
-        # AI SUPER X: high-weight selected-timeframe DI continuation verdict.
-        # 300 points scale directly with the measured wide-X force score.
-        # Direction is inherited from DI; weak/uncertain continuation votes WAIT.
-        super_x_side = di_side if wide_x_momentum_score >= 35 and not momentum_fading else "WAIT"
-        super_x_points = self.WEIGHTS["AI SUPER X"] * (wide_x_momentum_score / 100.0) if super_x_side in ("CALL", "PUT") else 0.0
-        selected_tf_seconds = int(v.get("selected_timeframe_seconds") or v.get("reference_trade_duration_seconds") or 0)
-        measured_hold_seconds = v.get("di_expected_hold_seconds")
-        if measured_hold_seconds is not None:
-            super_x_hold_seconds = max(0, int(round(float(measured_hold_seconds))))
-        elif selected_tf_seconds > 0 and wide_x_momentum_score >= 60:
-            # Conservative fallback: only one selected-timeframe candle until
-            # a measured hold estimate is available from DI persistence.
-            super_x_hold_seconds = selected_tf_seconds
-        else:
-            super_x_hold_seconds = 0
-        if super_x_side == "WAIT":
-            super_x_verdict = "WEAK / NO CONTINUATION"
-        elif wide_x_momentum_score >= 80 and wide_x:
-            super_x_verdict = f"{di_side} STRONG • CONTINUATION FAVORED"
-        elif wide_x_momentum_score >= 60:
-            super_x_verdict = f"{di_side} MODERATE • CONTINUATION POSSIBLE"
-        else:
-            super_x_verdict = f"{di_side} WEAK • WAIT FOR CONFIRMATION"
-        wide_x_momentum.update({
-            "verdict": super_x_verdict,
-            "selected_timeframe_seconds": selected_tf_seconds or None,
-            "expected_hold_seconds": super_x_hold_seconds or None,
-            "points": round(super_x_points, 1),
-            "max_points": self.WEIGHTS["AI SUPER X"],
-            "strength_label": "STRONG" if wide_x_momentum_score >= 80 else "MODERATE" if wide_x_momentum_score >= 60 else "WEAK",
-        })
-        award("AI SUPER X", super_x_side, super_x_points,
-              f"{super_x_verdict} • force {wide_x_momentum_score}/100 • "
-              f"selected timeframe {selected_tf_seconds or 'unknown'}s • "
-              f"estimated useful window {super_x_hold_seconds or 'not established'}s • "
-              f"DI gap {spread_now} • velocity {velocity} • acceleration {acceleration}")
-
         # FINAL JUDGMENT: count each active indicator's directional vote.
         # The consensus score is the share of active indicators backing the winner.
         # Weighted points remain visible as a separate strength measure and break ties.
@@ -904,6 +867,44 @@ class DMCSignalEngine:
             },
             "note": "Directional force index only; not expected pips, price distance, or win probability."
         }
+
+        # AI SUPER X: high-weight selected-timeframe DI continuation verdict.
+        # 300 points scale directly with the measured wide-X force score.
+        # Direction is inherited from DI; weak/uncertain continuation votes WAIT.
+        super_x_side = di_side if wide_x_momentum_score >= 35 and not momentum_fading else "WAIT"
+        super_x_points = self.WEIGHTS["AI SUPER X"] * (wide_x_momentum_score / 100.0) if super_x_side in ("CALL", "PUT") else 0.0
+        selected_tf_seconds = int(v.get("selected_timeframe_seconds") or v.get("reference_trade_duration_seconds") or 0)
+        measured_hold_seconds = v.get("di_expected_hold_seconds")
+        if measured_hold_seconds is not None:
+            super_x_hold_seconds = max(0, int(round(float(measured_hold_seconds))))
+        elif selected_tf_seconds > 0 and wide_x_momentum_score >= 60:
+            # Conservative fallback: only one selected-timeframe candle until
+            # a measured hold estimate is available from DI persistence.
+            super_x_hold_seconds = selected_tf_seconds
+        else:
+            super_x_hold_seconds = 0
+        if super_x_side == "WAIT":
+            super_x_verdict = "WEAK / NO CONTINUATION"
+        elif wide_x_momentum_score >= 80 and wide_x:
+            super_x_verdict = f"{di_side} STRONG • CONTINUATION FAVORED"
+        elif wide_x_momentum_score >= 60:
+            super_x_verdict = f"{di_side} MODERATE • CONTINUATION POSSIBLE"
+        else:
+            super_x_verdict = f"{di_side} WEAK • WAIT FOR CONFIRMATION"
+        wide_x_momentum.update({
+            "verdict": super_x_verdict,
+            "selected_timeframe_seconds": selected_tf_seconds or None,
+            "expected_hold_seconds": super_x_hold_seconds or None,
+            "points": round(super_x_points, 1),
+            "max_points": self.WEIGHTS["AI SUPER X"],
+            "strength_label": "STRONG" if wide_x_momentum_score >= 80 else "MODERATE" if wide_x_momentum_score >= 60 else "WEAK",
+        })
+        award("AI SUPER X", super_x_side, super_x_points,
+              f"{super_x_verdict} • force {wide_x_momentum_score}/100 • "
+              f"selected timeframe {selected_tf_seconds or 'unknown'}s • "
+              f"estimated useful window {super_x_hold_seconds or 'not established'}s • "
+              f"DI gap {spread_now} • velocity {velocity} • acceleration {acceleration}")
+
         if di_side == "WAIT":
             setup_stage = "WAITING FOR DI CROSS"
         elif wide_x and widening_di and fractal_agrees:
