@@ -744,16 +744,16 @@ class DMCSignalEngine:
         # or a calibrated win probability. DI sign owns CALL/PUT direction.
         # Balanced 100-point force model. The DI leader's own slope now earns
         # direct credit instead of acting as a blanket pass/fail cap.
-        gap_size_component = 25.0 * self._clamp(abs(spread_now or 0.0) / 30.0)
+        gap_size_component = 20.0 * self._clamp(abs(spread_now or 0.0) / 30.0)
         velocity_aligned = (velocity is not None and di_side in ("CALL", "PUT") and
                             ((di_side == "CALL" and velocity > 0) or
                              (di_side == "PUT" and velocity < 0)))
         acceleration_aligned = (acceleration is not None and di_side in ("CALL", "PUT") and
                                 ((di_side == "CALL" and acceleration > 0) or
                                  (di_side == "PUT" and acceleration < 0)))
-        velocity_component = 20.0 * self._clamp(abs(float(velocity or 0.0)) / 5.0) if velocity_aligned else 0.0
-        acceleration_component = 15.0 * self._clamp(abs(float(acceleration or 0.0)) / 3.0) if acceleration_aligned else 0.0
-        volatility_component = 10.0 * self._clamp((float(v.get("atr_expansion_ratio", 1.0) or 1.0) - 0.85) / 0.75)
+        velocity_component = 15.0 * self._clamp(abs(float(velocity or 0.0)) / 4.0) if velocity_aligned else 0.0
+        acceleration_component = 10.0 * self._clamp(abs(float(acceleration or 0.0)) / 2.5) if acceleration_aligned else 0.0
+        volatility_component = 5.0 * self._clamp((float(v.get("atr_expansion_ratio", 1.0) or 1.0) - 0.85) / 0.75)
         # SUPER X direction is owned by the DI line that is currently on top.
         # Calculate the leader slope before using it in the point model.
         plus_di_prev = v.get("plus_di_prev")
@@ -765,9 +765,12 @@ class DMCSignalEngine:
         leader_di_change = (plus_di_change if di_side == "CALL" else
                             minus_di_change if di_side == "PUT" else None)
         leader_di_rising = leader_di_change is not None and leader_di_change > 0
-        leader_di_component = (15.0 * self._clamp(abs(float(leader_di_change or 0.0)) / 3.0)
+        # Give the actually rising DI leader the largest single share of SUPER X.
+        # Smaller positive slopes receive useful partial credit; a falling leader
+        # still receives zero slope points and cannot be labelled strong.
+        leader_di_component = (30.0 * self._clamp(abs(float(leader_di_change or 0.0)) / 1.5)
                                if leader_di_rising else 0.0)
-        confluence_component = 15.0 if three_way_confluence else 7.5 if (williams_aligned or bulls_aligned) else 0.0
+        confluence_component = 20.0 if three_way_confluence else 10.0 if (williams_aligned or bulls_aligned) else 0.0
         wide_x_momentum_score = round(self._clamp(
             gap_size_component + velocity_component + acceleration_component +
             volatility_component + leader_di_component + confluence_component, 0.0, 100.0), 1)
