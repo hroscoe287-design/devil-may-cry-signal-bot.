@@ -404,6 +404,7 @@ def _refresh_unlocked():
 # background calculation cannot overwrite the result of a newer button press.
 refresh_mutex = threading.Lock()
 generate_in_progress = threading.Event()
+generate_sequence = 0
 
 def refresh():
     # A manual Generate request has priority over background tick refreshes.
@@ -467,15 +468,29 @@ async def api_state():
 
 @app.post("/api/generate")
 async def generate():
-    # Give a manual request priority: pause background refreshes, wait for any
-    # calculation already in progress, then calculate once from the newest real
-    # broker-candle snapshot before returning the updated signal.
+    global generate_sequence
+    generate_sequence += 1
+    request_id = generate_sequence
+    requested_at = time.time()
+    # Ask Pocket Option for a fresh real-candle window on every manual Generate.
+    # The websocket feed remains the only source; no synthetic candles are added.
+    history_requested = False
+    if feed:
+        try:
+            history_requested = await feed.request_history()
+            if history_requested:
+                await asyncio.sleep(0.65)
+        except Exception:
+            logging.getLogger("dmc.generate").exception("Manual broker history request failed")
+    # Pause background refreshes, wait for any in-flight calculation, then
+    # force a complete recalculation from the newest available broker snapshot.
     generate_in_progress.set()
     try:
         await asyncio.to_thread(_refresh_with_priority)
     finally:
         generate_in_progress.clear()
     signal_result = dict(state["signal"])
+    signal_result["generation_id"] = request_id
     values = state.get("indicators", {})
     candles = builder.snapshot()
     votes = signal_result.get("votes", [])
@@ -523,6 +538,9 @@ async def generate():
         "asset": state["asset"], "timeframe": state["timeframe"],
         "price": state["price"], "candle_count": len(candles),
         "generated_at": time.time(),
+        "generation_id": request_id,
+        "generation_requested_at": requested_at,
+        "broker_history_requested": history_requested,
         "latest_candle_ts": candles[-1].get("ts") if candles else None,
         "history_analysis": "LATEST REAL BROKER CANDLE HISTORY" if history_ok else "WAITING FOR REAL BROKER HISTORY",
         "live_tick_age": age, "feed_connected": bool(feed and feed.connected),
@@ -677,9 +695,13 @@ async function generate(){
  if(generating)return;
  generating=true;
  const b=document.getElementById('generate');b.disabled=true;b.textContent='CHECKING INDICATORS…';
- document.getElementById('analysisChecklist').innerHTML='<span class="muted">Reading live candles, selected timeframe, DI, fractals and every confirmation indicator…</span>';
- try{const r=await fetchJson('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}},90000);
- if(!r||typeof r!=='object'||r.detail){throw new Error(r?.detail||'Invalid analysis response')}renderSignal(r);renderAnalysisChecklist(r);renderFutureSight(r.future_sight||{});renderPersistence(r.momentum_persistence||{});renderAdvancedFeatures(r.advanced_features||{});updateCharts(r.candles||[],r);document.getElementById("result").textContent=r.candle_count+" candles • refreshed "+new Date((r.generated_at||Date.now()/1000)*1000).toLocaleTimeString()+" • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
+ document.getElementById('sig').textContent='CHECKING';
+ document.getElementById('sig').className='signal wait';
+ document.getElementById('reason').textContent='Requesting the latest real Pocket Option candles and recalculating Dante…';
+ document.getElementById('result').textContent='Starting fresh analysis request…';
+ document.getElementById('analysisChecklist').innerHTML='<span class="muted">Requesting latest broker candles, then recalculating DI, fractals, Future Sight and all confirmations…</span>';
+ try{const r=await fetchJson('/api/generate?request='+Date.now(),{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}},90000);
+ if(!r||typeof r!=='object'||r.detail){throw new Error(r?.detail||'Invalid analysis response')}renderSignal(r);renderAnalysisChecklist(r);renderFutureSight(r.future_sight||{});renderPersistence(r.momentum_persistence||{});renderAdvancedFeatures(r.advanced_features||{});updateCharts(r.candles||[],r);document.getElementById("result").textContent="Fresh analysis #"+(r.generation_id??"—")+" • "+r.candle_count+" real candles • "+(r.broker_history_requested?"broker history requested":"broker history request unavailable")+" • refreshed "+new Date((r.generated_at||Date.now()/1000)*1000).toLocaleTimeString()+" • "+(r.live_tick_age===null?"No live tick received":"last tick "+r.live_tick_age.toFixed(1)+"s ago")+" • "+(r.feed_connected?"feed connected":"feed not connected")+" • "+(r.authenticated?"authenticated":"not authenticated");
  }catch(e){document.getElementById('analysisChecklist').textContent='Checklist unavailable: '+e.message;document.getElementById('result').textContent='Could not generate: '+e.message}
  finally{generating=false;b.disabled=false;b.textContent='⚔ GENERATE SIGNAL'}
 }
@@ -761,6 +783,7 @@ async function poll(){
  polling=true;
  try{
  const [s,h]=await Promise.all([fetchJson('/api/state',{},7000),fetchJson('/api/health',{},7000)]);
+ if(generating)return; // A poll started before Generate must never overwrite its fresh response.
  renderSignal({...s.signal,asset:s.asset,timeframe:s.timeframe});renderPersistence(s.persistence||{});renderAdvancedFeatures(s.advanced_features||s.signal?.advanced_features||{});
  updateCharts(s.candles||[],s.signal||{});
  const z=s.signal||{};
