@@ -765,11 +765,21 @@ class DMCSignalEngine:
         leader_di_change = (plus_di_change if di_side == "CALL" else
                             minus_di_change if di_side == "PUT" else None)
         leader_di_rising = leader_di_change is not None and leader_di_change > 0
-        # Give the actually rising DI leader the largest single share of SUPER X.
-        # Smaller positive slopes receive useful partial credit; a falling leader
-        # still receives zero slope points and cannot be labelled strong.
-        leader_di_component = (30.0 * self._clamp(abs(float(leader_di_change or 0.0)) / 1.5)
-                               if leader_di_rising else 0.0)
+        # Score the top DI line against the same adaptive movement scale used
+        # by the indicator engine. A fixed 1.5-point threshold was too blunt:
+        # normal DI rises often earned almost none of the leader's 30 points.
+        # This keeps the score responsive across symbols and timeframes without
+        # rewarding a falling leader.
+        leader_slope_scale = max(
+            0.25, float(v.get("supreme_velocity_scale") or 0.75)
+        )
+        leader_slope_strength = (
+            abs(float(leader_di_change or 0.0)) / (1.5 * leader_slope_scale)
+        )
+        leader_di_component = (
+            30.0 * self._clamp(leader_slope_strength)
+            if leader_di_rising else 0.0
+        )
         confluence_component = 20.0 if three_way_confluence else 10.0 if (williams_aligned or bulls_aligned) else 0.0
         wide_x_momentum_score = round(self._clamp(
             gap_size_component + velocity_component + acceleration_component +
