@@ -756,6 +756,17 @@ class DMCSignalEngine:
         wide_x_momentum_score = round(self._clamp(
             gap_size_component + velocity_component + acceleration_component +
             volatility_component + confluence_component, 0.0, 100.0), 1)
+        # SUPER X direction is owned by the DI line that is currently on top.
+        # Its own slope decides whether that direction is strengthening or weak.
+        plus_di_prev = v.get("plus_di_prev")
+        minus_di_prev = v.get("minus_di_prev")
+        plus_di_change = (float(plus_di) - float(plus_di_prev)
+                          if plus_di is not None and plus_di_prev is not None else None)
+        minus_di_change = (float(minus_di) - float(minus_di_prev)
+                           if minus_di is not None and minus_di_prev is not None else None)
+        leader_di_change = (plus_di_change if di_side == "CALL" else
+                            minus_di_change if di_side == "PUT" else None)
+        leader_di_rising = leader_di_change is not None and leader_di_change > 0
         momentum_fading = (di_side in ("CALL", "PUT") and velocity is not None and
                            not velocity_aligned)
         if di_side == "WAIT":
@@ -796,9 +807,15 @@ class DMCSignalEngine:
 
         # AI SUPER X: high-weight selected-timeframe DI continuation verdict.
         # 300 points scale directly with the measured wide-X force score.
-        # Direction is inherited from DI; weak/uncertain continuation votes WAIT.
-        super_x_side = di_side if wide_x_momentum_score >= 35 and not momentum_fading else "WAIT"
-        super_x_points = self.WEIGHTS["AI SUPER X"] * (wide_x_momentum_score / 100.0) if super_x_side in ("CALL", "PUT") else 0.0
+        # Direction always follows the upper DI line (+DI=CALL, -DI=PUT).
+        # A non-rising leader is still shown directionally, but is capped as WEAK.
+        if di_side in ("CALL", "PUT") and not leader_di_rising:
+            wide_x_momentum_score = min(wide_x_momentum_score, 34.9)
+            wide_x_momentum["score"] = wide_x_momentum_score
+            wide_x_momentum["state"] = "WEAK • LEADING DI LINE NOT RISING"
+        super_x_side = di_side
+        super_x_points = (self.WEIGHTS["AI SUPER X"] * (wide_x_momentum_score / 100.0)
+                          if super_x_side in ("CALL", "PUT") else 0.0)
         selected_tf_seconds = int(v.get("selected_timeframe_seconds") or v.get("reference_trade_duration_seconds") or 0)
         measured_hold_seconds = v.get("di_expected_hold_seconds")
         if measured_hold_seconds is not None:
@@ -810,7 +827,9 @@ class DMCSignalEngine:
         else:
             super_x_hold_seconds = 0
         if super_x_side == "WAIT":
-            super_x_verdict = "WEAK / NO CONTINUATION"
+            super_x_verdict = "WAIT • DI LINES TIED / UNAVAILABLE"
+        elif not leader_di_rising:
+            super_x_verdict = f"{di_side} WEAK • LEADING DI LINE IS NOT RISING"
         elif wide_x_momentum_score >= 80 and wide_x:
             super_x_verdict = f"{di_side} STRONG • CONTINUATION FAVORED"
         elif wide_x_momentum_score >= 60:
@@ -823,7 +842,10 @@ class DMCSignalEngine:
             "expected_hold_seconds": super_x_hold_seconds or None,
             "points": round(super_x_points, 1),
             "max_points": self.WEIGHTS["AI SUPER X"],
-            "strength_label": "STRONG" if wide_x_momentum_score >= 80 else "MODERATE" if wide_x_momentum_score >= 60 else "WEAK",
+            "strength_label": "STRONG" if leader_di_rising and wide_x_momentum_score >= 80 else "MODERATE" if leader_di_rising and wide_x_momentum_score >= 60 else "WEAK",
+            "leading_di_line": "+DI" if di_side == "CALL" else "-DI" if di_side == "PUT" else None,
+            "leading_di_change": round(leader_di_change, 4) if leader_di_change is not None else None,
+            "leading_di_rising": bool(leader_di_rising),
         })
         award("AI SUPER X", super_x_side, super_x_points,
               f"{super_x_verdict} • force {wide_x_momentum_score}/100 • "
