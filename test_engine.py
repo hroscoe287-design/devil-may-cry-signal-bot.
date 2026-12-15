@@ -75,7 +75,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(weights["Bulls Power"], 40)
         self.assertEqual(weights['ATR'], 20)
         self.assertEqual(weights["DIRECTION DOMINATOR"], 200)
-        self.assertEqual(weights["AI SUPER X"], 300)\n        self.assertEqual(weights["BUYER vs SELLER DOMINANCE AI"], 150)\n        self.assertEqual(sum(weights.values()), 1520)
+         self.assertEqual(weights["AI SUPER X"], 300)\n        self.assertEqual(weights["BUYER vs SELLER DOMINANCE AI"], 150)\n        self.assertEqual(sum(weights.values()), 1520)
         self.assertEqual({key for key, value in weights.items() if value > 0},
                          {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal",
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
