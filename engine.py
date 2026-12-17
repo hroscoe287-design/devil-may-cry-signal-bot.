@@ -65,7 +65,7 @@ class DMCSignalEngine:
             votes.append({"indicator": name, "direction": side or "WAIT",
                           "points": points, "max_points": maximum, "detail": detail})
 
-        # Supreme DI reads only which DI line is on top; no prediction or momentum scoring.
+        # Supreme DI uses the current leader unless the opposing DI line has a clear momentum advantage, which can flag an early reversal.
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
         plus_di_prev = v.get("plus_di_prev")
         minus_di_prev = v.get("minus_di_prev")
