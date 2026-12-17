@@ -65,7 +65,9 @@ class DMCSignalEngine:
             votes.append({"indicator": name, "direction": side or "WAIT",
                           "points": points, "max_points": maximum, "detail": detail})
 
-        # Supreme DI uses the current leader unless the opposing DI line has a clear momentum advantage, which can flag an early reversal.
+        # The signed DI gap is the directional authority: +DI above -DI = CALL;
+        # -DI above +DI = PUT. Momentum can warn of a coming reversal, but it
+        # cannot steal the winner before the DI lines actually cross.
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
         plus_di_prev = v.get("plus_di_prev")
         minus_di_prev = v.get("minus_di_prev")
@@ -74,20 +76,23 @@ class DMCSignalEngine:
         minus_line_change = (float(minus_di) - float(minus_di_prev)
                              if minus_di is not None and minus_di_prev is not None else None)
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
-        # DI momentum can call an early reversal before the lines cross:
-        # a clearly rising -DI against flat/falling +DI signals PUT; the
-        # inverse signals CALL. The actual DI gap remains visible as context.
         momentum_edge = (minus_line_change - plus_line_change
                          if minus_line_change is not None and plus_line_change is not None else None)
-        if momentum_edge is not None and momentum_edge >= 0.25 and minus_line_change > 0:
-            di_side = "PUT"
-            di_direction_basis = "−DI GAINING PRESSURE • EARLY PUT REVERSAL"
-        elif momentum_edge is not None and momentum_edge <= -0.25 and plus_line_change > 0:
-            di_side = "CALL"
-            di_direction_basis = "+DI GAINING PRESSURE • EARLY CALL REVERSAL"
-        else:
-            di_side = "CALL" if spread is not None and spread > 0 else "PUT" if spread is not None and spread < 0 else "WAIT"
-            di_direction_basis = "CURRENT DI LEADER"
+        di_reversal_pressure_side = (
+            "PUT" if momentum_edge is not None and momentum_edge >= 0.25 and minus_line_change > 0 else
+            "CALL" if momentum_edge is not None and momentum_edge <= -0.25 and plus_line_change > 0 else
+            "WAIT"
+        )
+        di_direction_basis = (
+            "CURRENT +DI GAP LEADER" if spread is not None and spread >= 3.0 else
+            "CURRENT -DI GAP LEADER" if spread is not None and spread <= -3.0 else
+            "NO CLEAR WINNER • DI GAP UNDER 3.00"
+        )
+        di_side = (
+            "CALL" if spread is not None and spread >= 3.0 else
+            "PUT" if spread is not None and spread <= -3.0 else
+            "WAIT"
+        )
         spread_prev = v.get("di_spread_prev")
         spread_prev2 = v.get("di_spread_prev2")
         velocity = v.get("di_velocity")
@@ -949,9 +954,9 @@ class DMCSignalEngine:
         call_votes = sum(1 for vote in votes if vote["direction"] == "CALL")
         put_votes = sum(1 for vote in votes if vote["direction"] == "PUT")
         active_votes = call_votes + put_votes
-        side = ("CALL" if call_votes > put_votes else
-                "PUT" if put_votes > call_votes else
-                "CALL" if call > put else "PUT" if put > call else "WAIT")
+        # Keep the final CALL/PUT winner tied to the signed DI gap.
+        # Indicator votes determine agreement/strength; they cannot reverse DI.
+        side = di_side
         aligned = call_votes if side == "CALL" else put_votes if side == "PUT" else 0
         raw_score = round(max(call, put), 1)
         weighted_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS) * 100.0 / self.TOTAL_POINTS, 1)
@@ -1038,7 +1043,7 @@ class DMCSignalEngine:
         win_probability = max(50, min(85, round(50 + max(0, score - 55) * 0.6))) if signal != "WAIT" else 50
         return {
             "signal": signal, "setup_stage": setup_stage,
-            "di_direction": di_side, "di_spread": spread_now,
+            "di_direction": di_side, "di_direction_basis": di_direction_basis, "di_reversal_pressure_side": di_reversal_pressure_side, "di_spread": spread_now,
             "di_spread_strength": round(spread_strength_score, 2),
             "di_spread_strength_points": round(spread_strength_points, 2),
             "di_spread_state": spread_state,
