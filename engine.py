@@ -80,25 +80,44 @@ class DMCSignalEngine:
 
         # DI DOMINATOR: separate 50-point additive vote focused on the visible
         # +DI/-DI lines. It does not alter or replace the existing DI votes.
-        di_dom_direction = 15.0 if di_side != "WAIT" else 0.0
+        plus_di_prev = v.get("plus_di_prev")
+        minus_di_prev = v.get("minus_di_prev")
+        plus_line_change = (float(plus_di) - float(plus_di_prev)
+                            if plus_di is not None and plus_di_prev is not None else None)
+        minus_line_change = (float(minus_di) - float(minus_di_prev)
+                             if minus_di is not None and minus_di_prev is not None else None)
+        leader_line_change = plus_line_change if di_side == "CALL" else minus_line_change if di_side == "PUT" else None
+        opposing_line_change = minus_line_change if di_side == "CALL" else plus_line_change if di_side == "PUT" else None
+        di_dom_direction = 10.0 if di_side != "WAIT" else 0.0
         gap_now_dom = abs(spread) if spread is not None else 0.0
         gap_prev_dom = abs(spread_prev) if spread_prev is not None else None
         di_dom_separation = 15.0 * self._clamp(gap_now_dom / 25.0) if di_side != "WAIT" else 0.0
         gap_change_dom = (gap_now_dom - gap_prev_dom) if gap_prev_dom is not None else None
-        di_dom_widening = (10.0 * self._clamp(max(0.0, gap_change_dom) / 5.0)
+        di_dom_widening = (5.0 * self._clamp(max(0.0, gap_change_dom) / 5.0)
                            if di_side != "WAIT" and gap_change_dom is not None else 0.0)
+        # Explicitly reward the DI line that is on top when that same line rises;
+        # also reward weakening pressure from the opposing line. This distinguishes
+        # +DI 4 squares and growing vs +DI 4 squares but falling.
+        di_dom_leader_growth = (10.0 * self._clamp(max(0.0, leader_line_change or 0.0) / 3.0)
+                                if di_side != "WAIT" and leader_line_change is not None else 0.0)
+        di_dom_opponent_fade = (5.0 * self._clamp(max(0.0, -(opposing_line_change or 0.0)) / 3.0)
+                                if di_side != "WAIT" and opposing_line_change is not None else 0.0)
         previous_leader = ("CALL" if spread_prev is not None and spread_prev > 0 else
                            "PUT" if spread_prev is not None and spread_prev < 0 else "WAIT")
         crossed_now = di_side in ("CALL", "PUT") and previous_leader in ("CALL", "PUT") and di_side != previous_leader
-        di_dom_crossover = 10.0 if crossed_now else 0.0
-        di_dom_points = di_dom_direction + di_dom_separation + di_dom_widening + di_dom_crossover
+        di_dom_crossover = 5.0 if crossed_now else 0.0
+        di_dom_points = (di_dom_direction + di_dom_separation + di_dom_widening +
+                         di_dom_leader_growth + di_dom_opponent_fade + di_dom_crossover)
         award("DI DOMINATOR", di_side, di_dom_points,
-              f"+DI {plus_di} | -DI {minus_di} | leader {di_side} | "
-              f"direction {di_dom_direction:.1f}/15 | separation {di_dom_separation:.1f}/15 "
-              f"(gap {gap_now_dom:.2f}) | widening {di_dom_widening:.1f}/10 "
-              f"(gap change {gap_change_dom if gap_change_dom is not None else '—'}) | "
-              f"crossover {di_dom_crossover:.1f}/10 "
-              f"({'fresh cross' if crossed_now else 'no fresh cross'})")
+              f"+DI {plus_di} ({plus_line_change if plus_line_change is not None else '—'} vs prior) | "
+              f"-DI {minus_di} ({minus_line_change if minus_line_change is not None else '—'} vs prior) | "
+              f"leader {di_side} | direction {di_dom_direction:.1f}/10 | "
+              f"separation {di_dom_separation:.1f}/15 (gap {gap_now_dom:.2f}) | "
+              f"leader line growth {di_dom_leader_growth:.1f}/10 | "
+              f"opposing line fade {di_dom_opponent_fade:.1f}/5 | "
+              f"gap widening {di_dom_widening:.1f}/5 (change {gap_change_dom if gap_change_dom is not None else '—'}) | "
+              f"crossover {di_dom_crossover:.1f}/5")
+
         supreme_side = di_side
         supreme_strength = 0.0
         candle_pressure_side = v.get("supreme_candle_pressure_side", "WAIT")
