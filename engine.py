@@ -67,8 +67,27 @@ class DMCSignalEngine:
 
         # Supreme DI reads only which DI line is on top; no prediction or momentum scoring.
         plus_di, minus_di = v.get("plus_di"), v.get("minus_di")
+        plus_di_prev = v.get("plus_di_prev")
+        minus_di_prev = v.get("minus_di_prev")
+        plus_line_change = (float(plus_di) - float(plus_di_prev)
+                            if plus_di is not None and plus_di_prev is not None else None)
+        minus_line_change = (float(minus_di) - float(minus_di_prev)
+                             if minus_di is not None and minus_di_prev is not None else None)
         spread = plus_di - minus_di if plus_di is not None and minus_di is not None else None
-        di_side = "CALL" if spread is not None and spread > 0 else "PUT" if spread is not None and spread < 0 else "WAIT"
+        # DI momentum can call an early reversal before the lines cross:
+        # a clearly rising -DI against flat/falling +DI signals PUT; the
+        # inverse signals CALL. The actual DI gap remains visible as context.
+        momentum_edge = (minus_line_change - plus_line_change
+                         if minus_line_change is not None and plus_line_change is not None else None)
+        if momentum_edge is not None and momentum_edge >= 0.25 and minus_line_change > 0:
+            di_side = "PUT"
+            di_direction_basis = "−DI GAINING PRESSURE • EARLY PUT REVERSAL"
+        elif momentum_edge is not None and momentum_edge <= -0.25 and plus_line_change > 0:
+            di_side = "CALL"
+            di_direction_basis = "+DI GAINING PRESSURE • EARLY CALL REVERSAL"
+        else:
+            di_side = "CALL" if spread is not None and spread > 0 else "PUT" if spread is not None and spread < 0 else "WAIT"
+            di_direction_basis = "CURRENT DI LEADER"
         spread_prev = v.get("di_spread_prev")
         spread_prev2 = v.get("di_spread_prev2")
         velocity = v.get("di_velocity")
@@ -76,16 +95,10 @@ class DMCSignalEngine:
         di_vote_points = self.WEIGHTS["SUPREME DI VOTE"] if di_side != "WAIT" else 0.0
         award("SUPREME DI VOTE", di_side, di_vote_points,
               f"DI LEADER ONLY • {di_vote_points:.0f}/110 | +DI {plus_di} | -DI {minus_di} | "
-              f"{'+DI on top = BUY/CALL' if di_side == 'CALL' else '-DI on top = SELL/PUT' if di_side == 'PUT' else 'No DI leader'}")
+              f"{di_direction_basis} | actual gap {spread}")
 
         # DI DOMINATOR: separate 50-point additive vote focused on the visible
         # +DI/-DI lines. It does not alter or replace the existing DI votes.
-        plus_di_prev = v.get("plus_di_prev")
-        minus_di_prev = v.get("minus_di_prev")
-        plus_line_change = (float(plus_di) - float(plus_di_prev)
-                            if plus_di is not None and plus_di_prev is not None else None)
-        minus_line_change = (float(minus_di) - float(minus_di_prev)
-                             if minus_di is not None and minus_di_prev is not None else None)
         leader_line_change = plus_line_change if di_side == "CALL" else minus_line_change if di_side == "PUT" else None
         opposing_line_change = minus_line_change if di_side == "CALL" else plus_line_change if di_side == "PUT" else None
         di_dom_direction = 10.0 if di_side != "WAIT" else 0.0
