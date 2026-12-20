@@ -130,7 +130,7 @@ def main():
     parser.add_argument("--min-train", type=int, default=100)
     parser.add_argument("--folds", type=int, default=5)
     args = parser.parse_args()
-    X, y, _ = load_dataset(args.db)
+    X, y, meta = load_dataset(args.db)
     if len(y) <= args.min_train:
         sys.exit(f"Need more than {args.min_train} labeled candles; found {len(y)}")
     results = walk_forward(X, y, meta, args.min_train, args.folds)
