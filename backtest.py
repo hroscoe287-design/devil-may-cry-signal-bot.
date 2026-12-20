@@ -43,7 +43,7 @@ def run_backtest(candles, timeframe_seconds, expiry=2, disabled_groups=None):
     try:
         for i in range(max(0, len(candles) - expiry)):
             history = candles[:i + 1]
-            indicator_result = calculate(history, timeframe_seconds)
+            indicator_result = calculate(history, timeframe_seconds, now_ts=float(history[-1].get('ts', 0)) + timeframe_seconds)
             if not indicator_result.get("ready"):
                 continue
             evaluated = engine.evaluate(indicator_result, persistence=None)
