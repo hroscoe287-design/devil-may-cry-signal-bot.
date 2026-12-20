@@ -2,7 +2,7 @@ name: Dante tests
 
 on:
   push:
-    branches: ["main", "simplify-di-wide-x-judgment", "feature/logos-100-point-layer"]
+    branches: ["main", "simplify-di-wide-x-judgment", "feature/logos-100-point-layer", "fix/outcome-logging-closed-candle-signal-safety"]
   pull_request:
     branches: ["main"]
 
