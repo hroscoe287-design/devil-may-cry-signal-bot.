@@ -21,23 +21,37 @@ def load_dataset(db_path):
     con = sqlite3.connect(db_path)
     try:
         rows = pd.read_sql_query(
-            "SELECT candle_ts, open, close, features_json FROM candle_features "
-            "WHERE features_json IS NOT NULL ORDER BY candle_ts", con)
+            "SELECT candle_ts, asset, timeframe, open, close, features_json "
+            "FROM candle_features WHERE features_json IS NOT NULL "
+            "ORDER BY candle_ts, asset, timeframe", con)
     finally:
         con.close()
     if len(rows) < 100:
         raise ValueError(f"Need at least 100 closed candle feature rows; found {len(rows)}")
-    features = pd.json_normalize(rows["features_json"].map(json.loads))
-    features = features.replace([np.inf, -np.inf], np.nan)
-    numeric = features.select_dtypes(include=[np.number]).copy()
-    # Label at i is known only after i+2 closes; target compares i+2 close
-    # with i+1 open, exactly as specified.
-    opens = rows["open"].to_numpy(dtype=float)
-    closes = rows["close"].to_numpy(dtype=float)
-    y = (closes[2:] > opens[1:-1]).astype(int)
-    X = numeric.iloc[:-2].reset_index(drop=True)
+    feature_rows, labels, metadata = [], [], []
+    # Never create a target across two different assets or timeframes.
+    for (_, _), group in rows.groupby(["asset", "timeframe"], sort=False):
+        group = group.sort_values("candle_ts").reset_index(drop=True)
+        if len(group) < 3:
+            continue
+        parsed = pd.json_normalize(group["features_json"].map(json.loads))
+        parsed = parsed.replace([np.inf, -np.inf], np.nan)
+        parsed = parsed.select_dtypes(include=[np.number]).copy()
+        opens = group["open"].to_numpy(dtype=float)
+        closes = group["close"].to_numpy(dtype=float)
+        feature_rows.append(parsed.iloc[:-2])
+        labels.append((closes[2:] > opens[1:-1]).astype(int))
+        metadata.append(group.iloc[:-2])
+    if not labels:
+        raise ValueError("No asset/timeframe has enough sequential closed candles")
+    X = pd.concat(feature_rows, ignore_index=True).replace([np.inf, -np.inf], np.nan)
     X = X.ffill().fillna(0.0)
-    return X, y, rows.iloc[:-2].reset_index(drop=True)
+    y = np.concatenate(labels)
+    meta = pd.concat(metadata, ignore_index=True).sort_values("candle_ts").reset_index(drop=True)
+    # Keep features and labels aligned after per-series grouping.
+    X.index = np.arange(len(X))
+    y = y[:len(X)]
+    return X, y, meta
 
 
 def calibration_table(y_true, probabilities, bins=10):
