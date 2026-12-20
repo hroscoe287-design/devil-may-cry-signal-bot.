@@ -222,15 +222,21 @@ def on_history(items):
         request_refresh()
 
 
-def on_history_asset(asset, items):
+def on_history_asset(asset, items, period=None):
     # Reject delayed history for a market or period that is no longer selected.
     incoming = str(asset or "").strip().lstrip("#").lower()
     selected = str(state["asset"] or "").strip().lstrip("#").lower()
     if incoming != selected:
         logging.getLogger("dmc.feed").warning("Discarded stale history for %s; selected market is %s", asset, state["asset"])
         return
-    if feed is not None and int(feed.period) != int(TIMEFRAMES[state["timeframe"]]):
-        logging.getLogger("dmc.feed").warning("Discarded history with stale feed period %s", feed.period)
+    expected_period = int(TIMEFRAMES[state["timeframe"]])
+    raw_period = period if period is not None else (feed.period if feed is not None else expected_period)
+    try:
+        supplied_period = int(str(raw_period).lower().removesuffix("s"))
+    except (TypeError, ValueError):
+        supplied_period = int(feed.period) if feed is not None else -1
+    if supplied_period != expected_period or (feed is not None and int(feed.period) != expected_period):
+        logging.getLogger("dmc.feed").warning("Discarded stale history period=%s; selected period=%s", raw_period, expected_period)
         return
     on_history(items)
 
