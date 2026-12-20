@@ -6,18 +6,10 @@ class DMCSignalEngine:
         "DI Spread Strength": 85,
         "Fractal": 40,
         "Vortex": 50,
-        "SUPREME INDICATOR": 0,
         "Williams %R": 40,
         "Bulls Power": 40,
         "ATR": 20,
         "Bollinger Bandwidth": 15,
-        "Williams Alligator": 0,
-        "Bollinger Bands": 0,
-        "Aroon Up / Down": 0,
-        "OsMA": 0,
-        "SUPREME FLOW DETECTOR": 0,
-        "EMA": 0,
-        "MACD": 0,
         "LOGOS • MARKET STRUCTURE": 35,
         "LOGOS • MOMENTUM": 35,
         "LOGOS • VOLATILITY": 25,
@@ -195,54 +187,6 @@ class DMCSignalEngine:
         fractal_agrees = fractal_side in ("CALL", "PUT") and fractal_side == di_side
         award("Fractal", fractal_side, fractal_points, fractal_detail)
 
-        # Fractal is an independent 40-point vote; DI disagreement never erases its points.
-        jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
-        alligator_side = "WAIT"
-        if None not in (jaw, teeth, lips):
-            if lips > teeth > jaw:
-                alligator_side = "CALL"
-            elif lips < teeth < jaw:
-                alligator_side = "PUT"
-        mouth = abs(lips - jaw) if alligator_side != "WAIT" else 0
-        previous_mouth = v.get("alligator_mouth_prev")
-        expanding = previous_mouth is not None and mouth > previous_mouth
-        alligator_points = (16 * (5 + (3 if expanding else 0)) / 8) if alligator_side != "WAIT" else 0
-        alligator_side = alligator_side if alligator_side == di_side else "WAIT"
-        award("Williams Alligator", alligator_side, alligator_points if alligator_side != "WAIT" else 0,
-              f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | expanding {expanding}")
-
-        # Bollinger receives one confirmation point for trend position and volatility;
-        # no separate bonus can push the 100-point system over budget.
-        bb_upper, bb_middle, bb_lower = (v.get("bollinger_upper"), v.get("bollinger_middle"),
-                                         v.get("bollinger_lower"))
-        price = v.get("bollinger_close", v.get("price"))
-        middle_slope = v.get("bollinger_middle_slope")
-        bb_position = v.get("bollinger_position", "WARMING_UP")
-        bb_side = "WAIT"
-        if price is not None and bb_middle is not None and middle_slope is not None:
-            if bb_position == "ABOVE_UPPER" and middle_slope > 0:
-                bb_side = "CALL"
-            elif bb_position == "BELOW_LOWER" and middle_slope < 0:
-                bb_side = "PUT"
-            elif price > bb_middle and middle_slope > 0:
-                bb_side = "CALL"
-            elif price < bb_middle and middle_slope < 0:
-                bb_side = "PUT"
-        bb_expanding = bool(v.get("bollinger_expanding"))
-        bb_squeeze = bool(v.get("bollinger_squeeze"))
-        bb_false_side = v.get("bollinger_false_breakout_side")
-        bb_points = 0.0
-        if bb_false_side in ("CALL", "PUT"):
-            # A rejected band breakout is a warning, not a fresh directional vote.
-            bb_side = "WAIT"
-        elif bb_side != "WAIT":
-            bb_points = 15.0 * (4.0 + (3.0 if bb_expanding else 0.0)) / 7.0
-        bb_side = bb_side if bb_side == di_side else "WAIT"
-        award("Bollinger Bands", bb_side, bb_points if bb_side != "WAIT" else 0,
-              f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
-              f"position {bb_position} | expanding {bb_expanding} | squeeze {bb_squeeze} | "
-              f"failed breakout {bb_false_side or 'none'}")
-
         # BBW scores volatility expansion/momentum only; DI remains sole direction authority.
         bbw_change = v.get("bbw_change_5_pct")
         bbw_slope_pct = v.get("bbw_slope_pct")
@@ -297,7 +241,7 @@ class DMCSignalEngine:
         spread_state = v.get("di_spread_strength_state", "WAITING")
         spread_components = v.get("di_spread_strength_components") or {}
         award("DI Spread Strength", spread_side, spread_strength_points,
-              f"DI gap {gap_now:.2f} | previous gap {gap_prev if gap_prev is not None else '—'} | "
+              f"DI gap {(gap_now if gap_now is not None else 0.0):.2f} | previous gap {gap_prev if gap_prev is not None else '—'} | "
               f"gap change {gap_growth if gap_growth is not None else '—'} | "
               f"strength {spread_strength_score:.1f}/100 ({spread_state}) | "
               f"size {spread_components.get('gap_size', 0):.1f}/35 | "
@@ -321,52 +265,6 @@ class DMCSignalEngine:
               f"velocity {v.get('vortex_velocity')} | acceleration {v.get('vortex_acceleration')} | "
               f"projected spread {v.get('vortex_projected_spread')} ({vortex_early_side}) | "
               f"{vortex_side_state} | estimated cross {v.get('vortex_cross_eta_candles')} candles")
-
-        au, ad = v.get("aroon_up"), v.get("aroon_down")
-        aroon_spread = au - ad if au is not None and ad is not None else None
-        previous_spread = v.get("aroon_spread_prev")
-        aroon_side = ("CALL" if aroon_spread is not None and aroon_spread > 0 else
-                      "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT")
-        widening = (aroon_spread is not None and previous_spread is not None and
-                    abs(aroon_spread) > abs(previous_spread))
-        aroon_side = aroon_side if aroon_side == di_side else "WAIT"
-        aroon_raw_points = (15 * self._clamp(abs(aroon_spread) / 100.0) *
-                            (1.0 if widening else 0.8)) if aroon_side != "WAIT" else 0
-
-        hist, previous_hist = v.get("osma_hist"), v.get("osma_hist_prev")
-        osma_side = ("CALL" if hist is not None and hist > 0 else
-                     "PUT" if hist is not None and hist < 0 else "WAIT")
-        strengthening = (hist is not None and previous_hist is not None and
-                         ((hist > 0 and hist > previous_hist) or
-                          (hist < 0 and hist < previous_hist)))
-        osma_side = osma_side if osma_side == di_side else "WAIT"
-        osma_raw_points = (15 if strengthening else 9) if osma_side != "WAIT" else 0
-        aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
-        aroon_points = aroon_raw_points if aroon_osma_agree else 0
-        osma_points = osma_raw_points if aroon_osma_agree else 0
-        award("Aroon Up / Down", aroon_side, aroon_points,
-              f"Up {au} | Down {ad} | spread {aroon_spread} | widening {widening} | "
-              f"Aroon/OsMA pair {'ALIGNED' if aroon_osma_agree else 'MIXED / NO POINTS'}")
-        award("OsMA", osma_side, osma_points,
-              f"Histogram {hist} | previous {previous_hist}; paired confirmation only | "
-              f"{'ALIGNED' if aroon_osma_agree else 'MIXED / NO POINTS'}")
-
-        ema9, ema21 = v.get("ema9"), v.get("ema21")
-        ema_side = ("CALL" if ema9 is not None and ema21 is not None and ema9 > ema21 else
-                    "PUT" if ema9 is not None and ema21 is not None and ema9 < ema21 else "WAIT")
-        ema_side = ema_side if ema_side == di_side else "WAIT"
-        award("EMA", ema_side, 0,
-              f"EMA 9 {ema9} | EMA 21 {ema21}")
-
-        macd_hist = v.get("macd_hist")
-        macd_side = ("CALL" if macd_hist is not None and macd_hist > 0 else
-                     "PUT" if macd_hist is not None and macd_hist < 0 else "WAIT")
-        macd_side = macd_side if macd_side == di_side else "WAIT"
-        award("MACD", macd_side, 0,
-              f"MACD histogram {macd_hist}")
-
-        # SUPREME combines DI-spread momentum, acceleration, DI-spread MACD,
-        # Aroon pressure, price ROC, and persistence into one predictor vote.
 
         # Three-indicator direction confluence: DI leader establishes direction;
         # Williams %R confirms momentum and Bulls Power confirms buying/selling pressure.
@@ -416,71 +314,6 @@ class DMCSignalEngine:
               f"pressure {bulls_raw_side} | change {bulls_change} | strengthening {bulls_strengthening} | "
               f"{confluence_state} with DI {di_side} and Williams %R | confluence multiplier x{support_factor:.1f}")
 
-        # SUPREME FLOW DETECTOR: quality confirmation, not a direction generator.
-        # It never vetoes an otherwise valid DI/Supreme signal.
-        flow_candidate_side = di_side
-        flow_side = v.get("flow_side", "WAIT")
-        er = v.get("flow_efficiency_ratio")
-        chop = v.get("flow_choppiness")
-        atr_ratio = float(v.get("atr_expansion_ratio", 1.0) or 1.0)
-        # Score market-quality measurements independently. ER, CHOP and ATR
-        # describe trend efficiency / choppiness / volatility; none supplies a
-        # direction by itself. A missing directional price-flow read must not
-        # zero every quality component. Direction agreement adjusts the result.
-        flow_candidate_valid = flow_candidate_side in ("CALL", "PUT")
-        flow_direction_state = (
-            "ALIGNED" if flow_candidate_valid and flow_side == flow_candidate_side else
-            "UNCONFIRMED" if flow_candidate_valid and flow_side == "WAIT" else
-            "OPPOSING" if flow_candidate_valid and flow_side in ("CALL", "PUT") else
-            "NO CANDIDATE"
-        )
-        er_points = 0.35 * self._clamp(float(er) / 0.60) if er is not None else 0.0
-        chop_points = (0.25 * self._clamp((61.8 - float(chop)) / 23.6)
-                       if chop is not None else 0.0)
-        expansion_points = 0.25 * self._clamp((atr_ratio - 1.0) / 0.35)
-        exhaustion = bool(v.get("flow_momentum_exhaustion", False))
-        stability_points = 0.15 if not exhaustion else 0.0
-        flow_quality_raw = er_points + chop_points + expansion_points + stability_points
-        flow_alignment_factor = (
-            1.0 if flow_direction_state == "ALIGNED" else
-            0.65 if flow_direction_state == "UNCONFIRMED" else
-            0.25 if flow_direction_state == "OPPOSING" else 0.0
-        )
-        flow_points = 20 * flow_quality_raw * flow_alignment_factor
-        award("SUPREME FLOW DETECTOR",
-              flow_candidate_side if flow_candidate_valid else "WAIT",
-              flow_points,
-              f"ER({v.get('flow_er_period', 10)}) {er} = {er_points:.2f}/0.35 | "
-              f"CHOP({v.get('flow_chop_period', 14)}) {chop} = {chop_points:.2f}/0.25 "
-              f"(lower is trendier) | ATR expansion x{atr_ratio:.2f} = {expansion_points:.2f}/0.25 | "
-              f"momentum exhaustion {'WARNING' if exhaustion else 'not detected'} "
-              f"({stability_points:.2f}/0.15 stability point) | price flow {flow_side} | "
-              f"candidate {flow_candidate_side} | direction {flow_direction_state} "
-              f"(x{flow_alignment_factor:.2f}) | quality {flow_quality_raw:.2f}/1.00 | "
-              f"awarded {flow_points:.2f}/20")
-
-        # ATR expansion can strengthen a valid Supreme reversal forecast, but
-        # never exceed its fixed 15-point budget.
-        volatility_support = self._clamp(float(v.get("volatility_score", 0.0) or 0.0))
-        supreme_points = (15 * self._clamp(supreme_strength + 0.5 * volatility_support)
-                          if supreme_side == di_side else 0)
-        award("SUPREME INDICATOR", supreme_side, supreme_points,
-              f"{v.get('supreme_stage', 'NO CLEAR LEAD')} | strength {supreme_strength:.2f} | "
-              f"projected DI gap {v.get('supreme_projected_di_spread')} | "
-              f"cross ETA {v.get('supreme_cross_eta_candles')} candles | "
-              f"candle pattern {v.get('supreme_candle_pattern')} "
-              f"(pressure {v.get('supreme_candle_pressure')}; side {candle_pressure_side}) | "
-              f"separation continuation {v.get('supreme_separation_continuation_score')} | "
-              f"DI gap change {v.get('supreme_separation_change')} | "
-              f"separation pressure {v.get('supreme_separation_pressure')} | "
-              f"gap closing {v.get('supreme_gap_closing')} | gap widening {v.get('supreme_gap_widening')} | "
-              f"live DI-spread MACD {v.get('supreme_spread_macd')} | ROC {v.get('supreme_roc')} | "
-              f"ATR({v.get('atr_period', 7)}) {v.get('volatility_state', 'UNKNOWN')} "
-              f"(x{float(v.get('atr_expansion_ratio', 1.0) or 1.0):.2f}; score {float(v.get('volatility_score', 0.0) or 0.0):.2f}) | "
-              f"early threshold {v.get('supreme_early_threshold', 0.15)} | "
-              f"velocity {'ALIGNED' if velocity_side == supreme_side else 'NOT ALIGNED'} | "
-              f"opposes current DI leader {reversal_warning}")
-
         # LOGOS: four review stages (35/35/25/25 = 120 points). They add confluence points,
         # but never change DI direction or bypass the existing candle-quality block.
         logos_structure = 17.0 * self._clamp(abs(spread or 0.0) / 25.0)
@@ -491,7 +324,7 @@ class DMCSignalEngine:
                                          (di_side == "PUT" and acceleration < 0)):
             logos_structure += 7.0 * self._clamp(abs(float(acceleration)) / 1.5)
         award("LOGOS • MARKET STRUCTURE", di_side, logos_structure if di_side != "WAIT" else 0,
-              f"DI gap {abs(spread):.2f} | velocity {velocity} | acceleration {acceleration} | {logos_structure:.1f}/35")
+              f"DI gap {(abs(spread) if spread is not None else 0.0):.2f} | velocity {velocity} | acceleration {acceleration} | {logos_structure:.1f}/35")
 
         vortex_velocity = v.get("vortex_velocity")
         vortex_acceleration = v.get("vortex_acceleration")
