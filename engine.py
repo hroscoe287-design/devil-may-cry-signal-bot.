@@ -208,6 +208,8 @@ class DMCSignalEngine:
         bb_expanding = bool(v.get("bollinger_expanding", False))
         bb_squeeze = bool(v.get("bollinger_squeeze", False))
         bb_false_side = v.get("bollinger_false_breakout_side")
+        # EMA values remain inputs to Direction Dominator, not separate votes.
+        ema9, ema21 = v.get("ema9"), v.get("ema21")
 
         # BBW scores volatility expansion/momentum only; DI remains sole direction authority.
         bbw_change = v.get("bbw_change_5_pct")
