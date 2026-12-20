@@ -661,12 +661,14 @@ async def generate():
     now_ts = latest_broker_tick_ts or time.time()
     entry_price = state.get("price")
     legacy = dict(state.get("signal") or {})
+    legacy.pop("win_probability", None)
+    legacy.pop("probability_label", None)
     diagnostics = dict(state.get("background_diagnostics") or {})
     updated_at = diagnostics.get("updated_at")
     diagnostics["age_seconds"] = round(max(0.0, time.time() - updated_at), 2) if updated_at else None
     result = await apex_runtime.generate(snapshot, now_ts, entry_price, state["asset"],
                                          state["timeframe"], legacy_engine=legacy,
-                                         diagnostics=diagnostics)
+                                         diagnostics=diagnostics, record_signal=(ENGINE_MODE == "apex"))
     if ENGINE_MODE == "legacy":
         apex_result = dict(result)
         primary = dict(legacy)
