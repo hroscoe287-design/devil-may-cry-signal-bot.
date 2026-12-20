@@ -176,7 +176,7 @@ class PocketOptionFeed:
             "asset": wire_asset,
             "index": end_time,
             "time": end_time,
-            "offset": 500,
+            "offset": 5000,
             "period": self.period,
         }))
         log.info("Pocket Option market subscription sent; timeframe=%ss", self.period)
@@ -191,7 +191,7 @@ class PocketOptionFeed:
             "asset": self._wire_asset(self.asset),
             "index": end_time,
             "time": end_time,
-            "offset": 500,
+            "offset": 5000,
             "period": self.period,
         }))
         log.info("Manual Generate requested fresh broker candle history: %s/%ss",
