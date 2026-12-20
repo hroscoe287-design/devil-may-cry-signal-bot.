@@ -28,7 +28,7 @@ def load_dataset(db_path):
         con.close()
     if len(rows) < 100:
         raise ValueError(f"Need at least 100 closed candle feature rows; found {len(rows)}")
-    feature_rows, labels, metadata = [], [], []
+    datasets = []
     # Never create a target across two different assets or timeframes.
     for (_, _), group in rows.groupby(["asset", "timeframe"], sort=False):
         group = group.sort_values("candle_ts").reset_index(drop=True)
@@ -39,20 +39,21 @@ def load_dataset(db_path):
         parsed = parsed.select_dtypes(include=[np.number]).copy()
         opens = group["open"].to_numpy(dtype=float)
         closes = group["close"].to_numpy(dtype=float)
-        feature_rows.append(parsed.iloc[:-2])
-        labels.append((closes[2:] > opens[1:-1]).astype(int))
-        metadata.append(group.iloc[:-2])
-    if not labels:
+        part = parsed.iloc[:-2].copy()
+        part["__target"] = (closes[2:] > opens[1:-1]).astype(int)
+        part["__candle_ts"] = group["candle_ts"].iloc[:-2].to_numpy()
+        part["__asset"] = group["asset"].iloc[:-2].to_numpy()
+        part["__timeframe"] = group["timeframe"].iloc[:-2].to_numpy()
+        datasets.append(part)
+    if not datasets:
         raise ValueError("No asset/timeframe has enough sequential closed candles")
-    X = pd.concat(feature_rows, ignore_index=True).replace([np.inf, -np.inf], np.nan)
-    X = X.ffill().fillna(0.0)
-    y = np.concatenate(labels)
-    meta = pd.concat(metadata, ignore_index=True).sort_values("candle_ts").reset_index(drop=True)
-    # Keep features and labels aligned after per-series grouping.
-    X.index = np.arange(len(X))
-    y = y[:len(X)]
+    combined = pd.concat(datasets, ignore_index=True).sort_values(
+        ["__candle_ts", "__asset", "__timeframe"]).reset_index(drop=True)
+    y = combined.pop("__target").to_numpy(dtype=int)
+    meta = combined[["__candle_ts", "__asset", "__timeframe"]].copy()
+    X = combined.drop(columns=["__candle_ts", "__asset", "__timeframe"])
+    X = X.replace([np.inf, -np.inf], np.nan).ffill().fillna(0.0)
     return X, y, meta
-
 
 def calibration_table(y_true, probabilities, bins=10):
     edges = np.linspace(0.0, 1.0, bins+1)
