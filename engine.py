@@ -44,21 +44,36 @@ class DMCSignalEngine:
     def _clamp(value, low=0.0, high=1.0):
         return max(low, min(high, float(value)))
 
+    def _wait_result(self, reason):
+        return {
+            "signal": "WAIT", "setup_stage": "WAITING FOR DI DATA",
+            "di_direction": "WAIT", "di_direction_basis": "DI DATA UNAVAILABLE",
+            "di_reversal_pressure_side": "WAIT", "di_spread": None,
+            "di_spread_strength": 0, "di_spread_strength_points": 0,
+            "di_spread_state": "WAITING", "di_spread_strength_warning": True,
+            "wide_x": False, "wide_x_momentum": {}, "di_carry_through_blocked": False,
+            "future_sight_conflict_blocked": False, "future_sight_aligned_votes": 0,
+            "future_sight_opposing_votes": 0, "conflict_warnings": [],
+            "fractal_confirms_di": False, "score": 0, "consensus_score": 0,
+            "weighted_score": 0, "confidence": 0, "score_label": "SHAKY",
+            "raw_score": 0, "score_max": self.TOTAL_POINTS,
+            "win_probability": None, "probability_label": "INSUFFICIENT DATA",
+            "call_score": 0, "put_score": 0, "raw_call_score": 0,
+            "raw_put_score": 0, "call_raw_points": 0, "put_raw_points": 0,
+            "directional_margin": 0, "agreement_count": 0, "agreement_total": 0,
+            "call_agreement_count": 0, "put_agreement_count": 0,
+            "active_directional_votes": 0, "aligned_components": 0,
+            "reason": reason, "votes": [], "automatic_execution": False,
+            "mode": "SIGNAL_ONLY", "early_prediction": False, "reversal_warning": False,
+        }
+
     def evaluate(self, result, persistence=None):
         if not isinstance(result, dict) or not result.get("ready"):
-            return {"signal": "WAIT", "score": 0, "confidence": 0,
-                    "win_probability": None, "probability_label": "INSUFFICIENT DATA",
-                    "reason": result.get("reason", "Waiting for data") if isinstance(result, dict) else "Waiting for data",
-                    "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
-                    "score_max": self.TOTAL_POINTS, "raw_score": 0, "score_label": "SHAKY", "agreement_total": 0}
+            reason = result.get("reason", "Waiting for data") if isinstance(result, dict) else "Waiting for data"
+            return self._wait_result(reason)
         v = result.get("values") or {}
         if v.get("plus_di") is None or v.get("minus_di") is None:
-            return {"signal": "WAIT", "score": 0, "confidence": 0,
-                    "win_probability": None, "probability_label": "INSUFFICIENT DATA",
-                    "reason": "WAIT: +DI/-DI unavailable; signal withheld",
-                    "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
-                    "score_max": self.TOTAL_POINTS, "raw_score": 0, "score_label": "SHAKY",
-                    "agreement_total": 0, "di_direction": "WAIT"}
+            return self._wait_result("WAIT: +DI/-DI unavailable; signal withheld")
         call = put = 0.0
         votes = []
 
