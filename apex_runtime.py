@@ -217,7 +217,8 @@ class ApexRuntime:
                 df = pd.read_sql_query("""SELECT ts,open,high,low,close FROM candles
                     WHERE asset=? AND timeframe=? ORDER BY ts""", con, params=(asset, timeframe))
             self.training["n_candles"] = len(df)
-            model, validation = train_apex(df, cfg_snapshot)
+            model, _validation_table, _calibration_table = train_apex(df, cfg_snapshot)
+            validation = model.validation
             path = self._model_path(asset, timeframe)
             model.save(path)
             if asset == self.asset and timeframe == self.timeframe and cfg_snapshot.tf_seconds == self.cfg.tf_seconds:
