@@ -46,7 +46,7 @@ class DMCSignalEngine:
             return {"signal": "WAIT", "score": 0, "confidence": 0,
                     "win_probability": 50, "reason": result.get("reason", "Waiting for data"),
                     "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
-                    "score_max": self.TOTAL_POINTS, "raw_score": 0, "score_label": "SHAKY", "agreement_total": 23}
+                    "score_max": self.TOTAL_POINTS, "raw_score": 0, "score_label": "NOT STRONG", "agreement_total": 0, "active_directional_votes": 0, "scored_vote_total": 0, "wait_vote_count": 0}
 
         v = result["values"]
         call = put = 0.0
@@ -960,7 +960,8 @@ class DMCSignalEngine:
         aligned = call_votes if side == "CALL" else put_votes if side == "PUT" else 0
         raw_score = round(max(call, put), 1)
         weighted_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS) * 100.0 / self.TOTAL_POINTS, 1)
-        score = round(aligned * 100.0 / len(votes), 1) if votes and side != "WAIT" else 0.0
+        score = round(aligned * 100.0 / active_votes, 1) if active_votes > 0 and side != "WAIT" else 0.0
+        wait_votes = len(votes) - active_votes
         vote_margin = round(abs(call - put), 1)
 
         # Future Sight conflict check: a directional judgment is not cleared when
@@ -1034,9 +1035,9 @@ class DMCSignalEngine:
                       f"{projected_spread:.2f} next candle from {spread:.2f}; "
                       "momentum is fading too sharply to trust continuation")
         elif signal == "WAIT":
-            reason = f"WAIT: {aligned}/{len(votes)} indicators agree ({score}/100 consensus); weighted strength {weighted_score}/100; minimum threshold is {signal_threshold}"
+            reason = f"WAIT: {aligned}/{active_votes} directional votes agree ({score}/100 consensus; {wait_votes} neutral/WAIT); weighted strength {weighted_score}/100; minimum threshold is {signal_threshold}"
         else:
-            reason = f"{aligned}/{len(votes)} indicators agree on {side} ({score}/100 consensus); weighted strength {weighted_score}/100"
+            reason = f"{aligned}/{active_votes} directional votes agree on {side} ({score}/100 consensus; {wait_votes} neutral/WAIT excluded); weighted strength {weighted_score}/100"
 
 
         confidence = round(score)
@@ -1060,7 +1061,7 @@ class DMCSignalEngine:
             "score": score, "consensus_score": score, "weighted_score": weighted_score, "confidence": confidence,
             "direction_dominator": {"signal": dd_side, "call_points": round(dd_call, 1), "put_points": round(dd_put, 1), "score": round(dd_score, 1), "max_points": 200, "average": round(dd_average, 4), "components": dd_components},
             "score_label": ("DEVIL TRIGGER" if score >= 90 else "EXCELLENT" if score >= 80 else
-                            "GREAT" if score >= 75 else "GOOD" if score >= 70 else "SHAKY"),
+                            "GREAT" if score >= 75 else "GOOD" if score >= 70 else "NOT STRONG"),
             "raw_score": raw_score, "score_max": self.TOTAL_POINTS,
             "win_probability": win_probability,
             "probability_label": "UNCALIBRATED MODEL ESTIMATE",
@@ -1069,8 +1070,9 @@ class DMCSignalEngine:
             "score_threshold": signal_threshold, "early_prediction": bool(early_prediction and side == supreme_side and side != di_side),
             "directional_margin": vote_margin,
             "call_raw_points": round(call, 1), "put_raw_points": round(put, 1),
-            "vote_method": "WEIGHTED_ALL_VOTES",
-            "agreement_count": aligned, "agreement_total": len(votes),
+            "vote_method": "ACTIVE_DIRECTIONAL_CONSENSUS",
+            "agreement_count": aligned, "agreement_total": active_votes,
+            "scored_vote_total": len(votes), "wait_vote_count": wait_votes,
             "call_agreement_count": call_votes, "put_agreement_count": put_votes,
             "active_directional_votes": active_votes,
             "supreme_direction": v.get("supreme_side", "WAIT"),
