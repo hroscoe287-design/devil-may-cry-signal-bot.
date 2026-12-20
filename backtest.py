@@ -41,7 +41,7 @@ def run_backtest(candles, timeframe_seconds, expiry=2, disabled_groups=None):
             engine.WEIGHTS[key] = 0
     results = defaultdict(lambda: {"signals": 0, "wins": 0})
     try:
-        for i in range(max(0, len(candles) - expiry - 1)):
+        for i in range(max(0, len(candles) - expiry)):
             history = candles[:i + 1]
             indicator_result = calculate(history, timeframe_seconds)
             if not indicator_result.get("ready"):
