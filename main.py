@@ -5,8 +5,10 @@ import time
 import threading
 import math
 import os
+import urllib.request
+from contextlib import asynccontextmanager
 import pandas as pd
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse
 from config import APP_NAME, TIMEFRAMES, ASSETS, WS_URL, AUTH_JSON, DEFAULT_ASSET, DEFAULT_TIMEFRAME
 from candles import CandleBuilder
@@ -16,14 +18,47 @@ from engine import DMCSignalEngine
 from momentum_persistence import MomentumPersistence
 from di_fractal_filter import DIFractalFilter, build_events, label_events
 from feature_lab import DanteFeatureLab
+import outcomes
 
 logging.basicConfig(level=logging.INFO)
-app = FastAPI(title=APP_NAME)
+
+@asynccontextmanager
+async def lifespan(app):
+    await startup()
+    try:
+        yield
+    finally:
+        await shutdown()
+
+app = FastAPI(title=APP_NAME, lifespan=lifespan)
+API_TOKEN = os.getenv("API_TOKEN", "").strip()
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+ALERT_COOLDOWN_CANDLES = max(1, int(os.getenv("ALERT_COOLDOWN_CANDLES", "2")))
+last_alert_candle = {}
+
+def _authorized(request):
+    return not API_TOKEN or request.headers.get("authorization", "") == "Bearer " + API_TOKEN
+
+def _send_telegram(message):
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return
+    try:
+        payload = json.dumps({"chat_id": TELEGRAM_CHAT_ID, "text": message}).encode("utf-8")
+        req = urllib.request.Request("https://api.telegram.org/bot" + TELEGRAM_BOT_TOKEN + "/sendMessage",
+                                     data=payload, headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=8) as response:
+            response.read()
+    except Exception:
+        logging.getLogger("dmc.telegram").exception("Telegram alert failed")
 state = {
     "asset": DEFAULT_ASSET,
     "timeframe": DEFAULT_TIMEFRAME,
     "price": None,
     "last_tick": 0,
+    "market_ts": 0,
+    "locked_signal_candle_ts": None,
+    "preview": {"label": "PREVIEW, NOT A SIGNAL", "values": {}},
     "signal": {"signal": "WAIT", "confidence": 0, "reason": "Waiting for live feed"},
     "indicators": {},
     "persistence": {"trigger": False, "direction": None, "mpi": None, "regime_hit_rate": None, "take": False, "components": None},
