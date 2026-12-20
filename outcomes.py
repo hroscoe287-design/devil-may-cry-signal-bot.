@@ -100,6 +100,23 @@ class OutcomeLogger:
             self.conn.commit()
         return True
 
+    def save_candles(self, asset, timeframe, candles):
+        rows = []
+        for candle in candles or []:
+            ts = int(candle.get("ts", candle.get("timestamp", 0)))
+            if not ts:
+                continue
+            rows.append((asset, timeframe, ts, float(candle["open"]), float(candle["high"]),
+                         float(candle["low"]), float(candle["close"])))
+        if not rows:
+            return 0
+        with self.lock:
+            self.conn.executemany(
+                """INSERT OR IGNORE INTO candles(asset,timeframe,ts,open,high,low,close)
+                   VALUES(?,?,?,?,?,?,?)""", rows)
+            self.conn.commit()
+        return len(rows)
+
     def candles(self, asset, timeframe):
         with self.lock:
             rows = self.conn.execute(
@@ -166,6 +183,10 @@ def resolve_due(asset, price_now, now_ts=None):
 
 def stats_by_bucket(asset=None, timeframe=None):
     return get_logger().stats_by_bucket(asset, timeframe)
+
+
+def save_candles(asset, timeframe, candles):
+    return get_logger().save_candles(asset, timeframe, candles)
 
 
 def save_candle(asset, timeframe, candle):
