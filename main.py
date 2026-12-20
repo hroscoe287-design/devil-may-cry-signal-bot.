@@ -480,10 +480,11 @@ def _persist_live_records(snapshot, gate_reasons=None):
 def _refresh_unlocked():
     # One immutable snapshot per refresh keeps all displayed scores aligned.
     snapshot = builder.snapshot()
+    apex_snapshot = di_fractal_builder.snapshot()
     broker_now = latest_broker_tick_ts or time.time()
     try:
         from apex_indicator import drop_forming
-        closed_for_apex = drop_forming(snapshot, TIMEFRAMES[state["timeframe"]], broker_now)
+        closed_for_apex = drop_forming(apex_snapshot, TIMEFRAMES[state["timeframe"]], broker_now)
         apex_runtime.persist_closed_candles(closed_for_apex, state["asset"], state["timeframe"])
         if state.get("price") is not None:
             apex_runtime.resolve_outcomes(broker_now, float(state["price"]), state["asset"], state["timeframe"])
@@ -628,7 +629,7 @@ async def api_state():
 async def generate():
     # Uses only the already-buffered real broker candles. No broker request,
     # sleeps, refresh mutex, feature retraining, or legacy indicator recompute.
-    snapshot = builder.snapshot()
+    snapshot = di_fractal_builder.snapshot()
     now_ts = latest_broker_tick_ts or time.time()
     entry_price = state.get("price")
     legacy = dict(state.get("signal") or {})
