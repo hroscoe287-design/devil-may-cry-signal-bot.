@@ -1042,6 +1042,37 @@ const sx=s.wide_x_momentum||{};const sxColor=sx.strength_label==='STRONG'?'#4fe0
 
  document.getElementById('reason').textContent=s.reason||'';
 }
+function renderLiveDiDiagnostics(stateSnapshot){
+ const signal=stateSnapshot?.signal||{};
+ const values=stateSnapshot?.indicators||{};
+ const plus=values.plus_di,minus=values.minus_di;
+ const plusPrev=values.plus_di_prev,minusPrev=values.minus_di_prev;
+ const valid=x=>x!==null&&x!==undefined&&Number.isFinite(Number(x));
+ const p=valid(plus)?Number(plus):null,m=valid(minus)?Number(minus):null;
+ const pp=valid(plusPrev)?Number(plusPrev):null,mp=valid(minusPrev)?Number(minusPrev):null;
+ const gap=valid(signal.di_spread)?Number(signal.di_spread):(p!==null&&m!==null?p-m:null);
+ const prior=valid(values.di_spread_prev)?Number(values.di_spread_prev):null;
+ const side=gap===null?'WAIT':gap>0?'CALL':gap<0?'PUT':'TIED';
+ const leader=signal.di_direction||side;
+ const authority=document.getElementById('diAuthority');
+ if(authority){authority.textContent=leader+' • DI DIAGNOSTIC ONLY';authority.style.color=leader==='CALL'?'#4fe08b':leader==='PUT'?'#ff5964':'#ffd36a';}
+ const projection=document.getElementById('diProjection');
+ if(projection)projection.textContent=(signal.di_direction_basis||'DI leader not established')+' • gap '+(gap===null?'—':gap.toFixed(2))+' • '+(signal.di_spread_state||'DI diagnostic; APEX remains primary');
+ const readout=document.getElementById('diSeparationReadout');
+ if(readout){readout.textContent=gap===null?'DI DATA UNAVAILABLE':side+' • '+Math.abs(gap).toFixed(2)+' DI GAP'+(prior===null?'':' • '+(Math.abs(gap)>Math.abs(prior)?'WIDENING':Math.abs(gap)<Math.abs(prior)?'CONTRACTING':'STEADY'));readout.style.color=side==='CALL'?'#4fe08b':side==='PUT'?'#ff6873':'#ffd36a';}
+ const plusValue=document.getElementById('plusDiValue'),minusValue=document.getElementById('minusDiValue');
+ if(plusValue)plusValue.textContent=p===null?'—':p.toFixed(2);
+ if(minusValue)minusValue.textContent=m===null?'—':m.toFixed(2);
+ const delta=(now,old)=>now===null||old===null?null:now-old;
+ const pd=delta(p,pp),md=delta(m,mp);
+ const trend=d=>d===null?'slope unavailable':d>0.05?'GROWING +'+d.toFixed(2):d< -0.05?'FALLING '+d.toFixed(2):'HOLDING STEADY';
+ const pt=document.getElementById('plusDiTrend'),mt=document.getElementById('minusDiTrend');
+ if(pt)pt.textContent=trend(pd);if(mt)mt.textContent=trend(md);
+ const paint=(selector,value,color)=>{const count=value===null?0:Math.min(10,Math.floor(Math.max(0,value)/3));document.querySelectorAll(selector).forEach(el=>{const n=Number(el.getAttribute(selector.slice(1,-1)));el.style.background=n<=count?color:'#252a33';el.style.borderColor=color;el.style.opacity=n<=count?'1':'0.55';});};
+ paint('[data-plus-square]',p,'#258b59');paint('[data-minus-square]',m,'#b63848');
+ const squares=Math.min(10,Math.floor(Math.abs(gap||0)/3));
+ document.querySelectorAll('[data-gap-square]').forEach(el=>{const n=Number(el.dataset.gapSquare);el.style.background=n<=squares?(side==='CALL'?'#258b59':side==='PUT'?'#b63848':'#8a7335'):'#252a33';});
+}
 let polling=false;
 async function poll(){
  if(generating||polling)return;
@@ -1049,6 +1080,7 @@ async function poll(){
  try{
  const [s,h]=await Promise.all([fetchJson('/api/state',{},7000),fetchJson('/api/health',{},7000)]);
  if(generating)return; // A poll started before Generate must never overwrite its fresh response.
+ renderLiveDiDiagnostics(s);
  if(!activeGenerated&&s.generated){renderApexResponse(s.generated);}
  updateCharts(s.candles||[],s.generated||{});
  document.getElementById("status").textContent="Feed: "+(h.feed_connected?"CONNECTED":"DISCONNECTED")+" • Auth: "+(h.authenticated?"OK":"NOT VERIFIED")+" • Auth configured: "+h.auth_configured+" • Live price: "+(s.price??"—")+" • Auto-trading: OFF"+(h.last_feed_error?" • "+h.last_feed_error:"");
