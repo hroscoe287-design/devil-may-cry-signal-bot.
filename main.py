@@ -70,6 +70,7 @@ state = {
                       "events": 0, "trained": False},
     "generated": None,
     "background_diagnostics": {"updated_at": None, "persistence": {}, "di_fractal_ai": {}, "advanced_features": {}},
+    "background_diagnostics_candle_ts": None,
 }
 def candle_capacity(tf_seconds):
     # Aroon stays fixed at period 5; OsMA scales from its 1m baseline.
@@ -447,6 +448,20 @@ def evaluate_di_fractal_ai(snapshot):
     return dict(result)
 
 
+def _cache_background_diagnostics(snapshot, broker_now=None):
+    seconds = TIMEFRAMES[state["timeframe"]]
+    from apex_indicator import drop_forming
+    closed = drop_forming(snapshot, seconds, broker_now or latest_broker_tick_ts or time.time())
+    candle_ts = int(closed[-1].get("ts", 0)) if closed else 0
+    if candle_ts != state.get("background_diagnostics_candle_ts"):
+        state["background_diagnostics"] = {
+            "updated_at": time.time(), "persistence": dict(state.get("persistence", {})),
+            "di_fractal_ai": dict(state.get("di_fractal_ai", {})),
+            "advanced_features": dict(state.get("advanced_features", {})),
+        }
+        state["background_diagnostics_candle_ts"] = candle_ts
+
+
 def _persist_live_records(snapshot, gate_reasons=None):
     """Persist one signal/outcome diagnostic per live candle and closed-candle feature row."""
     global _last_persisted_candle, _last_logged_signal_key
@@ -571,8 +586,7 @@ def _refresh_unlocked():
             state["advanced_features"] = feature_lab.analyze(snapshot, feature_values, state["signal"], state["asset"], state["timeframe"])
             state["advanced_features_candle_ts"] = latest_feature_ts
         state["signal"]["advanced_features"] = state["advanced_features"]
-        state["background_diagnostics"] = {"updated_at": time.time(), "persistence": dict(state.get("persistence", {})),
-            "di_fractal_ai": dict(state.get("di_fractal_ai", {})), "advanced_features": dict(state.get("advanced_features", {}))}
+        _cache_background_diagnostics(di_fractal_builder.snapshot(), broker_now)
         _persist_live_records(snapshot, gate_reasons)
     else:
         # Keep the selected timeframe's exact Aroon/OsMA settings visible while
@@ -749,6 +763,7 @@ async def config(request: Request):
                      signal={"signal": "WAIT", "confidence": 0, "reason": "Loading selected market"},
                      generated=None, indicators={}, advanced_features={}, advanced_features_candle_ts=None,
                      background_diagnostics={"updated_at": None, "persistence": {}, "di_fractal_ai": {}, "advanced_features": {}},
+                     background_diagnostics_candle_ts=None,
                      di_fractal_ai={"trigger": False, "direction": None, "p_continue": None,
                                     "take": False, "status": di_fractal_status, "events": 0, "trained": False})
         builder = CandleBuilder(TIMEFRAMES[tf], candle_capacity(TIMEFRAMES[tf]))
