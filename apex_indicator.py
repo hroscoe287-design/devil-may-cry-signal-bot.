@@ -231,9 +231,13 @@ class Apex:
     def __init__(self,cfg=None,model=None):
         self.cfg=cfg or ApexConfig(); self.model=model
     def _wait(self,reason,**extra):
+        validation = (self.model.validation or {}) if self.model is not None else {}
+        probability_label = ("CALIBRATED + WALK-FORWARD VALIDATED" if validation.get("validated") else
+                             "CALIBRATED, NOT VALIDATED" if self.model is not None else
+                             "UNCALIBRATED — NO PROBABILITY")
         d={"signal":"WAIT","score":0.0,"confidence":0,"win_probability":None,
-          "probability_label":"NO SIGNAL","reason":reason,"votes":[],"apex":True,
-          "calibrated":self.model is not None,"validated":False,"automatic_execution":False,
+          "probability_label":probability_label,"reason":reason,"votes":[],"apex":True,
+          "calibrated":self.model is not None,"validated":bool(validation.get("validated", False)),"automatic_execution":False,
           "mode":"SIGNAL_ONLY","expiry_seconds":self.cfg.expiry_bars*self.cfg.tf_seconds}
         d.update(extra); return d
     def evaluate(self,candles,now_ts=None):
