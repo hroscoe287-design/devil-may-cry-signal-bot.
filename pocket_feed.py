@@ -575,6 +575,11 @@ class PocketOptionFeed:
                     },
                 ) as ws:
                     self.ws = ws
+                    # Freeze the subscription identity for this websocket
+                    # session. A late history frame from an old socket must
+                    # never be labelled with a newly selected market/period.
+                    session_asset = self.asset
+                    session_period = self.period
                     self.connected = True
                     self.authenticated = False
                     self.last_error = ""
@@ -666,8 +671,8 @@ class PocketOptionFeed:
                                 history = self._extract_history(body)
                                 if history:
                                     if self.on_history_asset:
-                                        history_asset = self._display_asset(body.get("asset") or body.get("symbol") or self.asset) if isinstance(body, dict) else self.asset
-                                        self.on_history_asset(history_asset, self.period, history)
+                                        history_asset = self._display_asset(body.get("asset") or body.get("symbol") or session_asset) if isinstance(body, dict) else session_asset
+                                        self.on_history_asset(history_asset, session_period, history)
                                     elif self.on_history:
                                         self.on_history(history)
                                     log.info("Pocket Option real broker candle history loaded: %d bars", len(history))
