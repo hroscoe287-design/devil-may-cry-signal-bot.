@@ -235,19 +235,22 @@ def on_tick(asset, price, ts):
         return
     state["price"] = price
     state["last_tick"] = time.time()
-    state["market_ts"] = float(ts or 0)
-    builder.update(price, ts)
-    di_fractal_builder.update(price, ts)
+    market_ts = float(ts or 0)
+    if market_ts > 10_000_000_000:
+        market_ts /= 1000.0
+    state["market_ts"] = market_ts
+    builder.update(price, market_ts)
+    di_fractal_builder.update(price, market_ts)
     seconds = TIMEFRAMES[state["timeframe"]]
     last_saved = int(state.get("last_saved_candle_ts") or 0)
     for candle in builder.snapshot():
         candle_ts = int(candle.get("ts", 0))
-        if candle_ts > last_saved and candle_ts + seconds <= float(ts or 0):
+        if candle_ts > last_saved and candle_ts + seconds <= market_ts:
             outcomes.save_candle(state["asset"], state["timeframe"], candle)
             last_saved = candle_ts
     state["last_saved_candle_ts"] = last_saved
     try:
-        outcomes.resolve_due(state["asset"], price)
+        outcomes.resolve_due(state["asset"], price, now_ts=market_ts)
     except Exception:
         logging.getLogger("dmc.outcomes").exception("Could not resolve due signal outcomes")
     request_refresh()
@@ -461,7 +464,6 @@ def _refresh_unlocked():
         state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
                            "reason": result.get("reason", "Waiting for closed-candle history"),
                            "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY"}
-        state["locked_signal_candle_ts"] = candle_ts
         return
     values = result.get("values") or {}
     values["outcome_stats"] = outcomes.stats_by_bucket(state["asset"], state["timeframe"])
@@ -499,15 +501,19 @@ def _refresh_unlocked():
     if side in ("CALL", "PUT"):
         expiry = int(state["signal"].get("recommended_duration_seconds") or seconds * 2)
         entry_reference = (snapshot[-1].get("open") if snapshot and
-                           int(snapshot[-1].get("ts", 0)) > candle_ts else state.get("price"))
+                           int(snapshot[-1].get("ts", 0)) > candle_ts else None)
         if entry_reference is None:
-            entry_reference = latest_closed["close"]
-        try:
-            outcomes.log_signal(state["asset"], state["timeframe"], side,
-                                state["signal"].get("score", 0), entry_reference,
-                                expiry, state["signal"].get("votes", []), candle_ts=candle_ts)
-        except Exception:
-            logging.getLogger("dmc.outcomes").exception("Could not log locked signal")
+            logging.getLogger("dmc.outcomes").warning(
+                "Signal %s at candle %s is locked but has no next-candle open; outcome logging skipped",
+                side, candle_ts)
+        else:
+            try:
+                outcomes.log_signal(state["asset"], state["timeframe"], side,
+                                    state["signal"].get("score", 0), entry_reference,
+                                    expiry, state["signal"].get("votes", []), candle_ts=candle_ts,
+                                    expires_at=candle_ts + seconds + expiry)
+            except Exception:
+                logging.getLogger("dmc.outcomes").exception("Could not log locked signal")
         previous_alert = last_alert_candle.get(state["asset"])
         if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID and (
                 previous_alert is None or candle_ts - previous_alert >= ALERT_COOLDOWN_CANDLES * seconds):
