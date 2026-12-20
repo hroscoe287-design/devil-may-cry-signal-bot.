@@ -221,6 +221,19 @@ def on_history(items):
     if loaded:
         request_refresh()
 
+
+def on_history_asset(asset, items):
+    # Reject delayed history for a market or period that is no longer selected.
+    incoming = str(asset or "").strip().lstrip("#").lower()
+    selected = str(state["asset"] or "").strip().lstrip("#").lower()
+    if incoming != selected:
+        logging.getLogger("dmc.feed").warning("Discarded stale history for %s; selected market is %s", asset, state["asset"])
+        return
+    if feed is not None and int(feed.period) != int(TIMEFRAMES[state["timeframe"]]):
+        logging.getLogger("dmc.feed").warning("Discarded history with stale feed period %s", feed.period)
+        return
+    on_history(items)
+
 def on_tick(asset, price, ts):
     global _closed_tick_feature_snapshot, _closed_tick_feature_ts, latest_broker_tick_ts
     # Normalize broker symbols consistently before matching the active market.
@@ -607,9 +620,9 @@ async def startup():
             except Exception:
                 logging.getLogger("dmc.refresh").exception("Background refresh failed")
     refresh_task = asyncio.create_task(refresh_worker())
-    feed = PocketOptionFeed(WS_URL, AUTH_JSON, on_tick, on_history,
+    feed = PocketOptionFeed(WS_URL, AUTH_JSON, on_tick, None,
                             asset=state["asset"], period=TIMEFRAMES[state["timeframe"]],
-                            on_assets=on_assets)
+                            on_history_asset=on_history_asset, on_assets=on_assets)
     feed_task = asyncio.create_task(feed.run())
 
 @app.on_event("shutdown")
