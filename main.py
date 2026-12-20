@@ -721,9 +721,9 @@ async def generate():
         return {**wait_result, "engine_mode": ENGINE_MODE,
                 "background_diagnostics": diagnostics,
                 "automatic_execution": False, "mode": "SIGNAL_ONLY"}
-    # Combine every strategy vote with APEX's independent market analysis.
-    # APEX has 400 points; an agreement bonus rewards confluence without
-    # allowing either engine to silently replace the other.
+    # APEX-LED JUDGMENT:
+    # APEX chooses the primary direction. The complete indicator stack,
+    # especially the Supreme DI leader/crossover, validates or challenges it.
     primary = dict(legacy)
     primary.pop("win_probability", None)
     apex_side = apex_result.get("signal") if apex_result.get("signal") in ("CALL", "PUT") else "WAIT"
@@ -731,85 +731,93 @@ async def generate():
         apex_strength = max(0.0, min(100.0, float(apex_result.get("score") or 0.0)))
     except (TypeError, ValueError):
         apex_strength = 0.0
-    apex_points = round(4.0 * apex_strength, 2) if apex_side in ("CALL", "PUT") else 0.0
+
     strategy_call = float(primary.get("raw_call_score") or 0.0)
     strategy_put = float(primary.get("raw_put_score") or 0.0)
     strategy_side = ("CALL" if strategy_call > strategy_put else
                      "PUT" if strategy_put > strategy_call else "WAIT")
-    # A weak uncalibrated prior contributes direction only; it cannot earn
-    # the large confluence bonus reserved for a strong independent APEX read.
-    apex_matches_strategy = (apex_side in ("CALL", "PUT") and apex_side == strategy_side
-                             and apex_strength >= 55.0)
-    # 100-point confluence bonus is awarded only when APEX independently
-    # reaches the same final direction as the complete strategy vote stack.
-    confluence_bonus = 100.0 if apex_matches_strategy else 0.0
     votes = list(primary.get("votes") or [])
-    votes.append({
-        "indicator": "APEX • ADAPTIVE MARKET MODEL", "direction": apex_side,
-        "points": apex_points, "max_points": 400,
-        "detail": (f"{apex_strength:.1f}/100 APEX strength → {apex_points:.1f}/400 | "
-                   f"{apex_result.get('probability_label', 'APEX')} | {apex_result.get('reason', 'No APEX readout')}")
-    })
-    if confluence_bonus:
-        votes.append({
-            "indicator": "APEX + STRATEGY CONFLUENCE BONUS", "direction": strategy_side,
-            "points": confluence_bonus, "max_points": 100,
-            "detail": "APEX final analysis independently matches the complete weighted strategy direction"
-        })
-    raw_call = strategy_call + (apex_points if apex_side == "CALL" else 0.0) + (confluence_bonus if strategy_side == "CALL" else 0.0)
-    raw_put = strategy_put + (apex_points if apex_side == "PUT" else 0.0) + (confluence_bonus if strategy_side == "PUT" else 0.0)
-    total_budget = 2020.0
-    final_side = ("CALL" if raw_call > raw_put else "PUT" if raw_put > raw_call else "WAIT")
-    weighted_score = round(max(raw_call, raw_put) * 100.0 / total_budget, 1)
-    qualifying = [v for v in votes if v.get("direction") in ("CALL", "PUT")
-                  and float(v.get("max_points") or 0) > 0
-                  and float(v.get("points") or 0) >= 0.25 * float(v.get("max_points") or 0)]
-    # A weak uncalibrated APEX prior remains visible and contributes points,
-    # but is not counted as an independent consensus vote until calibrated
-    # or until its own strength reaches the strong-prior threshold.
-    qualifying = [v for v in qualifying if
-                  v.get("indicator") != "APEX • ADAPTIVE MARKET MODEL"
-                  or bool(apex_result.get("calibrated")) or apex_strength >= 55.0]
-    # WAIT and weak diagnostic rows are not directional votes. Consensus
-    # is the share of eligible directional votes backing the selected side.
-    aligned = sum(1 for v in qualifying if v.get("direction") == final_side) if final_side != "WAIT" else 0
-    denominator = len(qualifying)
-    consensus = round(aligned * 100.0 / denominator, 1) if denominator and final_side != "WAIT" else 0.0
-    # Blend directional agreement with earned weighted evidence. Keep the
-    # raw weighted score separately so strong consensus cannot hide weak
-    # indicator quality or be mistaken for a win probability.
-    combined_strength = round(0.65 * consensus + 0.35 * weighted_score, 1)
 
-    # Preserve the established safety checks: they can downgrade a direction
-    # to WAIT but cannot invent or reverse a CALL/PUT.
+    def _vote_direction(*names):
+        for row in votes:
+            if str(row.get("indicator", "")).strip().upper() in names:
+                side = row.get("direction")
+                if side in ("CALL", "PUT"):
+                    return side
+        return "WAIT"
+
+    di_side = _vote_direction("SUPREME DI VOTE", "DI LEADER", "DI DIRECTION")
+    di_dominator_side = _vote_direction("DI DOMINATOR")
+    di_conflict = bool(apex_side in ("CALL", "PUT") and di_side in ("CALL", "PUT")
+                       and apex_side != di_side)
+    # Count only the strategy indicators for validation; APEX is the lead
+    # decision-maker and must not vote for itself in its confirmation ratio.
+    strategy_votes = [v for v in votes if v.get("direction") in ("CALL", "PUT")
+                      and float(v.get("max_points") or 0) > 0
+                      and float(v.get("points") or 0) >= 0.25 * float(v.get("max_points") or 0)]
+    aligned = sum(1 for v in strategy_votes if v.get("direction") == apex_side) if apex_side != "WAIT" else 0
+    denominator = len(strategy_votes)
+    indicator_confirmation = round(aligned * 100.0 / denominator, 1) if denominator and apex_side != "WAIT" else 0.0
+
+    # APEX owns direction. Indicator agreement strengthens the judgment;
+    # disagreement lowers it. A strong APEX read may override DI opposition,
+    # but a weak APEX read cannot ignore a contrary DI leader.
+    combined_strength = round(0.65 * apex_strength + 0.35 * indicator_confirmation, 1) if apex_side != "WAIT" else 0.0
+    if di_conflict:
+        combined_strength = round(max(0.0, combined_strength - 20.0), 1)
+
+    apex_points = round(10.0 * apex_strength, 2) if apex_side in ("CALL", "PUT") else 0.0
+    apex_max_points = 1000.0
+    # Preserve all legacy indicator rows and their raw scores as diagnostics.
+    votes.append({
+        "indicator": "APEX • PRIMARY DECISION MAKER", "direction": apex_side,
+        "points": apex_points, "max_points": apex_max_points,
+        "detail": (f"{apex_strength:.1f}/100 APEX lead decision → {apex_points:.1f}/1000 | "
+                   f"indicator confirmation {indicator_confirmation:.1f}% | "
+                   f"DI leader {di_side} | {apex_result.get('probability_label', 'APEX')} | "
+                   f"{apex_result.get('reason', 'No APEX readout')}")
+    })
+    raw_call = strategy_call + (apex_points if apex_side == "CALL" else 0.0)
+    raw_put = strategy_put + (apex_points if apex_side == "PUT" else 0.0)
+    total_budget = 2620.0
+    weighted_score = round(max(raw_call, raw_put) * 100.0 / total_budget, 1)
+    final_side = apex_side if apex_side in ("CALL", "PUT") else "WAIT"
+    consensus = indicator_confirmation
+
+    # Preserve existing safety checks. DI disagreement is an explicit
+    # confirmation condition, not an automatic reversal of APEX direction.
     blocked = bool(primary.get("fakeout_protection") == "BLOCKED" or primary.get("candle_quality") == "POOR")
     fs_blocked = bool(primary.get("future_sight_conflict_blocked"))
     carry_blocked = bool(primary.get("di_carry_through_blocked"))
-    signal_threshold = 55.0
-    final_signal = (final_side if final_side in ("CALL", "PUT") and consensus >= signal_threshold
-                    and not blocked and not fs_blocked and not carry_blocked else "WAIT")
+    signal_threshold = 60.0
+    di_conflict_blocked = bool(di_conflict and apex_strength < 75.0)
+    final_signal = (final_side if final_side in ("CALL", "PUT") and combined_strength >= signal_threshold
+                    and not blocked and not fs_blocked and not carry_blocked and not di_conflict_blocked else "WAIT")
     if final_signal == "WAIT":
         if blocked:
-            final_reason = "WAIT: candle-quality/fakeout protection blocked the combined judgment"
+            final_reason = "WAIT: candle-quality/fakeout protection blocked the APEX-led judgment"
         elif fs_blocked:
-            final_reason = "WAIT: Future Sight conflict protection blocked the combined judgment"
+            final_reason = "WAIT: Future Sight conflict protection blocked the APEX-led judgment"
         elif carry_blocked:
-            final_reason = "WAIT: DI carry-through protection blocked the combined judgment"
+            final_reason = "WAIT: DI carry-through protection blocked the APEX-led judgment"
+        elif di_conflict_blocked:
+            final_reason = (f"WAIT: APEX {apex_side} conflicts with DI leader {di_side}; "
+                            f"APEX strength {apex_strength:.1f}/100 is below the 75 override threshold")
         else:
-            final_reason = (f"WAIT: eligible directional consensus is {consensus:.1f}% "
-                            f"(requires {signal_threshold:.0f}%) or directional evidence is tied; "
-                            f"combined strength {combined_strength}/100 (raw weighted {weighted_score}/100)")
+            final_reason = (f"WAIT: APEX-led combined strength {combined_strength:.1f}/100 "
+                            f"(requires {signal_threshold:.0f}); indicator confirmation "
+                            f"{indicator_confirmation:.1f}%")
     else:
-        final_reason = (f"{aligned}/{denominator} weighted votes support {final_side}; "
-                        f"combined strength {combined_strength}/100 (raw weighted {weighted_score}/100). " +
-                        ("APEX FINAL ANALYSIS MATCHES THE FULL STRATEGY — 100-point confluence bonus applied. "
-                         if apex_matches_strategy else
-                         f"APEX {apex_side} {'agrees' if apex_side == final_side else 'is neutral or disagrees'}; "
-                         ) + f"Strategy-only direction: {strategy_side}.")
+        final_reason = (f"APEX PRIMARY DECISION: {final_side} at {apex_strength:.1f}/100; "
+                        f"{aligned}/{denominator} strategy indicators confirm ({indicator_confirmation:.1f}%). "
+                        f"DI leader: {di_side}; " +
+                        ("DI conflict overridden by strong APEX analysis. " if di_conflict else "DI direction checked. ") +
+                        f"Strategy-only direction: {strategy_side}.")
+
     primary.update({
         "signal": final_signal, "final_direction": final_side,
-        "strategy_direction": strategy_side, "apex_matches_strategy": apex_matches_strategy,
-        "apex_confluence_bonus": confluence_bonus, "votes": votes,
+        "strategy_direction": strategy_side, "apex_matches_strategy": bool(apex_side == strategy_side and apex_side != "WAIT"),\n        "apex_primary": True, "di_direction": di_side, "di_dominator_direction": di_dominator_side,\n        "di_conflict": di_conflict, "di_conflict_blocked": di_conflict_blocked,\n        "indicator_confirmation": indicator_confirmation,
+        "apex_confluence_bonus": 0.0, "votes": votes,
         "raw_call_score": round(raw_call, 1), "raw_put_score": round(raw_put, 1),
         "call_raw_points": round(raw_call, 1), "put_raw_points": round(raw_put, 1),
         "raw_score": round(max(raw_call, raw_put), 1), "score_max": int(total_budget),
@@ -821,10 +829,10 @@ async def generate():
         "score_label": ("DEVIL TRIGGER" if combined_strength >= 90 else "EXCELLENT" if combined_strength >= 80 else
                         "GREAT" if combined_strength >= 75 else "GOOD" if combined_strength >= 70 else "NOT STRONG"),
         "agreement_count": aligned, "agreement_total": denominator,
-        "consensus_denominator": denominator, "qualifying_directional_votes": len(qualifying),
-        "active_directional_votes": len(qualifying),
+        "consensus_denominator": denominator, "qualifying_directional_votes": denominator,
+        "active_directional_votes": denominator,
         "wait_vote_count": sum(1 for v in votes if v.get("direction") == "WAIT"),
-        "vote_method": "ALL_STRATEGY_VOTES_PLUS_APEX_400_AND_STRONG_MATCH_BONUS",
+        "vote_method": "APEX_PRIMARY_WITH_FULL_INDICATOR_AND_DI_CONFIRMATION",
         "apex_contribution": {"direction": apex_side, "points": apex_points,
                               "max_points": 400, "strength": apex_strength,
                               "calibrated": bool(apex_result.get("calibrated")),
