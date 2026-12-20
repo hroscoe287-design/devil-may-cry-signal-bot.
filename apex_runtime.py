@@ -148,15 +148,16 @@ class ApexRuntime:
 
     async def generate(self, candles, now_ts: float, entry_price: float | None,
                        asset: str, timeframe: str, legacy_engine=None, diagnostics=None, record_signal=True):
+        # Every explicit Generate request gets its own evaluation and ID.
+        # Do not hand back a previous/in-flight task's cached result.
         async with self._generate_lock:
-            if self._generate_task is None or self._generate_task.done():
-                self._generation_id += 1
-                gid = self._generation_id
-                apex_snapshot, cfg_snapshot = self.apex, replace(self.cfg)
-                self._generate_task = asyncio.create_task(self._run_generate(
-                    candles, now_ts, entry_price, asset, timeframe, gid, apex_snapshot, cfg_snapshot,
-                    legacy_engine, diagnostics, record_signal))
-            task = self._generate_task
+            self._generation_id += 1
+            gid = self._generation_id
+            apex_snapshot, cfg_snapshot = self.apex, replace(self.cfg)
+            task = asyncio.create_task(self._run_generate(
+                candles, now_ts, entry_price, asset, timeframe, gid, apex_snapshot, cfg_snapshot,
+                legacy_engine, diagnostics, record_signal))
+            self._generate_task = task
         return await asyncio.shield(task)
 
     async def _run_generate(self, candles, now_ts, entry_price, asset, timeframe, gid,
