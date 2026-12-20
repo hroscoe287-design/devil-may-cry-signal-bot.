@@ -461,7 +461,7 @@ class DMCSignalEngine:
               f"gap closing {v.get('supreme_gap_closing')} | gap widening {v.get('supreme_gap_widening')} | "
               f"live DI-spread MACD {v.get('supreme_spread_macd')} | ROC {v.get('supreme_roc')} | "
               f"ATR({v.get('atr_period', 7)}) {v.get('volatility_state', 'UNKNOWN')} "
-              f"(x{float(v.get('atr_expansion_ratio', 1.0)):.2f}; score {float(v.get('volatility_score', 0.0)):.2f}) | "
+              f"(x{float(v.get('atr_expansion_ratio', 1.0) or 1.0):.2f}; score {float(v.get('volatility_score', 0.0) or 0.0):.2f}) | "
               f"early threshold {v.get('supreme_early_threshold', 0.15)} | "
               f"velocity {'ALIGNED' if velocity_side == supreme_side else 'NOT ALIGNED'} | "
               f"opposes current DI leader {reversal_warning}")
