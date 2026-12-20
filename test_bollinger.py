@@ -33,7 +33,7 @@ class BollingerJudgmentTests(unittest.TestCase):
         result = self.evaluate()
         self.assertNotIn("Bollinger Bands",
                          {v["indicator"] for v in result["votes"]})
-        self.assertEqual(DMCSignalEngine.WEIGHTS["Bollinger Bands"], 0)
+        self.assertNotIn("Bollinger Bands", DMCSignalEngine.WEIGHTS)
         self.assertEqual(result["bollinger_dynamic_adjustment"], 0)
 
     def test_bandwidth_is_a_separate_15_point_vote(self):
