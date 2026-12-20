@@ -224,7 +224,16 @@ def on_history_asset(asset, period, items):
             return
         loaded = builder.load_candles(items)
         di_fractal_builder.load_candles(items)
+        seconds = TIMEFRAMES[state["timeframe"]]
+        market_ts = float(state.get("market_ts") or 0)
+        closed_history = [c for c in builder.snapshot()
+                          if int(c.get("ts", 0)) + seconds <= market_ts] if market_ts else []
     if loaded:
+        if closed_history:
+            try:
+                outcomes.save_candles(state["asset"], state["timeframe"], closed_history)
+            except Exception:
+                logging.getLogger("dmc.outcomes").exception("Could not persist late-arriving closed candle history")
         request_refresh()
 
 def on_tick(asset, price, ts):
