@@ -549,13 +549,19 @@ async def startup():
     refresh_event = asyncio.Event()
     async def refresh_worker():
         while True:
-            await refresh_event.wait()
-            # Coalesce rapid ticks into one calculation instead of recalculating
-            # on every websocket message and starving HTTP/page requests.
-            await asyncio.sleep(0.25)
-            refresh_event.clear()
             try:
+                # A timeout is intentional: if the websocket disconnects and
+                # stops producing ticks, the dashboard must still age out the
+                # previous signal instead of leaving a stale CALL/PUT displayed.
+                try:
+                    await asyncio.wait_for(refresh_event.wait(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    pass
+                await asyncio.sleep(0.25)
+                refresh_event.clear()
                 await asyncio.to_thread(refresh)
+            except asyncio.CancelledError:
+                raise
             except Exception:
                 logging.getLogger("dmc.refresh").exception("Background refresh failed")
     refresh_task = asyncio.create_task(refresh_worker())
