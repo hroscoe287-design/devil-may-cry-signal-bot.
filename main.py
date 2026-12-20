@@ -217,12 +217,13 @@ def on_history(items):
     on_history_asset(state["asset"], TIMEFRAMES[state["timeframe"]], items)
 
 def on_history_asset(asset, period, items):
-    if str(asset or "").lower() != str(state["asset"]).lower():
-        return
-    if int(period or 0) != TIMEFRAMES[state["timeframe"]]:
-        return
-    loaded = builder.load_candles(items)
-    di_fractal_builder.load_candles(items)
+    with refresh_mutex:
+        if str(asset or "").lower() != str(state["asset"]).lower():
+            return
+        if int(period or 0) != TIMEFRAMES[state["timeframe"]]:
+            return
+        loaded = builder.load_candles(items)
+        di_fractal_builder.load_candles(items)
     if loaded:
         request_refresh()
 
