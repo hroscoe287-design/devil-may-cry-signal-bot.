@@ -27,6 +27,8 @@ SIGNALS_DB = os.getenv("SIGNALS_DB", "signals.db")
 _db_lock = threading.Lock()
 _last_persisted_candle = None
 _last_logged_signal_key = None
+_closed_tick_feature_snapshot = None
+_closed_tick_feature_ts = None
 
 def _init_signals_db():
     with sqlite3.connect(SIGNALS_DB) as con:
@@ -212,11 +214,23 @@ def on_history(items):
         request_refresh()
 
 def on_tick(asset, price, ts):
+    global _closed_tick_feature_snapshot, _closed_tick_feature_ts
     # Normalize broker symbols consistently before matching the active market.
     incoming = str(asset or "").strip().lstrip("#").lower()
     selected = str(state["asset"] or "").strip().lstrip("#").lower()
     if not incoming or incoming != selected:
         return
+    # Freeze the websocket-only feature vector from the final observed tick of
+    # the previous candle before incorporating the first tick of the new bar.
+    before = builder.snapshot()
+    if before:
+        tick_ts = float(ts) if ts is not None else time.time()
+        if tick_ts > 10_000_000_000:
+            tick_ts /= 1000.0
+        incoming_bucket = int(tick_ts // TIMEFRAMES[state["timeframe"]]) * TIMEFRAMES[state["timeframe"]]
+        if incoming_bucket > int(before[-1].get("ts", 0)):
+            _closed_tick_feature_snapshot = tick_tracker.snapshot()
+            _closed_tick_feature_ts = int(before[-1].get("ts", 0))
     state["price"] = price
     state["last_tick"] = time.time()
     tick_tracker.update(price, state["last_tick"])
@@ -414,7 +428,12 @@ def _persist_live_records(snapshot, gate_reasons=None):
                 if candle_key != _last_persisted_candle:
                     closed_result = calculate(closed, TIMEFRAMES[state["timeframe"]])
                     feature_values = dict(closed_result.get("values", {}))
-                    feature_values.update(tick)
+                    candle_tick_features = (
+                        _closed_tick_feature_snapshot
+                        if _closed_tick_feature_ts == candle_ts and _closed_tick_feature_snapshot is not None
+                        else tick
+                    )
+                    feature_values.update(candle_tick_features)
                     if closed_result.get("ready"):
                         con.execute(
                             "INSERT OR IGNORE INTO candle_features "
