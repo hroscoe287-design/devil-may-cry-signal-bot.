@@ -103,6 +103,7 @@ feed = None
 feed_task = None
 refresh_event = None
 refresh_task = None
+generation_history_event = None
 broker_assets = {}
 
 def flatten_catalog(obj):
@@ -240,6 +241,8 @@ def on_history_asset(asset, items, period=None):
         logging.getLogger("dmc.feed").warning("Discarded stale history period=%s; selected period=%s", raw_period, expected_period)
         return
     on_history(items)
+    if items and generation_history_event is not None:
+        generation_history_event.set()
 
 def on_tick(asset, price, ts):
     global _closed_tick_feature_snapshot, _closed_tick_feature_ts, latest_broker_tick_ts
@@ -628,9 +631,10 @@ def _refresh_with_priority():
 
 @app.on_event("startup")
 async def startup():
-    global feed, feed_task, refresh_event, refresh_task
-    apex_runtime.configure(state["asset"], state["timeframe"], TIMEFRAMES[state["timeframe"]])
+    global feed, feed_task, refresh_event, refresh_task, generation_history_event
     refresh_event = asyncio.Event()
+    generation_history_event = asyncio.Event()
+    apex_runtime.configure(state["asset"], state["timeframe"], TIMEFRAMES[state["timeframe"]])
     async def refresh_worker():
         while True:
             await refresh_event.wait()
@@ -677,6 +681,28 @@ async def api_state():
     }
 
 async def _generate_once():
+    # Generate is a deliberate fresh-analysis command: ask the authenticated
+    # Pocket Option websocket for the active market/timeframe's real candle
+    # history, then wait briefly for its matching history callback before
+    # taking the immutable snapshot used by every indicator and APEX.
+    history_requested = False
+    history_received = False
+    if feed is not None and feed.connected and feed.authenticated:
+        if generation_history_event is not None:
+            generation_history_event.clear()
+        try:
+            history_requested = bool(await feed.request_history())
+            if history_requested and generation_history_event is not None:
+                try:
+                    await asyncio.wait_for(generation_history_event.wait(), timeout=5.0)
+                    history_received = True
+                except asyncio.TimeoutError:
+                    logging.getLogger("dmc.generate").warning(
+                        "Timed out waiting for fresh broker history for %s/%ss; using only already-received real candles",
+                        state["asset"], TIMEFRAMES[state["timeframe"]])
+        except Exception:
+            logging.getLogger("dmc.generate").exception("Fresh broker history request failed")
+
     # Prepare one fresh, canonical real-candle snapshot for BOTH APEX and the
     # legacy indicator stack. The chart/archive builder can contain the broker
     # history even when the short live builder is temporarily empty after a
@@ -723,6 +749,9 @@ async def _generate_once():
     legacy.pop("probability_label", None)
     updated_at = diagnostics.get("updated_at")
     diagnostics["age_seconds"] = round(max(0.0, time.time() - updated_at), 2) if updated_at else None
+    diagnostics["generate_history_requested"] = history_requested
+    diagnostics["generate_history_received"] = history_received
+    diagnostics["real_candles_in_snapshot"] = len(snapshot)
     result = await apex_runtime.generate(snapshot, now_ts, entry_price, state["asset"],
                                          state["timeframe"], legacy_engine=legacy,
                                          diagnostics=diagnostics, record_signal=(ENGINE_MODE == "apex"))
