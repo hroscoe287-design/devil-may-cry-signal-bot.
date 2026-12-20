@@ -792,16 +792,25 @@ async def generate():
     aligned = sum(1 for v in strategy_votes if v.get("direction") == apex_side) if apex_side != "WAIT" else 0
     denominator = len(strategy_votes)
     indicator_confirmation = round(aligned * 100.0 / denominator, 1) if denominator and apex_side != "WAIT" else 0.0
+    strategy_aligned = sum(1 for v in strategy_votes if v.get("direction") == strategy_side) if strategy_side != "WAIT" else 0
+    strategy_confirmation = round(strategy_aligned * 100.0 / denominator, 1) if denominator and strategy_side != "WAIT" else 0.0
 
-    # APEX owns direction. Indicator agreement strengthens the judgment;
-    # disagreement lowers it. A strong APEX read may override DI opposition,
-    # but a weak APEX read cannot ignore a contrary DI leader.
+    # APEX owns direction whenever its candle model has a directional read.
+    # If APEX explicitly abstains (for example, an uncalibrated random-walk
+    # prior), let a broad, independently scored strategy consensus provide a
+    # guarded fallback instead of forcing WAIT despite the other engines.
+    consensus_fallback = bool(
+        apex_side == "WAIT" and strategy_side in ("CALL", "PUT")
+        and denominator >= 5 and strategy_confirmation >= 70.0
+    )
+    confirmation_for_display = indicator_confirmation if apex_side != "WAIT" else strategy_confirmation
     if apex_side != "WAIT":
         combined_strength = round(0.65 * apex_strength + 0.35 * indicator_confirmation, 1)
+    elif consensus_fallback:
+        combined_strength = strategy_confirmation
     else:
-        # Keep a numeric diagnostic score visible while the final direction
-        # remains WAIT. Prefer APEX's computed prior; if APEX has no feature
-        # read yet, show the legacy strategy's normalized directional evidence.
+        # Keep a numeric diagnostic score visible while neither APEX nor the
+        # independently scored strategies have enough agreement to signal.
         strategy_diagnostic = max(strategy_call, strategy_put) * 100.0 / 2420.0
         combined_strength = round(max(apex_strength, strategy_diagnostic), 1)
     if di_conflict:
@@ -814,7 +823,7 @@ async def generate():
         "indicator": "APEX • PRIMARY DECISION MAKER", "direction": apex_side,
         "points": apex_points, "max_points": apex_max_points,
         "detail": (f"{apex_strength:.1f}/100 APEX lead decision → {apex_points:.1f}/800 | "
-                   f"indicator confirmation {indicator_confirmation:.1f}% | "
+                   f"indicator confirmation {confirmation_for_display:.1f}% | "
                    f"DI leader {di_side} | {apex_result.get('probability_label', 'APEX')} | "
                    f"{apex_result.get('reason', 'No APEX readout')}")
     })
@@ -822,8 +831,9 @@ async def generate():
     raw_put = strategy_put + (apex_points if apex_side == "PUT" else 0.0)
     total_budget = 2420.0
     weighted_score = round(max(raw_call, raw_put) * 100.0 / total_budget, 1)
-    final_side = apex_side if apex_side in ("CALL", "PUT") else "WAIT"
-    consensus = indicator_confirmation
+    final_side = (apex_side if apex_side in ("CALL", "PUT") else
+                  strategy_side if consensus_fallback else "WAIT")
+    consensus = indicator_confirmation if apex_side != "WAIT" else strategy_confirmation
 
     # Preserve existing safety checks. DI disagreement is an explicit
     # confirmation condition, not an automatic reversal of APEX direction.
@@ -850,8 +860,13 @@ async def generate():
                             f"APEX strength {apex_strength:.1f}/100 is below the 75 override threshold")
         else:
             final_reason = (f"WAIT: APEX-led combined strength {combined_strength:.1f}/100 "
-                            f"(requires {signal_threshold:.0f}); indicator confirmation "
-                            f"{indicator_confirmation:.1f}%")
+                            f"(requires {signal_threshold:.0f}); strategy confirmation "
+                            f"{strategy_confirmation:.1f}%")
+    elif consensus_fallback:
+        final_reason = (f"APEX CANDLE ANALYSIS ABSTAINED; CONSENSUS FALLBACK: {final_side} "
+                        f"with {strategy_aligned}/{denominator} qualified strategy votes "
+                        f"({strategy_confirmation:.1f}%). APEX supplied no calibrated probability; "
+                        f"DI leader: {di_side}. Signal remains signal-only.")
     else:
         final_reason = (f"APEX PRIMARY DECISION: {final_side} at {apex_strength:.1f}/100; "
                         f"{aligned}/{denominator} strategy indicators confirm ({indicator_confirmation:.1f}%). "
