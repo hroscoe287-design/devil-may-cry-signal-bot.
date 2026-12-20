@@ -332,12 +332,18 @@ class Apex:
               "apex":True,"automatic_execution":False,"mode":"SIGNAL_ONLY",
               "expiry_seconds":cfg.expiry_bars*cfg.tf_seconds,"valid_for_seconds":cfg.tf_seconds}
         else:
-            if not cfg.allow_uncalibrated or abs(prior)<cfg.prior_threshold:
-                return self._wait(f"NO EDGE READING: prior {prior:+.2f}; threshold {cfg.prior_threshold:.2f}",probability_label="UNCALIBRATED PRIOR — NO PROBABILITY",**base)
-            side="CALL" if prior>0 else "PUT"; score=round(100*abs(prior),1)
+            if not cfg.allow_uncalibrated:
+                return self._wait(f"UNCALIBRATED PRIOR DISABLED: prior {prior:+.2f}",
+                                  probability_label="UNCALIBRATED PRIOR — NO PROBABILITY",**base)
+            # A weak signed prior remains a small directional input to the
+            # ensemble; it is not a probability or a standalone trade trigger.
+            side="CALL" if prior>0 else "PUT" if prior<0 else "WAIT"
+            score=round(100*abs(prior),1)
             out={"signal":side,"score":score,"confidence":round(score),"win_probability":None,
               "probability_label":"UNCALIBRATED PRIOR — NO PROBABILITY",
-              "reason":f"[UNCALIBRATED] {side}: prior {prior:+.2f}; {regime}. Train and validate before trusting.",
+              "reason":(f"[UNCALIBRATED / WEAK PRIOR] {side}: prior {prior:+.2f}; "
+                        f"standalone threshold {cfg.prior_threshold:.2f}; {regime}. "
+                        "Directional contribution only; no probability or validated edge."),
               "calibrated":False,"validated":False,"votes":votes,"indicators":info,"apex":True,
               "automatic_execution":False,"mode":"SIGNAL_ONLY","expiry_seconds":cfg.expiry_bars*cfg.tf_seconds,
               "valid_for_seconds":cfg.tf_seconds}
