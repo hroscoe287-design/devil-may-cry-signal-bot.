@@ -497,9 +497,13 @@ def _refresh_unlocked():
     side = state["signal"].get("signal")
     if side in ("CALL", "PUT"):
         expiry = int(state["signal"].get("recommended_duration_seconds") or seconds * 2)
+        entry_reference = (snapshot[-1].get("open") if snapshot and
+                           int(snapshot[-1].get("ts", 0)) > candle_ts else state.get("price"))
+        if entry_reference is None:
+            entry_reference = latest_closed["close"]
         try:
             outcomes.log_signal(state["asset"], state["timeframe"], side,
-                                state["signal"].get("score", 0), latest_closed["close"],
+                                state["signal"].get("score", 0), entry_reference,
                                 expiry, state["signal"].get("votes", []), candle_ts=candle_ts)
         except Exception:
             logging.getLogger("dmc.outcomes").exception("Could not log locked signal")
@@ -509,7 +513,7 @@ def _refresh_unlocked():
             valid_until = candle_ts + expiry
             message = (f"DANTE SIGNAL • {state['asset']} • {state['timeframe']}\\n"
                        f"{side} • score {state['signal'].get('score', 0)}\\n"
-                       f"Entry reference: {latest_closed['close']}\\n"
+                       f"Entry reference: {entry_reference}\\n"
                        f"Valid until: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(valid_until))}")
             threading.Thread(target=_send_telegram, args=(message,), daemon=True).start()
             last_alert_candle[state["asset"]] = candle_ts
