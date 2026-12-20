@@ -740,7 +740,7 @@ async def generate():
     fs_blocked = bool(primary.get("future_sight_conflict_blocked"))
     carry_blocked = bool(primary.get("di_carry_through_blocked"))
     signal_threshold = 55.0
-    final_signal = (final_side if final_side in ("CALL", "PUT") and weighted_score >= signal_threshold
+    final_signal = (final_side if final_side in ("CALL", "PUT") and consensus >= signal_threshold
                     and not blocked and not fs_blocked and not carry_blocked else "WAIT")
     if final_signal == "WAIT":
         if blocked:
