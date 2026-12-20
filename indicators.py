@@ -129,7 +129,7 @@ def vortex(df, period=10):
     return vi_plus, vi_minus
 
 
-def calculate_future_sight(candles, timeframe_seconds):
+def calculate_future_sight(candles, timeframe_seconds, now_ts=None):
     """Six adaptive readings from the latest 30 completed real broker candles."""
     frame = pd.DataFrame(candles)
     completed = frame.copy()
@@ -139,7 +139,8 @@ def calculate_future_sight(candles, timeframe_seconds):
             if last_ts > 10_000_000_000:
                 last_ts /= 1000.0
             tf = max(1.0, float(timeframe_seconds))
-            if last_ts >= time.time() - tf and last_ts + tf > time.time() + 0.25:
+            reference_now = float(now_ts) if now_ts is not None else time.time()
+            if last_ts >= reference_now - tf and last_ts + tf > reference_now + 0.25:
                 completed = completed.iloc[:-1]
         except (TypeError, ValueError):
             pass
@@ -251,7 +252,7 @@ def calculate_future_sight(candles, timeframe_seconds):
     )
     return result
 
-def calculate(candles, tf):
+def calculate(candles, tf, now_ts=None):
     # Preserve the original 1-minute settings and scale periods proportionally
     # with chart candle duration so each setting covers a similar wall-clock span.
     # Aroon is fixed at period 5 on every chart timeframe; OsMA scales from its 1m baseline.
@@ -285,7 +286,7 @@ def calculate(candles, tf):
         "available_candles": available,
         "history_ready": available >= required_candles,
     }
-    future_sight = calculate_future_sight(candles, selected_tf_seconds)
+    future_sight = calculate_future_sight(candles, selected_tf_seconds, now_ts=now_ts)
     settings.update({"future_sight": future_sight,
         "future_sight_candles_used": future_sight["candles_used"],
         "future_sight_ready": future_sight["ready"]})

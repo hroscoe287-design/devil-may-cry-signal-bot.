@@ -5,8 +5,10 @@ import time
 import threading
 import math
 import os
+import urllib.request
+from contextlib import asynccontextmanager
 import pandas as pd
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse
 from config import APP_NAME, TIMEFRAMES, ASSETS, WS_URL, AUTH_JSON, DEFAULT_ASSET, DEFAULT_TIMEFRAME
 from candles import CandleBuilder
@@ -16,14 +18,48 @@ from engine import DMCSignalEngine
 from momentum_persistence import MomentumPersistence
 from di_fractal_filter import DIFractalFilter, build_events, label_events
 from feature_lab import DanteFeatureLab
+import outcomes
 
 logging.basicConfig(level=logging.INFO)
-app = FastAPI(title=APP_NAME)
+
+@asynccontextmanager
+async def lifespan(app):
+    await startup()
+    try:
+        yield
+    finally:
+        await shutdown()
+
+app = FastAPI(title=APP_NAME, lifespan=lifespan)
+API_TOKEN = os.getenv("API_TOKEN", "").strip()
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+ALERT_COOLDOWN_CANDLES = max(1, int(os.getenv("ALERT_COOLDOWN_CANDLES", "2")))
+last_alert_candle = {}
+
+def _authorized(request):
+    return not API_TOKEN or request.headers.get("authorization", "") == "Bearer " + API_TOKEN
+
+def _send_telegram(message):
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return
+    try:
+        payload = json.dumps({"chat_id": TELEGRAM_CHAT_ID, "text": message}).encode("utf-8")
+        req = urllib.request.Request("https://api.telegram.org/bot" + TELEGRAM_BOT_TOKEN + "/sendMessage",
+                                     data=payload, headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=8) as response:
+            response.read()
+    except Exception:
+        logging.getLogger("dmc.telegram").exception("Telegram alert failed")
 state = {
     "asset": DEFAULT_ASSET,
     "timeframe": DEFAULT_TIMEFRAME,
     "price": None,
     "last_tick": 0,
+    "market_ts": 0,
+    "locked_signal_candle_ts": None,
+    "last_saved_candle_ts": 0,
+    "preview": {"label": "PREVIEW, NOT A SIGNAL", "values": {}},
     "signal": {"signal": "WAIT", "confidence": 0, "reason": "Waiting for live feed"},
     "indicators": {},
     "persistence": {"trigger": False, "direction": None, "mpi": None, "regime_hit_rate": None, "take": False, "components": None},
@@ -178,9 +214,28 @@ def request_refresh():
         refresh_event.set()
 
 def on_history(items):
-    loaded = builder.load_candles(items)
-    di_fractal_builder.load_candles(items)
+    on_history_asset(state["asset"], TIMEFRAMES[state["timeframe"]], items)
+
+def on_history_asset(asset, period, items):
+    with refresh_mutex:
+        if str(asset or "").lower() != str(state["asset"]).lower():
+            return
+        if int(period or 0) != TIMEFRAMES[state["timeframe"]]:
+            return
+        loaded = builder.load_candles(items)
+        di_fractal_builder.load_candles(items)
+        history_asset = state["asset"]
+        history_timeframe = state["timeframe"]
+        seconds = TIMEFRAMES[history_timeframe]
+        market_ts = float(state.get("market_ts") or 0)
+        closed_history = [c for c in builder.snapshot()
+                          if int(c.get("ts", 0)) + seconds <= market_ts] if market_ts else []
     if loaded:
+        if closed_history:
+            try:
+                outcomes.save_candles(history_asset, history_timeframe, closed_history)
+            except Exception:
+                logging.getLogger("dmc.outcomes").exception("Could not persist late-arriving closed candle history")
         request_refresh()
 
 def on_tick(asset, price, ts):
@@ -191,8 +246,24 @@ def on_tick(asset, price, ts):
         return
     state["price"] = price
     state["last_tick"] = time.time()
-    builder.update(price, ts)
-    di_fractal_builder.update(price, ts)
+    market_ts = float(ts or 0)
+    if market_ts > 10_000_000_000:
+        market_ts /= 1000.0
+    state["market_ts"] = market_ts
+    builder.update(price, market_ts)
+    di_fractal_builder.update(price, market_ts)
+    seconds = TIMEFRAMES[state["timeframe"]]
+    last_saved = int(state.get("last_saved_candle_ts") or 0)
+    for candle in builder.snapshot():
+        candle_ts = int(candle.get("ts", 0))
+        if candle_ts > last_saved and candle_ts + seconds <= market_ts:
+            outcomes.save_candle(state["asset"], state["timeframe"], candle)
+            last_saved = candle_ts
+    state["last_saved_candle_ts"] = last_saved
+    try:
+        outcomes.resolve_due(state["asset"], price, now_ts=market_ts)
+    except Exception:
+        logging.getLogger("dmc.outcomes").exception("Could not resolve due signal outcomes")
     request_refresh()
 
 def evaluate_persistence(snapshot=None):
@@ -204,7 +275,7 @@ def evaluate_persistence(snapshot=None):
     # This prevents a broker timestamp/timeframe offset from silently feeding
     # an empty frame (which made every MPI component display 0%).
     seconds = TIMEFRAMES[state["timeframe"]]
-    now_bucket = int(time.time() // seconds) * seconds
+    now_bucket = int((state.get("market_ts") or 0) // seconds) * seconds
     closed = [x for x in snapshot
               if int(x.get("ts", 0)) + seconds <= now_bucket]
     if not closed and len(snapshot) > 1:
@@ -254,10 +325,32 @@ def evaluate_persistence(snapshot=None):
                 "gate_enabled": USE_PERSISTENCE_GATE}
 
 
+di_fractal_training_lock = threading.Lock()
+di_fractal_training_state = {"running": False}
+
+def _train_di_fractal_background(frame, latest_ts, train_key, event_count):
+    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_train_key, di_fractal_status
+    try:
+        candidate = DIFractalFilter(di_period=14, fractal_window=3, expiry=2,
+                                    payout=0.85, threshold=0.58, adx_smooth=7)
+        candidate.fit(frame, verbose=False)
+        if train_key == (state["asset"], state["timeframe"]):
+            di_fractal_model = candidate
+            di_fractal_last_train_ts = latest_ts
+            di_fractal_last_train_key = train_key
+            di_fractal_status = f"TRAINED • {event_count} RESOLVED REAL EVENTS"
+    except Exception as exc:
+        logging.getLogger("dmc.di_fractal_ai").exception("DI Fractal AI background training failed")
+        di_fractal_status = f"TRAINING ERROR • {type(exc).__name__}: {exc}"
+    finally:
+        with di_fractal_training_lock:
+            di_fractal_training_state["running"] = False
+
+
 def _evaluate_di_fractal_ai_uncached(snapshot):
     global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status
     seconds = TIMEFRAMES[state["timeframe"]]
-    now_bucket = int(time.time() // seconds) * seconds
+    now_bucket = int((state.get("market_ts") or 0) // seconds) * seconds
     closed = [x for x in snapshot if int(x.get("ts", 0)) + seconds <= now_bucket]
     if not closed and len(snapshot) > 1:
         closed = snapshot[:-1]
@@ -277,21 +370,18 @@ def _evaluate_di_fractal_ai_uncached(snapshot):
     events = label_events(frame, build_events(frame, 14, 3, adx_smooth=7), 2)
     if needs_training and retry_due:
         di_fractal_last_attempt_ts = latest_ts
-        try:
-            if len(events) >= 60:
-                candidate = DIFractalFilter(di_period=14, fractal_window=3, expiry=2,
-                                            payout=0.85, threshold=0.58, adx_smooth=7)
-                candidate.fit(frame, verbose=False)
-                di_fractal_model = candidate
-                di_fractal_last_train_ts = latest_ts
-                di_fractal_last_train_key = train_key
-                di_fractal_status = f"TRAINED • {len(events)} RESOLVED REAL EVENTS"
-            else:
-                di_fractal_status = (f"QUICK START • {len(events)}/60 RESOLVED EVENTS • "
-                                     "PROVISIONAL LIVE READ • TRAINING CONTINUES ON REAL CANDLES")
-        except Exception as exc:
-            logging.getLogger("dmc.di_fractal_ai").exception("DI Fractal AI training failed")
-            di_fractal_status = f"TRAINING ERROR • {type(exc).__name__}: {exc}"
+        if len(events) >= 60:
+            with di_fractal_training_lock:
+                if not di_fractal_training_state["running"]:
+                    di_fractal_training_state["running"] = True
+                    threading.Thread(
+                        target=_train_di_fractal_background,
+                        args=(frame.copy(), latest_ts, train_key, len(events)),
+                        daemon=True,
+                    ).start()
+        else:
+            di_fractal_status = (f"QUICK START • {len(events)}/60 RESOLVED EVENTS • "
+                                 "PROVISIONAL LIVE READ • TRAINING CONTINUES ON REAL CANDLES")
     if di_fractal_model is not None and di_fractal_last_train_key == train_key:
         try:
             verdict = di_fractal_model.evaluate_latest(frame.tail(500).reset_index(drop=True))
@@ -339,7 +429,7 @@ _di_fractal_cache_value = None
 def evaluate_di_fractal_ai(snapshot):
     global _di_fractal_cache_key, _di_fractal_cache_value
     seconds = TIMEFRAMES[state["timeframe"]]
-    now_bucket = int(time.time() // seconds) * seconds
+    now_bucket = int((state.get("market_ts") or 0) // seconds) * seconds
     closed = [x for x in snapshot if int(x.get("ts", 0)) + seconds <= now_bucket]
     if not closed and len(snapshot) > 1:
         closed = snapshot[:-1]
@@ -354,51 +444,99 @@ def evaluate_di_fractal_ai(snapshot):
 
 
 def _refresh_unlocked():
-    # One immutable snapshot per refresh keeps all displayed scores aligned.
     snapshot = builder.snapshot()
-    result = calculate(snapshot, TIMEFRAMES[state["timeframe"]])
-    if result.get("ready"):
-        state["indicators"] = result["values"]
-        state["persistence"] = evaluate_persistence(snapshot)
-        result["values"]["di_fractal_ai"] = evaluate_di_fractal_ai(di_fractal_builder.snapshot())
-        state["di_fractal_ai"] = result["values"]["di_fractal_ai"]
+    seconds = TIMEFRAMES[state["timeframe"]]
+    market_ts = float(state.get("market_ts") or 0)
+    closed = [x for x in snapshot if int(x.get("ts", 0)) + seconds <= market_ts]
+    preview_result = calculate(snapshot, seconds, now_ts=market_ts) if snapshot else {"ready": False, "values": {}}
+    state["preview"] = {"label": "PREVIEW, NOT A SIGNAL",
+                        "ready": bool(preview_result.get("ready")),
+                        "values": preview_result.get("values", {})}
+    feed_ok = bool(feed and feed.connected and feed.authenticated)
+    tick_age = time.time() - state["last_tick"] if state.get("last_tick") else None
+    if not feed_ok or tick_age is None or tick_age > 2 * seconds:
+        reason = ("WAIT: feed disconnected or unauthenticated; signal withheld" if not feed_ok
+                  else "WAIT: latest broker tick is older than two candle lengths; signal withheld")
+        state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0, "reason": reason,
+                           "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY"}
+        return
+    if not closed:
+        state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
+                           "reason": "WAIT: no completed broker candle yet",
+                           "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY"}
+        return
+    latest_closed = closed[-1]
+    candle_ts = int(latest_closed.get("ts", 0))
+    if candle_ts == state.get("locked_signal_candle_ts"):
+        return
+    result = calculate(closed, seconds, now_ts=market_ts)
+    if not result.get("ready"):
+        state["indicators"] = result.get("values", {})
+        state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
+                           "reason": result.get("reason", "Waiting for closed-candle history"),
+                           "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY"}
+        return
+    values = result.get("values") or {}
+    values["outcome_stats"] = outcomes.stats_by_bucket(state["asset"], state["timeframe"])
+    state["indicators"] = values
+    state["persistence"] = evaluate_persistence(closed)
+    try:
+        values["di_fractal_ai"] = evaluate_di_fractal_ai(di_fractal_builder.snapshot())
+        state["di_fractal_ai"] = values["di_fractal_ai"]
+    except Exception:
+        logging.getLogger("dmc.refresh").exception("DI/fractal evaluation failed")
+        values["di_fractal_ai"] = {"trigger": False, "direction": None, "take": False,
+                                   "status": "DI FRACTAL ANALYSIS UNAVAILABLE"}
+    try:
         evaluated = engine.evaluate(result, state["persistence"])
         state["signal"] = evaluated if isinstance(evaluated, dict) else {
             "signal": "WAIT", "score": 0, "confidence": 0,
-            "reason": "Signal engine returned no result; waiting for next update",
-            "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
-        }
-        state["signal"]["momentum_persistence"] = state["persistence"]
-        # Optional gate is OFF by default and may only confirm the existing direction.
-        if USE_PERSISTENCE_GATE and state["signal"].get("signal") in ("CALL", "PUT"):
-            p = state["persistence"]
-            if not (p.get("take") and p.get("direction") == state["signal"].get("signal")):
-                old = state["signal"].get("reason", "")
-                state["signal"]["signal"] = "WAIT"
-                state["signal"]["reason"] = (
-                    "WAIT: MPI persistence gate did not confirm the existing Dante signal. "
-                    f"MPI={p.get('mpi')} • regime={p.get('regime_hit_rate')} • {old}"
-                )
-        latest_feature_ts = int(snapshot[-1].get("ts", 0)) if snapshot else 0
-        if latest_feature_ts != state.get("advanced_features_candle_ts"):
-            feature_values = dict(state.get("indicators", {}))
-            feature_values["di_direction"] = state["signal"].get("di_direction", "WAIT")
-            state["advanced_features"] = feature_lab.analyze(snapshot, feature_values, state["signal"], state["asset"], state["timeframe"])
-            state["advanced_features_candle_ts"] = latest_feature_ts
-        state["signal"]["advanced_features"] = state["advanced_features"]
-    else:
-        # Keep the selected timeframe's exact Aroon/OsMA settings visible while
-        # real broker history is warming up; never substitute shorter periods.
-        state["indicators"] = result.get("values", {})
-        state["persistence"] = evaluate_persistence(snapshot)
+            "reason": "Signal engine returned no result; signal withheld",
+            "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY"}
+    except Exception:
+        logging.getLogger("dmc.engine").exception("Signal engine evaluation failed; withholding signal")
         state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
-                           "reason": result.get("reason", "Waiting for candle history"), "votes": [],
+                           "reason": "Engine error; signal withheld", "votes": [],
                            "automatic_execution": False, "mode": "SIGNAL_ONLY"}
-        latest_feature_ts = int(snapshot[-1].get("ts", 0)) if snapshot else 0
-        if latest_feature_ts != state.get("advanced_features_candle_ts"):
-            state["advanced_features"] = feature_lab.analyze(snapshot, state["indicators"], state["signal"], state["asset"], state["timeframe"])
-            state["advanced_features_candle_ts"] = latest_feature_ts
-        state["signal"]["advanced_features"] = state["advanced_features"]
+    state["signal"]["momentum_persistence"] = state["persistence"]
+    state["signal"]["preview_label"] = "PREVIEW, NOT A SIGNAL"
+    if candle_ts != state.get("advanced_features_candle_ts"):
+        feature_values = dict(values)
+        feature_values["di_direction"] = state["signal"].get("di_direction", "WAIT")
+        state["advanced_features"] = feature_lab.analyze(
+            closed, feature_values, state["signal"], state["asset"], state["timeframe"])
+        state["advanced_features_candle_ts"] = candle_ts
+    state["signal"]["advanced_features"] = state["advanced_features"]
+    state["locked_signal_candle_ts"] = candle_ts
+    side = state["signal"].get("signal")
+    if side in ("CALL", "PUT"):
+        expiry = int(state["signal"].get("recommended_duration_seconds") or seconds * 2)
+        entry_reference = (snapshot[-1].get("open") if snapshot and
+                           int(snapshot[-1].get("ts", 0)) > candle_ts else None)
+        new_signal_logged = False
+        if entry_reference is None:
+            logging.getLogger("dmc.outcomes").warning(
+                "Signal %s at candle %s is locked but has no next-candle open; outcome logging skipped",
+                side, candle_ts)
+        else:
+            try:
+                _, new_signal_logged = outcomes.log_signal(
+                    state["asset"], state["timeframe"], side,
+                    state["signal"].get("score", 0), entry_reference,
+                    expiry, state["signal"].get("votes", []), candle_ts=candle_ts,
+                    expires_at=candle_ts + seconds + expiry, return_created=True)
+            except Exception:
+                logging.getLogger("dmc.outcomes").exception("Could not log locked signal")
+        previous_alert = last_alert_candle.get(state["asset"])
+        if entry_reference is not None and new_signal_logged and TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID and (
+                previous_alert is None or candle_ts - previous_alert >= ALERT_COOLDOWN_CANDLES * seconds):
+            valid_until = candle_ts + seconds + expiry
+            message = (f"DANTE SIGNAL • {state['asset']} • {state['timeframe']}\\n"
+                       f"{side} • score {state['signal'].get('score', 0)}\\n"
+                       f"Entry reference: {entry_reference}\\n"
+                       f"Valid until: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(valid_until))}")
+            threading.Thread(target=_send_telegram, args=(message,), daemon=True).start()
+            last_alert_candle[state["asset"]] = candle_ts
 
 # Serialize live-feed refreshes and button-triggered refreshes so an older
 # background calculation cannot overwrite the result of a newer button press.
@@ -419,28 +557,32 @@ def _refresh_with_priority():
     with refresh_mutex:
         _refresh_unlocked()
 
-@app.on_event("startup")
 async def startup():
     global feed, feed_task, refresh_event, refresh_task
     refresh_event = asyncio.Event()
     async def refresh_worker():
         while True:
-            await refresh_event.wait()
-            # Coalesce rapid ticks into one calculation instead of recalculating
-            # on every websocket message and starving HTTP/page requests.
-            await asyncio.sleep(0.25)
-            refresh_event.clear()
             try:
+                # A timeout is intentional: if the websocket disconnects and
+                # stops producing ticks, the dashboard must still age out the
+                # previous signal instead of leaving a stale CALL/PUT displayed.
+                try:
+                    await asyncio.wait_for(refresh_event.wait(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    pass
+                await asyncio.sleep(0.25)
+                refresh_event.clear()
                 await asyncio.to_thread(refresh)
+            except asyncio.CancelledError:
+                raise
             except Exception:
                 logging.getLogger("dmc.refresh").exception("Background refresh failed")
     refresh_task = asyncio.create_task(refresh_worker())
     feed = PocketOptionFeed(WS_URL, AUTH_JSON, on_tick, on_history,
                             asset=state["asset"], period=TIMEFRAMES[state["timeframe"]],
-                            on_assets=on_assets)
+                            on_history_asset=on_history_asset, on_assets=on_assets)
     feed_task = asyncio.create_task(feed.run())
 
-@app.on_event("shutdown")
 async def shutdown():
     if feed:
         await feed.stop()
@@ -458,16 +600,23 @@ async def health():
         "automatic_execution": False, "mode": "SIGNAL_ONLY",
     }
 
+@app.get("/api/stats")
+async def api_stats(asset: str = None, timeframe: str = None):
+    return outcomes.stats_by_bucket(asset, timeframe)
+
 @app.get("/api/state")
 async def api_state():
     return {
         **state, "candles": builder.snapshot()[-120:],
         "automatic_execution": False, "mode": "SIGNAL_ONLY",
         "feed_connected": bool(feed and feed.connected),
+        "authenticated": bool(feed and feed.authenticated),
     }
 
 @app.post("/api/generate")
-async def generate():
+async def generate(request: Request):
+    if not _authorized(request):
+        raise HTTPException(status_code=401, detail="Unauthorized")
     global generate_sequence
     generate_sequence += 1
     request_id = generate_sequence
@@ -510,7 +659,7 @@ async def generate():
         points = vote.get("points", 0)
         checklist.append({
             "name": vote.get("indicator", "Indicator"),
-            "status": "ALIGNED" if direction in ("CALL", "PUT") and points > 0 else "NO VOTE",
+            "status": "ALIGNED" if direction in ("CALL", "PUT") and points >= float(vote.get("max_points") or 0) * DMCSignalEngine.COUNT_MIN_FRACTION else "NO VOTE",
             "direction": direction, "points": points,
             "max_points": vote.get("max_points", 0),
             "detail": vote.get("detail", ""),
@@ -570,6 +719,8 @@ async def api_timeframes():
 
 @app.post("/api/config")
 async def config(request: Request):
+    if not _authorized(request):
+        raise HTTPException(status_code=401, detail="Unauthorized")
     body = await request.json()
     asset = body.get("asset", state["asset"])
     tf = body.get("timeframe", state["timeframe"])
@@ -578,21 +729,29 @@ async def config(request: Request):
         return {"ok": False, "error": "Unknown asset. Refresh the broker catalog first."}
     if tf not in TIMEFRAMES:
         return {"ok": False, "error": "Unsupported timeframe."}
-    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status, di_fractal_builder
-    di_fractal_model = None
-    di_fractal_last_train_ts = None
-    di_fractal_last_attempt_ts = None
-    di_fractal_last_train_key = None
-    di_fractal_status = "WAITING FOR NEW MARKET HISTORY"
-    state.update(asset=asset, timeframe=tf, price=None, last_tick=0,
-                 signal={"signal": "WAIT", "confidence": 0, "reason": "Loading selected market"},
-                 indicators={}, advanced_features={}, advanced_features_candle_ts=None,
-                 di_fractal_ai={"trigger": False, "direction": None, "p_continue": None,
-                                "take": False, "status": di_fractal_status,
-                                "events": 0, "trained": False})
-    global builder
-    builder = CandleBuilder(TIMEFRAMES[tf], candle_capacity(TIMEFRAMES[tf]))
-    di_fractal_builder = CandleBuilder(TIMEFRAMES[tf], 5000)
+    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key
+    global di_fractal_status, di_fractal_builder, builder, _di_fractal_cache_key, _di_fractal_cache_value
+    with refresh_mutex:
+        di_fractal_model = None
+        di_fractal_last_train_ts = None
+        di_fractal_last_attempt_ts = None
+        di_fractal_last_train_key = None
+        di_fractal_status = "WAITING FOR NEW MARKET HISTORY"
+        _di_fractal_cache_key = None
+        _di_fractal_cache_value = None
+        state.update(asset=asset, timeframe=tf, price=None, last_tick=0, market_ts=0,
+                     locked_signal_candle_ts=None, last_saved_candle_ts=0,
+                     preview={"label": "PREVIEW, NOT A SIGNAL", "values": {}},
+                     persistence={"trigger": False, "direction": None, "mpi": None, "take": False},
+                     signal={"signal": "WAIT", "score": 0, "confidence": 0,
+                             "reason": "Loading selected market", "votes": [],
+                             "automatic_execution": False, "mode": "SIGNAL_ONLY"},
+                     indicators={}, advanced_features={}, advanced_features_candle_ts=None,
+                     di_fractal_ai={"trigger": False, "direction": None, "p_continue": None,
+                                    "take": False, "status": di_fractal_status,
+                                    "events": 0, "trained": False})
+        builder = CandleBuilder(TIMEFRAMES[tf], candle_capacity(TIMEFRAMES[tf]))
+        di_fractal_builder = CandleBuilder(TIMEFRAMES[tf], 5000)
     if feed:
         await feed.change_subscription(asset, TIMEFRAMES[tf])
     return {"ok": True, "asset": asset, "timeframe": tf, "automatic_execution": False}
@@ -626,7 +785,7 @@ button{background:#a51f2a;font-weight:bold;margin-top:10px;cursor:pointer}.gener
 <p id="reason" class="muted">Waiting for live market data.</p><button class="generate" id="generate" onclick="generate()">⚔ GENERATE SIGNAL</button>
 <p class="muted" id="result"></p><div class="metric" style="margin:12px 0;border-color:#b37a31"><b>FUTURE SIGHT • LAST 30 COMPLETED CANDLES • SIX VOTES</b><div id="futureSightAnalysis" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to run Future Sight on the latest 30 real broker candles.</span></div></div><div class="metric" style="margin:12px 0;border-color:#7c65b5"><b>DANTE ADVANCED INTELLIGENCE • PATTERN / FAKEOUT / MTF / MEMORY</b><div id="advancedFeatureAnalysis" style="margin-top:10px"><span class="muted">Waiting for real broker candles and the next analysis refresh.</span></div></div><div class="metric" style="margin:12px 0;border-color:#3c8c72"><b>MOMENTUM PERSISTENCE • MPI 0–100</b><div class="muted">DI 14 • ADX smoothing 7 • fractal window 3 • threshold 60 • regime minimum 50% • gate OFF by default</div><div id="persistenceAnalysis" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to calculate MPI from the latest completed real candles.</span></div></div><div class="metric" style="margin-top:12px"><b>GENERATE ANALYSIS CHECKLIST</b><div id="analysisChecklist" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to inspect every scored component against the selected market and timeframe.</span></div></div></div>
 <div class="panel chart-panel"><b>LIVE PRICE CHART • REAL POCKET OPTION CANDLES</b><div class="chart-legend"><span class="legend-sell">▼ RED DOWN = CALL confirmed fractal</span><span class="legend-buy">▲ GREEN UP = PUT confirmed fractal</span></div><div id="priceChart" class="chart"></div><div class="chart-divider"></div><b>DI DIRECTIONAL LINES • +DI / −DI</b><div class="chart-legend"><span class="legend-buy">+DI • bullish pressure</span><span class="legend-sell">−DI • bearish pressure</span></div><div id="diChart" class="chart di-chart"></div><p class="muted" id="chartStatus">Waiting for real broker candles…</p></div>
-<div class="panel"><b>INDICATOR CONFLUENCE</b><div id="indicators" class="grid" style="margin-top:12px"></div><div id="scoreBreakdown" style="margin-top:14px"></div></div>
+<div class="panel"><b>INDICATOR CONFLUENCE</b><p id="previewStatus" class="muted">PREVIEW, NOT A SIGNAL</p><div id="previewValues" class="grid" style="margin:8px 0"></div><div id="indicators" class="grid" style="margin-top:12px"></div><div id="scoreBreakdown" style="margin-top:14px"></div></div>
 <div class="panel"><b>LIVE FEED STATUS</b><p id="status" class="muted">Connecting…</p></div>
 </div>
 <script defer src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
@@ -750,12 +909,14 @@ function renderAnalysisChecklist(r){
  }).join('');
 }
 function renderSignal(s){
+ const preview=s.preview||{};const previewNode=document.getElementById('previewStatus');if(previewNode)previewNode.textContent=(preview.label||'PREVIEW, NOT A SIGNAL')+' • '+(preview.ready?'LIVE INDICATOR PREVIEW READY':'WAITING FOR LIVE PREVIEW');
+ const pv=preview.values||{};const previewFields=[['+DI',pv.plus_di],['−DI',pv.minus_di],['ATR EXPANSION',pv.atr_expansion_ratio],['BBW',pv.bbw_width],['LIVE PRICE',pv.price]];const previewHost=document.getElementById('previewValues');if(previewHost)previewHost.innerHTML=previewFields.map(([label,value])=>'<div class="metric"><span class="muted">'+label+'</span><strong>'+((value===null||value===undefined)?'—':(typeof value==='number'?value.toFixed(2):value))+'</strong></div>').join('');
  const raw=s.signal||"WAIT";const sig=raw==="CALL"?"UP":raw==="PUT"?"DOWN":raw;const el=document.getElementById("sig");el.textContent=sig;el.className="signal "+(sig==="UP"?"up":sig==="DOWN"?"down":"wait");
  const c=s.score??s.confidence??0;document.getElementById('confidence').textContent=c+' / 100 • '+(s.asset||'')+' • '+(s.timeframe||'');const overallSide=s.di_direction||'WAIT';const overall=document.getElementById('overallJudgment');overall.textContent=c+' '+overallSide;overall.style.color=overallSide==='CALL'?'#4fe08b':overallSide==='PUT'?'#ff5964':'#ffd36a';const dd=s.direction_dominator||{};document.getElementById('overallDetail').textContent=(s.raw_score??0)+' / '+(s.score_max??1520)+' raw points • '+(s.signal==='WAIT'?'ACTION: WAIT — '+(s.fakeout_protection==='BLOCKED'?'candle safety block':'score below threshold'):'ACTION: '+s.signal+' signal cleared score and candle checks')+' • DI DOMINATOR +50 • DIRECTION DOMINATOR '+(dd.signal||'WAIT')+' '+(dd.score??0)+'/200 (CALL '+(dd.call_points??0)+' / PUT '+(dd.put_points??0)+')';
  const rank=s.score_label||(c>=90?'DEVIL TRIGGER':c>=80?'EXCELLENT':c>=75?'GREAT':c>=70?'GOOD':'SHAKY');
  const rankEl=document.getElementById('scoreLabel');rankEl.textContent=(s.agreement_label?s.agreement_label+' • ':'')+rank;
  rankEl.style.color=(s.agreement_count>=7)?'#22c55e':(s.agreement_count===6)?'#60a5fa':(s.agreement_count===5)?'#eab308':'#ff5964';
- const p=Number.isFinite(Number(s.win_probability))?Number(s.win_probability):null;document.getElementById('winProbability').textContent=p===null?'—%':p+'%';document.getElementById('probMeter').style.width=(p===null?0:p)+'%';document.getElementById('probLabel').textContent=s.probability_label||'Model estimate — not historically calibrated';
+ const p=s.win_probability==null?null:(Number.isFinite(Number(s.win_probability))?Number(s.win_probability):null);document.getElementById('winProbability').textContent=p===null?'—':p+'%';document.getElementById('probMeter').style.width=(p===null?0:p)+'%';document.getElementById('probLabel').textContent=s.probability_label||'Model estimate — not historically calibrated';
  document.getElementById('meter').style.width=c+'%';
  document.getElementById('duration').textContent=s.recommended_duration_seconds==null?'WAIT':s.recommended_duration_seconds+' sec';
  document.getElementById('momentumState').textContent=(s.momentum_state||'—').replaceAll('_',' ');
