@@ -703,7 +703,7 @@ async def generate():
         wait_result = {
             "signal": "WAIT", "final_direction": "WAIT", "strategy_direction": "WAIT",
             "score": 0.0, "confidence": 0.0, "weighted_score": 0.0,
-            "overall_score": 0.0, "raw_score": 0.0, "score_max": 2020,
+            "overall_score": 0.0, "raw_score": 0.0, "score_max": 2420,
             "raw_call_score": 0.0, "raw_put_score": 0.0,
             "call_score": 0.0, "put_score": 0.0,
             "consensus_score": 0.0, "agreement_count": 0, "agreement_total": 0,
@@ -766,20 +766,20 @@ async def generate():
     if di_conflict:
         combined_strength = round(max(0.0, combined_strength - 20.0), 1)
 
-    apex_points = round(10.0 * apex_strength, 2) if apex_side in ("CALL", "PUT") else 0.0
-    apex_max_points = 1000.0
+    apex_points = round(8.0 * apex_strength, 2) if apex_side in ("CALL", "PUT") else 0.0
+    apex_max_points = 800.0
     # Preserve all legacy indicator rows and their raw scores as diagnostics.
     votes.append({
         "indicator": "APEX • PRIMARY DECISION MAKER", "direction": apex_side,
         "points": apex_points, "max_points": apex_max_points,
-        "detail": (f"{apex_strength:.1f}/100 APEX lead decision → {apex_points:.1f}/1000 | "
+        "detail": (f"{apex_strength:.1f}/100 APEX lead decision → {apex_points:.1f}/800 | "
                    f"indicator confirmation {indicator_confirmation:.1f}% | "
                    f"DI leader {di_side} | {apex_result.get('probability_label', 'APEX')} | "
                    f"{apex_result.get('reason', 'No APEX readout')}")
     })
     raw_call = strategy_call + (apex_points if apex_side == "CALL" else 0.0)
     raw_put = strategy_put + (apex_points if apex_side == "PUT" else 0.0)
-    total_budget = 2620.0
+    total_budget = 2420.0
     weighted_score = round(max(raw_call, raw_put) * 100.0 / total_budget, 1)
     final_side = apex_side if apex_side in ("CALL", "PUT") else "WAIT"
     consensus = indicator_confirmation
@@ -837,7 +837,7 @@ async def generate():
         "wait_vote_count": sum(1 for v in votes if v.get("direction") == "WAIT"),
         "vote_method": "APEX_PRIMARY_WITH_FULL_INDICATOR_AND_DI_CONFIRMATION",
         "apex_contribution": {"direction": apex_side, "points": apex_points,
-                              "max_points": 1000, "strength": apex_strength,
+                              "max_points": 800, "strength": apex_strength,
                               "calibrated": bool(apex_result.get("calibrated")),
                               "validated": bool(apex_result.get("validated")),
                               "matches_strategy": bool(apex_side == strategy_side and apex_side != "WAIT"),
