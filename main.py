@@ -818,8 +818,8 @@ async def generate():
         "put_score": round(raw_put * 100.0 / total_budget, 1),
         "score": combined_strength, "confidence": combined_strength,
         "consensus_score": consensus,
-        "score_label": ("DEVIL TRIGGER" if weighted_score >= 90 else "EXCELLENT" if weighted_score >= 80 else
-                        "GREAT" if weighted_score >= 75 else "GOOD" if weighted_score >= 70 else "NOT STRONG"),
+        "score_label": ("DEVIL TRIGGER" if combined_strength >= 90 else "EXCELLENT" if combined_strength >= 80 else
+                        "GREAT" if combined_strength >= 75 else "GOOD" if combined_strength >= 70 else "NOT STRONG"),
         "agreement_count": aligned, "agreement_total": denominator,
         "consensus_denominator": denominator, "qualifying_directional_votes": len(qualifying),
         "active_directional_votes": len(qualifying),
