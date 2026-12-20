@@ -690,6 +690,32 @@ async def generate():
                                          state["timeframe"], legacy_engine=legacy,
                                          diagnostics=diagnostics, record_signal=(ENGINE_MODE == "apex"))
     apex_result = dict(result)
+    # A manual Generate press must never recycle a cached legacy direction when
+    # APEX has no newly evaluable closed broker candles. Publish a fresh WAIT
+    # generation instead; the UI can then clearly show the real-feed warm-up.
+    if int(apex_result.get("closed_candles") or 0) == 0:
+        generated_at = apex_result.get("generated_at", time.time())
+        wait_result = {
+            "signal": "WAIT", "final_direction": "WAIT", "strategy_direction": "WAIT",
+            "score": 0.0, "confidence": 0.0, "weighted_score": 0.0,
+            "overall_score": 0.0, "raw_score": 0.0, "score_max": 2020,
+            "raw_call_score": 0.0, "raw_put_score": 0.0,
+            "call_score": 0.0, "put_score": 0.0,
+            "consensus_score": 0.0, "agreement_count": 0, "agreement_total": 0,
+            "votes": [], "reason": "WAIT: no closed real Pocket Option candles are available for a fresh APEX judgment. Generate again after the live feed closes a candle.",
+            "apex_diagnostic": apex_result, "legacy_engine": legacy,
+            "generation_id": apex_result.get("generation_id"),
+            "generated_at": generated_at, "entry_price": entry_price,
+            "valid_until": apex_result.get("valid_until"),
+            "compute_ms": apex_result.get("compute_ms"),
+            "expiry_seconds": apex_result.get("expiry_seconds"),
+            "closed_candles": 0, "asset": state["asset"], "timeframe": state["timeframe"],
+            "score_label": "NOT STRONG", "automatic_execution": False, "mode": "SIGNAL_ONLY",
+        }
+        state["generated"] = dict(wait_result)
+        return {**wait_result, "engine_mode": ENGINE_MODE,
+                "background_diagnostics": diagnostics,
+                "automatic_execution": False, "mode": "SIGNAL_ONLY"}
     # Combine every strategy vote with APEX's independent market analysis.
     # APEX has 400 points; an agreement bonus rewards confluence without
     # allowing either engine to silently replace the other.
