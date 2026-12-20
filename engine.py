@@ -193,6 +193,12 @@ class DMCSignalEngine:
         bb_squeeze = bool(v.get("bollinger_squeeze", False))
         bb_false_side = v.get("bollinger_false_breakout_side")
 
+        # Preserve raw Bollinger diagnostics from indicators.calculate(); these
+        # values are display-only and do not create a scoring vote.
+        bb_expanding = bool(v.get("bollinger_expanding", False))
+        bb_squeeze = bool(v.get("bollinger_squeeze", False))
+        bb_false_side = v.get("bollinger_false_breakout_side")
+
         # BBW scores volatility expansion/momentum only; DI remains sole direction authority.
         bbw_change = v.get("bbw_change_5_pct")
         bbw_slope_pct = v.get("bbw_slope_pct")
