@@ -224,6 +224,14 @@ class ApexRuntime:
                 df = pd.read_sql_query("""SELECT ts,open,high,low,close FROM candles
                     WHERE asset=? AND timeframe=? ORDER BY ts""", con, params=(asset, timeframe))
             self.training["n_candles"] = len(df)
+            # Purged walk-forward validation requires a substantial real-candle
+            # history. A short archive is a normal warm-up state, not a model
+            # crash; keep APEX explicitly uncalibrated until enough data exists.
+            if len(df) < 1500:
+                self.training.update(running=False,
+                    status=f"INSUFFICIENT HISTORY • {len(df)}/1500 REAL CANDLES",
+                    error=None, validation={}, n_candles=len(df))
+                return
             model, _validation_table, _calibration_table = train_apex(df, cfg_snapshot)
             validation = model.validation
             path = self._model_path(asset, timeframe)
