@@ -17,6 +17,13 @@ class PocketOptionLiveTickTests(unittest.TestCase):
             ("EURUSD_otc", 1.05035, 1_797_799_244.797),
         )
 
+    def test_update_stream_json_bytes_tick_row(self):
+        payload = b'[["EURUSD_otc",1797799244.797,1.05035]]'
+        self.assertEqual(
+            self.feed._extract_event("updateStream", payload),
+            ("EURUSD_otc", 1.05035, 1_797_799_244.797),
+        )
+
     def test_update_stream_nested_positional_tick_row(self):
         payload = {"data": [["EURUSD_otc", 1_797_799_245.299, 1.05036]]}
         self.assertEqual(
