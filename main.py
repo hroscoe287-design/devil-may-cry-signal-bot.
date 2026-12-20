@@ -18,12 +18,18 @@ from engine import DMCSignalEngine
 from momentum_persistence import MomentumPersistence
 from di_fractal_filter import DIFractalFilter, build_events, label_events
 from feature_lab import DanteFeatureLab
+from apex_runtime import ApexRuntime
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title=APP_NAME)
 FRACTAL_MAX_AGE = int(os.getenv("FRACTAL_MAX_AGE", "4"))
 tick_tracker = TickFeatureTracker()
 SIGNALS_DB = os.getenv("SIGNALS_DB", "signals.db")
+ENGINE_MODE = os.getenv("ENGINE", "apex").strip().lower()
+if ENGINE_MODE not in ("apex", "legacy"):
+    ENGINE_MODE = "apex"
+apex_runtime = ApexRuntime(SIGNALS_DB, payout=0.85)
+latest_broker_tick_ts = 0.0
 _db_lock = threading.Lock()
 _last_persisted_candle = None
 _last_logged_signal_key = None
@@ -62,6 +68,8 @@ state = {
     "di_fractal_ai": {"trigger": False, "direction": None, "p_continue": None,
                       "take": False, "status": "WAITING FOR REAL CANDLE HISTORY",
                       "events": 0, "trained": False},
+    "generated": None,
+    "background_diagnostics": {"updated_at": None, "persistence": {}, "di_fractal_ai": {}, "advanced_features": {}},
 }
 def candle_capacity(tf_seconds):
     # Aroon stays fixed at period 5; OsMA scales from its 1m baseline.
@@ -214,7 +222,7 @@ def on_history(items):
         request_refresh()
 
 def on_tick(asset, price, ts):
-    global _closed_tick_feature_snapshot, _closed_tick_feature_ts
+    global _closed_tick_feature_snapshot, _closed_tick_feature_ts, latest_broker_tick_ts
     # Normalize broker symbols consistently before matching the active market.
     incoming = str(asset or "").strip().lstrip("#").lower()
     selected = str(state["asset"] or "").strip().lstrip("#").lower()
@@ -233,6 +241,12 @@ def on_tick(asset, price, ts):
             _closed_tick_feature_ts = int(before[-1].get("ts", 0))
     state["price"] = price
     state["last_tick"] = time.time()
+    try:
+        latest_broker_tick_ts = float(ts) if ts is not None else state["last_tick"]
+        if latest_broker_tick_ts > 10_000_000_000:
+            latest_broker_tick_ts /= 1000.0
+    except (TypeError, ValueError):
+        latest_broker_tick_ts = state["last_tick"]
     tick_tracker.update(price, state["last_tick"])
     builder.update(price, ts)
     di_fractal_builder.update(price, ts)
@@ -466,6 +480,15 @@ def _persist_live_records(snapshot, gate_reasons=None):
 def _refresh_unlocked():
     # One immutable snapshot per refresh keeps all displayed scores aligned.
     snapshot = builder.snapshot()
+    broker_now = latest_broker_tick_ts or time.time()
+    try:
+        from apex_indicator import drop_forming
+        closed_for_apex = drop_forming(snapshot, TIMEFRAMES[state["timeframe"]], broker_now)
+        apex_runtime.persist_closed_candles(closed_for_apex, state["asset"], state["timeframe"])
+        if state.get("price") is not None:
+            apex_runtime.resolve_outcomes(broker_now, float(state["price"]), state["asset"], state["timeframe"])
+    except Exception:
+        logging.getLogger("dmc.apex").exception("APEX candle/outcome persistence failed")
     result = calculate(snapshot, TIMEFRAMES[state["timeframe"]])
     if result.get("ready"):
         state["indicators"] = result["values"]
@@ -510,6 +533,8 @@ def _refresh_unlocked():
             state["advanced_features"] = feature_lab.analyze(snapshot, feature_values, state["signal"], state["asset"], state["timeframe"])
             state["advanced_features_candle_ts"] = latest_feature_ts
         state["signal"]["advanced_features"] = state["advanced_features"]
+        state["background_diagnostics"] = {"updated_at": time.time(), "persistence": dict(state.get("persistence", {})),
+            "di_fractal_ai": dict(state.get("di_fractal_ai", {})), "advanced_features": dict(state.get("advanced_features", {}))}
         _persist_live_records(snapshot, gate_reasons)
     else:
         # Keep the selected timeframe's exact Aroon/OsMA settings visible while
@@ -524,6 +549,8 @@ def _refresh_unlocked():
             state["advanced_features"] = feature_lab.analyze(snapshot, state["indicators"], state["signal"], state["asset"], state["timeframe"])
             state["advanced_features_candle_ts"] = latest_feature_ts
         state["signal"]["advanced_features"] = state["advanced_features"]
+        state["background_diagnostics"] = {"updated_at": time.time(), "persistence": dict(state.get("persistence", {})),
+            "di_fractal_ai": dict(state.get("di_fractal_ai", {})), "advanced_features": dict(state.get("advanced_features", {}))}
 
 # Serialize live-feed refreshes and button-triggered refreshes so an older
 # background calculation cannot overwrite the result of a newer button press.
@@ -547,6 +574,7 @@ def _refresh_with_priority():
 @app.on_event("startup")
 async def startup():
     global feed, feed_task, refresh_event, refresh_task
+    apex_runtime.configure(state["asset"], state["timeframe"], TIMEFRAMES[state["timeframe"]])
     refresh_event = asyncio.Event()
     async def refresh_worker():
         while True:
@@ -585,8 +613,12 @@ async def health():
 
 @app.get("/api/state")
 async def api_state():
+    generated = dict(state.get("generated") or {})
+    if generated and generated.get("signal") in ("CALL", "PUT") and time.time() >= float(generated.get("valid_until", 0)):
+        generated.update(signal="WAIT", score=0, confidence=0, reason="expired - press GENERATE",
+                         expired=True, win_probability=None, probability_label="EXPIRED")
     return {
-        **state, "candles": builder.snapshot()[-120:],
+        **state, "generated": generated or None, "candles": builder.snapshot()[-120:],
         "tick_features": tick_tracker.snapshot(),
         "automatic_execution": False, "mode": "SIGNAL_ONLY",
         "feed_connected": bool(feed and feed.connected),
@@ -594,85 +626,50 @@ async def api_state():
 
 @app.post("/api/generate")
 async def generate():
-    global generate_sequence
-    generate_sequence += 1
-    request_id = generate_sequence
-    requested_at = time.time()
-    # Ask Pocket Option for a fresh real-candle window on every manual Generate.
-    # The websocket feed remains the only source; no synthetic candles are added.
-    history_requested = False
-    if feed:
-        try:
-            history_requested = await feed.request_history()
-            if history_requested:
-                await asyncio.sleep(0.65)
-        except Exception:
-            logging.getLogger("dmc.generate").exception("Manual broker history request failed")
-    # Pause background refreshes, wait for any in-flight calculation, then
-    # force a complete recalculation from the newest available broker snapshot.
-    generate_in_progress.set()
-    try:
-        await asyncio.to_thread(_refresh_with_priority)
-    finally:
-        generate_in_progress.clear()
-    signal_result = dict(state["signal"])
-    signal_result["generation_id"] = request_id
-    values = state.get("indicators", {})
-    candles = builder.snapshot()
-    votes = signal_result.get("votes", [])
-    age = time.time() - state["last_tick"] if state["last_tick"] else None
-    required = values.get("required_candles")
-    history_ok = bool(values.get("history_ready"))
-    checklist = [
-        {"name": "Selected market and timeframe", "status": "PASS",
-         "detail": f'{state["asset"]} • {state["timeframe"]} • evaluated using selected timeframe'},
-        {"name": "Live broker feed", "status": "PASS" if feed and feed.connected and feed.authenticated else "CHECK",
-         "detail": f'connected={bool(feed and feed.connected)} • authenticated={bool(feed and feed.authenticated)} • last tick age={round(age, 1) if age is not None else "unknown"}s'},
-        {"name": "Real candle history", "status": "PASS" if history_ok else "WAIT",
-         "detail": f'{len(candles)} real candles available' + (f' • {required} required' if required else '')},
-    ]
-    for vote in votes:
-        direction = vote.get("direction", "WAIT")
-        points = vote.get("points", 0)
-        checklist.append({
-            "name": vote.get("indicator", "Indicator"),
-            "status": "ALIGNED" if direction in ("CALL", "PUT") and points > 0 else "NO VOTE",
-            "direction": direction, "points": points,
-            "max_points": vote.get("max_points", 0),
-            "detail": vote.get("detail", ""),
-        })
-    checklist.extend([
-        {"name": "Fractal timing",
-         "status": "CONFIRMED" if values.get("fractal_last_arrow_age") is not None and int(values.get("fractal_last_arrow_age")) <= FRACTAL_MAX_AGE else "STALE / PROVISIONAL",
-         "detail": "Confirmed Fractal(2) waits for two right-side candles; an early candidate can earn partial credit after one closed right-side candle."},
-        {"name": "Candle quality and fakeout protection",
-         "status": signal_result.get("fakeout_protection", "WAIT"),
-         "detail": f'quality={signal_result.get("candle_quality", "UNKNOWN")} • risk={signal_result.get("fakeout_risk", "UNKNOWN")}'},
-    ])
-    signal_result["analysis_checklist"] = checklist
-    signal_result["checklist_summary"] = {
-        "items": len(checklist),
-        "aligned": sum(1 for item in checklist if item.get("status") == "ALIGNED"),
-        "timeframe": state["timeframe"], "asset": state["asset"],
-    }
-    return {
-        **signal_result, "momentum_persistence": state.get("persistence", {}),
-        "indicators": values, "future_sight": values.get("future_sight", {}),
-        "candles": candles[-120:],
-        "persistence_gate_enabled": USE_PERSISTENCE_GATE,
-        "di_fractal_ai": state.get("di_fractal_ai", {}),
-        "asset": state["asset"], "timeframe": state["timeframe"],
-        "price": state["price"], "candle_count": len(candles),
-        "generated_at": time.time(),
-        "generation_id": request_id,
-        "generation_requested_at": requested_at,
-        "broker_history_requested": history_requested,
-        "latest_candle_ts": candles[-1].get("ts") if candles else None,
-        "history_analysis": "LATEST REAL BROKER CANDLE HISTORY" if history_ok else "WAITING FOR REAL BROKER HISTORY",
-        "live_tick_age": age, "feed_connected": bool(feed and feed.connected),
-        "authenticated": bool(feed and feed.authenticated),
-        "automatic_execution": False, "mode": "SIGNAL_ONLY",
-    }
+    # Uses only the already-buffered real broker candles. No broker request,
+    # sleeps, refresh mutex, feature retraining, or legacy indicator recompute.
+    snapshot = builder.snapshot()
+    now_ts = latest_broker_tick_ts or time.time()
+    entry_price = state.get("price")
+    legacy = dict(state.get("signal") or {})
+    diagnostics = dict(state.get("background_diagnostics") or {})
+    updated_at = diagnostics.get("updated_at")
+    diagnostics["age_seconds"] = round(max(0.0, time.time() - updated_at), 2) if updated_at else None
+    result = await apex_runtime.generate(snapshot, now_ts, entry_price, state["asset"],
+                                         state["timeframe"], legacy_engine=legacy,
+                                         diagnostics=diagnostics)
+    if ENGINE_MODE == "legacy":
+        apex_result = dict(result)
+        primary = dict(legacy)
+        primary.pop("win_probability", None)
+        primary.update({"apex_diagnostic": apex_result, "legacy_engine": legacy,
+            "generation_id": apex_result.get("generation_id"), "generated_at": apex_result.get("generated_at"),
+            "entry_price": entry_price, "valid_until": apex_result.get("valid_until"),
+            "compute_ms": apex_result.get("compute_ms"), "expiry_seconds": apex_result.get("expiry_seconds"),
+            "asset": state["asset"], "timeframe": state["timeframe"], "automatic_execution": False,
+            "mode": "SIGNAL_ONLY"})
+        result = primary
+    state["generated"] = dict(result)
+    return {**result, "engine_mode": ENGINE_MODE, "background_diagnostics": diagnostics,
+            "automatic_execution": False, "mode": "SIGNAL_ONLY"}
+
+
+@app.post("/api/apex/train")
+async def api_apex_train():
+    return apex_runtime.start_training(state["asset"], state["timeframe"])
+
+
+@app.get("/api/apex/status")
+async def api_apex_status():
+    return apex_runtime.status()
+
+
+@app.get("/api/stats")
+async def api_stats():
+    return {"asset": state["asset"], "timeframe": state["timeframe"], "payout": 0.85,
+            "break_even": 1.0 / 1.85, "models": apex_runtime.stats(),
+            "note": "Resolved from real broker tick prices; ties are losses. Statistics are descriptive, not predictive."}
+
 
 @app.get("/api/assets")
 async def api_assets():
@@ -704,21 +701,23 @@ async def config(request: Request):
         return {"ok": False, "error": "Unknown asset. Refresh the broker catalog first."}
     if tf not in TIMEFRAMES:
         return {"ok": False, "error": "Unsupported timeframe."}
-    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status, di_fractal_builder
+    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status, di_fractal_builder, builder, latest_broker_tick_ts
     di_fractal_model = None
     di_fractal_last_train_ts = None
     di_fractal_last_attempt_ts = None
     di_fractal_last_train_key = None
     di_fractal_status = "WAITING FOR NEW MARKET HISTORY"
-    state.update(asset=asset, timeframe=tf, price=None, last_tick=0,
-                 signal={"signal": "WAIT", "confidence": 0, "reason": "Loading selected market"},
-                 indicators={}, advanced_features={}, advanced_features_candle_ts=None,
-                 di_fractal_ai={"trigger": False, "direction": None, "p_continue": None,
-                                "take": False, "status": di_fractal_status,
-                                "events": 0, "trained": False})
-    global builder
-    builder = CandleBuilder(TIMEFRAMES[tf], candle_capacity(TIMEFRAMES[tf]))
-    di_fractal_builder = CandleBuilder(TIMEFRAMES[tf], 5000)
+    with refresh_mutex:
+        state.update(asset=asset, timeframe=tf, price=None, last_tick=0,
+                     signal={"signal": "WAIT", "confidence": 0, "reason": "Loading selected market"},
+                     generated=None, indicators={}, advanced_features={}, advanced_features_candle_ts=None,
+                     background_diagnostics={"updated_at": None, "persistence": {}, "di_fractal_ai": {}, "advanced_features": {}},
+                     di_fractal_ai={"trigger": False, "direction": None, "p_continue": None,
+                                    "take": False, "status": di_fractal_status, "events": 0, "trained": False})
+        builder = CandleBuilder(TIMEFRAMES[tf], candle_capacity(TIMEFRAMES[tf]))
+        di_fractal_builder = CandleBuilder(TIMEFRAMES[tf], 5000)
+        latest_broker_tick_ts = 0.0
+    apex_runtime.configure(asset, tf, TIMEFRAMES[tf])
     if feed:
         await feed.change_subscription(asset, TIMEFRAMES[tf])
     return {"ok": True, "asset": asset, "timeframe": tf, "automatic_execution": False}
