@@ -787,7 +787,7 @@ async def generate():
     # Preserve existing safety checks. DI disagreement is an explicit
     # confirmation condition, not an automatic reversal of APEX direction.
     blocked = bool(primary.get("fakeout_protection") == "BLOCKED" or primary.get("candle_quality") == "POOR")
-    fs_blocked = bool(primary.get("future_sight_conflict_blocked"))
+    # Future Sight is advisory under APEX leadership. Its disagreement is\n    # already reflected in indicator_confirmation; it cannot independently\n    # veto an APEX judgment.\n    fs_blocked = False\n    future_sight_conflict_advisory = bool(primary.get("future_sight_conflict_blocked"))
     carry_blocked = bool(primary.get("di_carry_through_blocked"))
     signal_threshold = 60.0
     di_conflict_blocked = bool(di_conflict and apex_strength < 75.0)
