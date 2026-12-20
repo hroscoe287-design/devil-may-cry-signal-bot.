@@ -176,6 +176,9 @@ class ApexModel:
         a=np.asarray(X[self.names] if hasattr(X,"columns") else X,dtype=float)
         a=(a-np.asarray(self.mean))/np.maximum(np.asarray(self.std),1e-6)
         return sigmoid(self.w[0]+a@np.asarray(self.w[1:]))
+    def coefficients(self):
+        return dict(zip(self.names, np.round(np.asarray(self.w[1:]), 4)))
+
     def save(self,path):
         with open(path,"w") as f: json.dump(asdict(self),f,indent=2)
     @staticmethod
