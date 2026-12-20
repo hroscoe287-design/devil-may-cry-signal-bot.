@@ -682,27 +682,14 @@ async def api_state():
     }
 
 async def _generate_once():
-    # Generate is a deliberate fresh-analysis command: ask the authenticated
-    # Pocket Option websocket for the active market/timeframe's real candle
-    # history, then wait briefly for its matching history callback before
-    # taking the immutable snapshot used by every indicator and APEX.
+    # Generate is a fresh computation over the latest immutable snapshot of
+    # real broker candles already collected by the authenticated live feed.
+    # Do not make the button wait for a second history round-trip: broker
+    # history is loaded on startup/market change and ticks keep the buffer live.
+    # This removes the former five-second request/response stall without
+    # inventing candles or reusing a previous generated signal.
     history_requested = False
     history_received = False
-    if feed is not None and feed.connected and feed.authenticated:
-        if generation_history_event is not None:
-            generation_history_event.clear()
-        try:
-            history_requested = bool(await feed.request_history())
-            if history_requested and generation_history_event is not None:
-                try:
-                    await asyncio.wait_for(generation_history_event.wait(), timeout=5.0)
-                    history_received = True
-                except asyncio.TimeoutError:
-                    logging.getLogger("dmc.generate").warning(
-                        "Timed out waiting for fresh broker history for %s/%ss; using only already-received real candles",
-                        state["asset"], TIMEFRAMES[state["timeframe"]])
-        except Exception:
-            logging.getLogger("dmc.generate").exception("Fresh broker history request failed")
 
     # Prepare one fresh, canonical real-candle snapshot for BOTH APEX and the
     # legacy indicator stack. The chart/archive builder can contain the broker
@@ -715,7 +702,9 @@ async def _generate_once():
             # Invalidate per-candle memoization so diagnostics and feature
             # analysis are recomputed even when no new candle has closed.
             _mpi_cache_key = _mpi_cache_value = None
-            _di_fractal_cache_key = _di_fractal_cache_value = None
+            # DI-fractal event labeling/training is candle-based, not button-based.
+            # Keep its completed-candle cache across repeated Generate presses;
+            # it refreshes automatically when a new real candle closes.
             state["advanced_features_candle_ts"] = None
             state["background_diagnostics_candle_ts"] = None
             live_rows = builder.snapshot()
@@ -760,14 +749,11 @@ async def _generate_once():
     # A manual Generate press must never recycle a cached legacy direction when
     # APEX has no newly evaluable closed broker candles. Publish a fresh WAIT
     # generation instead; the UI can then clearly show the real-feed warm-up.
-    if not history_received or int(apex_result.get("closed_candles") or 0) == 0:
+    if int(apex_result.get("closed_candles") or 0) == 0:
         generated_at = apex_result.get("generated_at", time.time())
         wait_reason = (
-            "WAIT: Generate did not receive a fresh matching Pocket Option history response. "
-            "Check the authenticated live feed and try Generate again."
-            if not history_received else
-            "WAIT: fresh broker history contained no completed real candles for this market/timeframe. "
-            "Wait for a completed candle and Generate again."
+            "WAIT: no completed real candles are available in the selected market/timeframe live-feed buffer. "
+            "Allow the broker feed to load real history, then Generate again."
         )
         wait_result = {
             "signal": "WAIT", "final_direction": "WAIT", "strategy_direction": "WAIT",
