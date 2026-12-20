@@ -395,7 +395,7 @@ def _persist_live_records(snapshot, gate_reasons=None):
         with _db_lock, sqlite3.connect(SIGNALS_DB) as con:
             if event_key != _last_logged_signal_key:
                 con.execute(
-                    "INSERT OR REPLACE INTO signal_outcomes VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT OR REPLACE INTO signal_outcomes VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (event_key, time.time(), state["asset"], state["timeframe"], latest_ts,
                      state.get("signal", {}).get("signal", "WAIT"),
                      " • ".join(gate_reasons or []),
