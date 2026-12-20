@@ -30,7 +30,11 @@ class CandleBuilder:
   return len(loaded)
 
  def update(self,price,ts=None,volume=0.0):
-  ts=time.time() if ts is None else ts
+  # Pocket Option history/tick payloads may timestamp in milliseconds while
+  # CandleBuilder stores epoch seconds. Normalize here for every caller so
+  # live bars align with drop_forming() and closed-candle evaluation.
+  ts=time.time() if ts is None else float(ts)
+  if ts>10_000_000_000: ts/=1000.0
   bucket=int(ts//self.timeframe)*self.timeframe
   # Broker tick packets can arrive late or out of order. Never append an old
   # timestamp as the newest candle: merge it into its own bucket and preserve
