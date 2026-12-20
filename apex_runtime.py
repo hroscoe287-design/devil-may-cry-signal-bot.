@@ -17,6 +17,17 @@ import pandas as pd
 from apex_indicator import Apex, ApexConfig, ApexModel, drop_forming, train as train_apex, wilson
 
 
+def expire_generated(generated: dict | None, now_ts: float):
+    """Return a safe WAIT view once a generated entry window has elapsed."""
+    if not generated:
+        return None
+    result = dict(generated)
+    if result.get("signal") in ("CALL", "PUT") and float(now_ts) >= float(result.get("valid_until", 0)):
+        result.update(signal="WAIT", score=0, confidence=0, win_probability=None,
+                      probability_label="EXPIRED", reason="expired - press GENERATE", expired=True)
+    return result
+
+
 class ApexRuntime:
     """Owns APEX model lifecycle, fast single-flight evaluation and outcome records."""
 
