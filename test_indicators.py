@@ -62,6 +62,8 @@ class SupremeCandlePredictorTests(unittest.TestCase):
         self.assertIn("vortex_projected_spread", values)
         self.assertIsNotNone(values["williams_r"])
         self.assertIsNotNone(values["bulls_power"])
+        self.assertIsNotNone(values["supreme_roc"])
+        self.assertGreater(values["supreme_components"]["di_persistence"], 0.0)
 
     def test_bearish_candle_sequence_is_detected(self):
         result = calculate(candles_with_final_direction("PUT"), 60)
