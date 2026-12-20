@@ -52,7 +52,7 @@ def load_dataset(db_path):
     y = combined.pop("__target").to_numpy(dtype=int)
     meta = combined[["__candle_ts", "__asset", "__timeframe"]].copy()
     X = combined.drop(columns=["__candle_ts", "__asset", "__timeframe"])
-    X = X.replace([np.inf, -np.inf], np.nan).ffill().fillna(0.0)
+    X = X.replace([np.inf, -np.inf], np.nan).fillna(0.0)
     return X, y, meta
 
 def calibration_table(y_true, probabilities, bins=10):
@@ -84,6 +84,9 @@ def walk_forward(X, y, min_train=100, folds=5):
         for end in starts:
             end = int(end)
             if end <= prior or end >= n:
+                continue
+            if np.unique(y[:end]).size < 2:
+                prior = end
                 continue
             model = factory()
             model.fit(X.iloc[:end], y[:end])
