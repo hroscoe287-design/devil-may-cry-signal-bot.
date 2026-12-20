@@ -914,9 +914,10 @@ function renderApexResponse(r){
  document.getElementById('candleQuality').textContent=r.entry_window||'—';
  document.getElementById('candleQuality').style.color=r.entry_window==='OPEN'?'#4fe08b':'#ffd36a';
  document.getElementById('candleQualityDetail').textContent=(r.entry_age_seconds==null?'Entry age unavailable':'Entry age '+r.entry_age_seconds+' sec')+' • '+(r.closed_candles??0)+' closed candles';
- document.getElementById('diAuthority').textContent=r.legacy_engine?.di_direction||'APEX DIRECTION';
- document.getElementById('diAuthority').style.color=sideColor;
- document.getElementById('diProjection').textContent='APEX primary signal • legacy DI engine is diagnostic only';
+ const legacySide=r.legacy_engine?.di_direction;
+ document.getElementById('diAuthority').textContent=legacySide?(legacySide+' • DI DIAGNOSTIC ONLY'):'NO LEGACY DI READOUT';
+ document.getElementById('diAuthority').style.color='#aeb4c0';
+ document.getElementById('diProjection').textContent='Not an APEX approval or trade signal. APEX decision: '+signal+' • '+(r.reason||'No blocking reason reported.');
  document.getElementById('reason').textContent=r.reason||'';
  document.getElementById('apexEntryPrice').textContent=r.entry_price==null?'—':String(r.entry_price);
  document.getElementById('apexCountdown').textContent=r.valid_for_seconds==null?(r.expiry_seconds==null?'—':r.expiry_seconds+' sec'):r.valid_for_seconds+' sec';
@@ -986,8 +987,14 @@ function renderPersistence(p){
  const parts=p.components||{}; host.innerHTML='<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><strong style="font-size:34px;color:'+color+'">'+mpi+'/100</strong><b style="color:'+color+';font-size:18px">'+label+'</b></div><div style="font-weight:bold;margin:4px 0 8px;color:'+color+'">'+direction+'</div><div class="muted">'+(p.status||'Fresh MPI diagnostic')+' • Recent resolved-setup hit rate: '+regime+'</div><div class="meter"><div class="fill" style="width:'+score+'%;background:'+color+'"></div></div>'+names.map(([label,key])=>'<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #343540"><span>'+label+'</span><b>'+((parts[key]===undefined)?'—':(Number(parts[key])*100).toFixed(0)+'%')+'</b></div>').join('')+'<div class="muted" style="margin-top:8px">MPI take: '+(p.take?'YES':'NO')+' • Persistence gate: '+(p.gate_enabled?'ON':'OFF')+'. MPI is a continuation-strength score, not a win probability.</div>';
 }
 function renderAnalysisChecklist(r){
- const rows=r.analysis_checklist||[];const host=document.getElementById('analysisChecklist');
- if(!rows.length){host.textContent='No checklist data returned. Verify live candle history.';return;}
+ const host=document.getElementById('analysisChecklist');
+ const supplied=Array.isArray(r.analysis_checklist)?r.analysis_checklist:[];
+ const votes=Array.isArray(r.votes)?r.votes:[];
+ const rows=supplied.length?supplied:[
+  {name:'APEX decision gate',status:r.signal==='WAIT'?'BLOCKED':'PASS',direction:r.signal||'WAIT',detail:r.reason||'APEX evaluated the completed broker candles.',points:r.score??0,max_points:100},
+  ...votes.map(v=>({name:v.indicator||'APEX feature',status:v.direction===r.signal&&r.signal!=='WAIT'?'ALIGNED':v.direction==='WAIT'?'WAIT':'CHECK',direction:v.direction||'WAIT',detail:v.detail||'APEX feature vote.',points:v.points??0,max_points:v.max_points??100}))
+ ];
+ if(!rows.length){host.textContent='No APEX checklist or feature-vote details were returned.';return;}
  const summary=r.checklist_summary||{};
  const color=status=>status==='ALIGNED'||status==='PASS'||status==='CONFIRMED'||status==='CLEAR'?'#4fe08b':status==='CHECK'||status==='PROVISIONAL / WAIT'||status==='WAIT'?'#ffd36a':'#a6a8b2';
  host.innerHTML='<div class="muted" style="margin-bottom:9px">'+escapeChecklist(summary.asset||r.asset)+' • '+escapeChecklist(summary.timeframe||r.timeframe)+' • '+rows.length+' checks • '+(summary.aligned||0)+' directional votes</div>'+rows.map(x=>{
