@@ -45,13 +45,20 @@ class DMCSignalEngine:
         return max(low, min(high, float(value)))
 
     def evaluate(self, result, persistence=None):
-        if not result.get("ready"):
+        if not isinstance(result, dict) or not result.get("ready"):
             return {"signal": "WAIT", "score": 0, "confidence": 0,
-                    "win_probability": 50, "reason": result.get("reason", "Waiting for data"),
+                    "win_probability": None, "probability_label": "INSUFFICIENT DATA",
+                    "reason": result.get("reason", "Waiting for data") if isinstance(result, dict) else "Waiting for data",
                     "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
-                    "score_max": self.TOTAL_POINTS, "raw_score": 0, "score_label": "SHAKY", "agreement_total": 23}
-
-        v = result["values"]
+                    "score_max": self.TOTAL_POINTS, "raw_score": 0, "score_label": "SHAKY", "agreement_total": 0}
+        v = result.get("values") or {}
+        if v.get("plus_di") is None or v.get("minus_di") is None:
+            return {"signal": "WAIT", "score": 0, "confidence": 0,
+                    "win_probability": None, "probability_label": "INSUFFICIENT DATA",
+                    "reason": "WAIT: +DI/-DI unavailable; signal withheld",
+                    "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
+                    "score_max": self.TOTAL_POINTS, "raw_score": 0, "score_label": "SHAKY",
+                    "agreement_total": 0, "di_direction": "WAIT"}
         call = put = 0.0
         votes = []
 
@@ -1047,7 +1054,16 @@ class DMCSignalEngine:
 
 
         confidence = round(score)
-        win_probability = max(50, min(85, round(50 + max(0, score - 55) * 0.6))) if signal != "WAIT" else 50
+        outcome_stats = v.get("outcome_stats") or {}
+        bucket = ("50-59" if 50 <= score < 60 else "60-69" if score < 70 else
+                  "70-79" if score < 80 else "80-89" if score < 90 else
+                  "90-100" if score <= 100 else None)
+        bucket_stats = (outcome_stats.get("buckets") or {}).get(bucket, {}) if bucket else {}
+        bucket_count = int(bucket_stats.get("count") or 0)
+        win_probability = (round(float(bucket_stats.get("hit_rate")) * 100.0, 1)
+                           if bucket_count >= 100 and bucket_stats.get("hit_rate") is not None else None)
+        probability_label = (f"HISTORICAL • {bucket_count} RESOLVED • SCORE {bucket}"
+                             if win_probability is not None else "INSUFFICIENT DATA")
         return {
             "signal": signal, "setup_stage": setup_stage,
             "di_direction": di_side, "di_direction_basis": di_direction_basis, "di_reversal_pressure_side": di_reversal_pressure_side, "di_spread": spread_now,
@@ -1070,7 +1086,7 @@ class DMCSignalEngine:
                             "GREAT" if score >= 75 else "GOOD" if score >= 70 else "SHAKY"),
             "raw_score": raw_score, "score_max": self.TOTAL_POINTS,
             "win_probability": win_probability,
-            "probability_label": "UNCALIBRATED MODEL ESTIMATE",
+            "probability_label": probability_label,
             "call_score": round(call * 100.0 / self.TOTAL_POINTS, 1), "put_score": round(put * 100.0 / self.TOTAL_POINTS, 1),
             "raw_call_score": round(call, 1), "raw_put_score": round(put, 1),
             "score_threshold": signal_threshold, "early_prediction": bool(early_prediction and side == supreme_side and side != di_side),
