@@ -42,6 +42,7 @@ def load_dataset(db_path):
         part = parsed.iloc[:-2].copy()
         part["__target"] = (closes[2:] > opens[1:-1]).astype(int)
         part["__candle_ts"] = group["candle_ts"].iloc[:-2].to_numpy()
+        part["__target_end_ts"] = group["candle_ts"].iloc[2:].to_numpy()
         part["__asset"] = group["asset"].iloc[:-2].to_numpy()
         part["__timeframe"] = group["timeframe"].iloc[:-2].to_numpy()
         datasets.append(part)
@@ -50,8 +51,8 @@ def load_dataset(db_path):
     combined = pd.concat(datasets, ignore_index=True).sort_values(
         ["__candle_ts", "__asset", "__timeframe"]).reset_index(drop=True)
     y = combined.pop("__target").to_numpy(dtype=int)
-    meta = combined[["__candle_ts", "__asset", "__timeframe"]].copy()
-    X = combined.drop(columns=["__candle_ts", "__asset", "__timeframe"])
+    meta = combined[["__candle_ts", "__target_end_ts", "__asset", "__timeframe"]].copy()
+    X = combined.drop(columns=["__candle_ts", "__target_end_ts", "__asset", "__timeframe"])
     X = X.replace([np.inf, -np.inf], np.nan).fillna(0.0)
     return X, y, meta
 
@@ -69,9 +70,15 @@ def calibration_table(y_true, probabilities, bins=10):
     return rows
 
 
-def walk_forward(X, y, min_train=100, folds=5):
-    n = len(y)
-    starts = np.linspace(min_train, n, folds+1, dtype=int)[1:]
+def walk_forward(X, y, meta, min_train=100, folds=5):
+    # Split by candle timestamp, not row number. Purge training examples whose
+    # i+2 outcome would not yet be known at the start of the test fold.
+    unique_times = np.sort(meta["__candle_ts"].unique())
+    if len(unique_times) < 4:
+        raise ValueError("Not enough distinct candle timestamps for walk-forward validation")
+    boundaries = np.linspace(max(1, len(unique_times)//3), len(unique_times),
+                             folds+1, dtype=int)
+    boundaries = np.unique(boundaries)
     models = {
         "logistic_regression": lambda: LogisticRegression(max_iter=2000, class_weight=None),
         "gradient_boosting": lambda: GradientBoostingClassifier(
@@ -80,38 +87,42 @@ def walk_forward(X, y, min_train=100, folds=5):
     results = {}
     for name, factory in models.items():
         actual, probs = [], []
-        prior = 0
-        for end in starts:
-            end = int(end)
-            if end <= prior or end >= n:
+        for fold in range(len(boundaries)-1):
+            start_pos, stop_pos = int(boundaries[fold]), int(boundaries[fold+1])
+            if start_pos >= len(unique_times):
                 continue
-            if np.unique(y[:end]).size < 2:
-                prior = end
+            start_time = unique_times[start_pos]
+            stop_time = unique_times[stop_pos] if stop_pos < len(unique_times) else np.inf
+            train_mask = meta["__target_end_ts"].to_numpy() < start_time
+            test_mask = ((meta["__candle_ts"].to_numpy() >= start_time) &
+                         (meta["__candle_ts"].to_numpy() < stop_time))
+            if int(train_mask.sum()) < min_train or not test_mask.any():
+                continue
+            if np.unique(y[train_mask]).size < 2:
                 continue
             model = factory()
-            model.fit(X.iloc[:end], y[:end])
-            p = model.predict_proba(X.iloc[end:min(n, end + max(1, (n-min_train)//folds))])[:, 1]
-            stop = min(n, end + len(p))
+            model.fit(X.loc[train_mask], y[train_mask])
+            p = model.predict_proba(X.loc[test_mask])[:, 1]
             probs.extend(p.tolist())
-            actual.extend(y[end:stop].tolist())
-            prior = stop
+            actual.extend(y[test_mask].tolist())
         if not actual:
-            raise ValueError("Not enough rows for walk-forward validation")
+            raise ValueError("Not enough resolved candle history for purged walk-forward validation")
         yt, pp = np.asarray(actual), np.asarray(probs)
         final_model = factory()
         final_model.fit(X, y)
+        accuracy = float(accuracy_score(yt, pp >= 0.5))
         results[name] = {
             "samples": len(yt),
-            "accuracy": round(float(accuracy_score(yt, pp >= 0.5)), 4),
+            "accuracy": round(accuracy, 4),
             "break_even_reference": 0.541,
-            "accuracy_minus_54_1pp": round(float(accuracy_score(yt, pp >= 0.5)-0.541), 4),
+            "accuracy_minus_54_1pp": round(accuracy-0.541, 4),
             "brier_score": round(float(brier_score_loss(yt, pp)), 4),
             "calibration": calibration_table(yt, pp),
             "final_offline_fit_rows": int(len(y)),
             "final_model_saved": False,
+            "validation": "CHRONOLOGICAL • PURGED UNTIL i+2 LABEL IS KNOWN",
         }
     return results
-
 
 def main():
     parser = argparse.ArgumentParser()
@@ -122,7 +133,7 @@ def main():
     X, y, _ = load_dataset(args.db)
     if len(y) <= args.min_train:
         sys.exit(f"Need more than {args.min_train} labeled candles; found {len(y)}")
-    results = walk_forward(X, y, args.min_train, args.folds)
+    results = walk_forward(X, y, meta, args.min_train, args.folds)
     print(json.dumps({"dataset_rows": len(y), "features": list(X.columns),
                       "walk_forward": results,
                       "live_signal_integration": "DISABLED"}, indent=2))
