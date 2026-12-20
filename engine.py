@@ -948,20 +948,25 @@ class DMCSignalEngine:
         else:
             setup_stage = "X WEAKENING / WAIT"
 
-        # FINAL JUDGMENT: count each active indicator's directional vote.
-        # The consensus score is the share of active indicators backing the winner.
-        # Weighted points remain visible as a separate strength measure and break ties.
-        call_votes = sum(1 for vote in votes if vote["direction"] == "CALL")
-        put_votes = sum(1 for vote in votes if vote["direction"] == "PUT")
-        active_votes = call_votes + put_votes
-        # Keep the final CALL/PUT winner tied to the signed DI gap.
-        # Indicator votes determine agreement/strength; they cannot reverse DI.
+        # FINAL JUDGMENT: every configured vote stays in the denominator,
+        # including WAIT/abstentions. A directional vote agrees only when it
+        # earns at least 25% of its own maximum points in the DI-led direction.
         side = di_side
+        qualifying_votes = [
+            vote for vote in votes
+            if vote["direction"] in ("CALL", "PUT")
+            and vote["max_points"] > 0
+            and vote["points"] >= 0.25 * vote["max_points"]
+        ]
+        call_votes = sum(1 for vote in qualifying_votes if vote["direction"] == "CALL")
+        put_votes = sum(1 for vote in qualifying_votes if vote["direction"] == "PUT")
+        denominator_votes = len(votes)
         aligned = call_votes if side == "CALL" else put_votes if side == "PUT" else 0
+        active_votes = len(qualifying_votes)
         raw_score = round(max(call, put), 1)
         weighted_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS) * 100.0 / self.TOTAL_POINTS, 1)
-        score = round(aligned * 100.0 / active_votes, 1) if active_votes > 0 and side != "WAIT" else 0.0
-        wait_votes = len(votes) - active_votes
+        score = round(aligned * 100.0 / denominator_votes, 1) if denominator_votes > 0 and side != "WAIT" else 0.0
+        wait_votes = sum(1 for vote in votes if vote["direction"] == "WAIT")
         vote_margin = round(abs(call - put), 1)
 
         # Future Sight conflict check: a directional judgment is not cleared when
@@ -1070,8 +1075,11 @@ class DMCSignalEngine:
             "score_threshold": signal_threshold, "early_prediction": bool(early_prediction and side == supreme_side and side != di_side),
             "directional_margin": vote_margin,
             "call_raw_points": round(call, 1), "put_raw_points": round(put, 1),
-            "vote_method": "ACTIVE_DIRECTIONAL_CONSENSUS",
-            "agreement_count": aligned, "agreement_total": active_votes,
+            "vote_method": "25_PERCENT_QUALIFIED_ALL_VOTES_IN_DENOMINATOR",
+            "agreement_count": aligned, "agreement_total": denominator_votes,
+            "qualifying_directional_votes": active_votes,
+            "consensus_denominator": denominator_votes,
+            "vote_agreement_minimum_points_ratio": 0.25,
             "scored_vote_total": len(votes), "wait_vote_count": wait_votes,
             "call_agreement_count": call_votes, "put_agreement_count": put_votes,
             "active_directional_votes": active_votes,
