@@ -213,6 +213,13 @@ def request_refresh():
         refresh_event.set()
 
 def on_history(items):
+    on_history_asset(state["asset"], TIMEFRAMES[state["timeframe"]], items)
+
+def on_history_asset(asset, period, items):
+    if str(asset or "").lower() != str(state["asset"]).lower():
+        return
+    if int(period or 0) != TIMEFRAMES[state["timeframe"]]:
+        return
     loaded = builder.load_candles(items)
     di_fractal_builder.load_candles(items)
     if loaded:
@@ -226,8 +233,17 @@ def on_tick(asset, price, ts):
         return
     state["price"] = price
     state["last_tick"] = time.time()
+    state["market_ts"] = float(ts or 0)
     builder.update(price, ts)
     di_fractal_builder.update(price, ts)
+    seconds = TIMEFRAMES[state["timeframe"]]
+    for candle in builder.snapshot():
+        if int(candle.get("ts", 0)) + seconds <= float(ts or 0):
+            outcomes.save_candle(state["asset"], state["timeframe"], candle)
+    try:
+        outcomes.resolve_due(state["asset"], price)
+    except Exception:
+        logging.getLogger("dmc.outcomes").exception("Could not resolve due signal outcomes")
     request_refresh()
 
 def evaluate_persistence(snapshot=None):
@@ -239,7 +255,7 @@ def evaluate_persistence(snapshot=None):
     # This prevents a broker timestamp/timeframe offset from silently feeding
     # an empty frame (which made every MPI component display 0%).
     seconds = TIMEFRAMES[state["timeframe"]]
-    now_bucket = int(time.time() // seconds) * seconds
+    now_bucket = int((state.get("market_ts") or 0) // seconds) * seconds
     closed = [x for x in snapshot
               if int(x.get("ts", 0)) + seconds <= now_bucket]
     if not closed and len(snapshot) > 1:
@@ -292,7 +308,7 @@ def evaluate_persistence(snapshot=None):
 def _evaluate_di_fractal_ai_uncached(snapshot):
     global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status
     seconds = TIMEFRAMES[state["timeframe"]]
-    now_bucket = int(time.time() // seconds) * seconds
+    now_bucket = int((state.get("market_ts") or 0) // seconds) * seconds
     closed = [x for x in snapshot if int(x.get("ts", 0)) + seconds <= now_bucket]
     if not closed and len(snapshot) > 1:
         closed = snapshot[:-1]
@@ -374,7 +390,7 @@ _di_fractal_cache_value = None
 def evaluate_di_fractal_ai(snapshot):
     global _di_fractal_cache_key, _di_fractal_cache_value
     seconds = TIMEFRAMES[state["timeframe"]]
-    now_bucket = int(time.time() // seconds) * seconds
+    now_bucket = int((state.get("market_ts") or 0) // seconds) * seconds
     closed = [x for x in snapshot if int(x.get("ts", 0)) + seconds <= now_bucket]
     if not closed and len(snapshot) > 1:
         closed = snapshot[:-1]
