@@ -58,8 +58,7 @@ def to_frame(candles):
         d["ts"] = pd.to_numeric(d["ts"], errors="coerce")
         d = d.sort_values("ts").drop_duplicates("ts", keep="last")
     d = d.dropna(subset=["open", "high", "low", "close"])
-    d = d[(d.close > 0) & (d.high >= d[["open","close","low"]].max(axis=1))
-          & (d.low <= d[["open","close","high"]].min(axis=1))]
+    d = d[d["close"] > 0]
     return d.reset_index(drop=True)
 
 def drop_forming(candles, tf_seconds, now_ts):
@@ -69,14 +68,19 @@ def _kama(x, er, fast=2, slow=30):
     fs, ss = 2/(fast+1), 2/(slow+1)
     out = np.full(len(x), np.nan)
     prev = np.nan
+    started = False
     for i in range(len(x)):
-        if not np.isfinite(x[i]) or not np.isfinite(er[i]):
+        if np.isnan(x[i]):
             continue
-        if not np.isfinite(prev):
-            prev = x[i]
-        else:
-            sc = (er[i]*(fs-ss)+ss)**2
-            prev += sc*(x[i]-prev)
+        if not started:
+            if np.isnan(er[i]):
+                continue
+            prev, started = x[i], True
+            out[i] = prev
+            continue
+        e = 0.0 if np.isnan(er[i]) else er[i]
+        sc = (e * (fs - ss) + ss) ** 2
+        prev = prev + sc * (x[i] - prev)
         out[i] = prev
     return out
 
@@ -211,20 +215,60 @@ def walk_forward(df,cfg,min_train=1500,test_size=500,l2=5.0):
     if not out: raise ValueError("not enough data for purged walk-forward validation")
     return pd.DataFrame(out)
 
-def train(df,cfg,l2=5.0,min_train=1500,test_size=500):
-    pred=walk_forward(df,cfg,min_train,test_size,l2)
-    pred=pred[(pred.vol_pct>=cfg.min_vol_pct)&(pred.vol_pct<=cfg.max_vol_pct)]
-    threshold=cfg.breakeven+cfg.margin
-    sidep=np.maximum(pred.p,1-pred.p); win=np.where(pred.p>=.5,pred.y==1,pred.y==0)
-    sel=sidep>=threshold; n=int(sel.sum()); k=int(win[sel].sum())
-    lo,hi=wilson(k,n); wr=k/n if n else float("nan")
-    validated=bool(n>=200 and np.isfinite(lo) and lo>cfg.breakeven)
-    f,X,y,valid=build_dataset(df,cfg); ok=valid&y.notna()
-    model=fit_model(X.loc[ok],y.loc[ok],cfg,l2)
-    model.validation={"validated":validated,"wf_trades":n,"wf_win_pct":round(100*wr,2) if n else None,
-      "wf_ci95_low_pct":round(100*lo,2) if n else None,"wf_ci95_high_pct":round(100*hi,2) if n else None,
-      "breakeven_pct":round(100*cfg.breakeven,2),"margin":cfg.margin}
-    return model,model.validation
+def p_value_vs(p_hat, n, p0):
+    if n == 0:
+        return float("nan")
+    z = (p_hat - p0) / math.sqrt(p0 * (1 - p0) / n)
+    return 0.5 * math.erfc(z / math.sqrt(2))
+
+
+def summarize(pred, cfg, mins=None):
+    be = cfg.breakeven
+    p = pred["p"].to_numpy()
+    side_p = np.maximum(p, 1 - p)
+    win = np.where(p >= 0.5, pred["y"].to_numpy() == 1, pred["y"].to_numpy() == 0)
+    rows = []
+    for minimum in (mins or [0.50, 0.52, 0.54, round(be, 4),
+                              round(be + cfg.margin, 4), 0.58, 0.60]):
+        selected = side_p >= minimum
+        n = int(selected.sum())
+        k = int(win[selected].sum())
+        wr = k / n if n else float("nan")
+        lo, hi = wilson(k, n)
+        rows.append({"min_side_prob": minimum, "trades": n,
+            "coverage_%": round(100 * n / max(1, len(p)), 1),
+            "win_%": round(100 * wr, 2) if n else None,
+            "ci95_low_%": round(100 * lo, 2) if n else None,
+            "ci95_high_%": round(100 * hi, 2) if n else None,
+            "EV_per_$1": round(wr * cfg.payout - (1 - wr), 4) if n else None,
+            "EV_low_per_$1": round(lo * cfg.payout - (1 - lo), 4) if n else None,
+            "p_vs_breakeven": round(p_value_vs(wr, n, be), 4) if n else None})
+    return pd.DataFrame(rows)
+
+
+def calibration_table(pred, bins=(0, .44, .47, .49, .51, .53, .56, 1)):
+    bucket = pd.cut(pred["p"], bins=list(bins), include_lowest=True)
+    grouped = pred.groupby(bucket, observed=True).agg(
+        n=("y", "size"), mean_p=("p", "mean"), actual_up=("y", "mean"))
+    return grouped.round(4)
+
+
+def train(df, cfg, l2=5.0, min_train=1500, test_size=500):
+    pred = walk_forward(df, cfg, min_train, test_size, l2)
+    pred = pred[(pred["vol_pct"] >= cfg.min_vol_pct) & (pred["vol_pct"] <= cfg.max_vol_pct)]
+    table = summarize(pred, cfg)
+    threshold = round(cfg.breakeven + cfg.margin, 4)
+    chosen = table[table["min_side_prob"] == threshold]
+    row = chosen.iloc[0] if len(chosen) else table.iloc[0]
+    validated = bool(row["trades"] >= 200 and row["ci95_low_%"] is not None
+                     and row["ci95_low_%"] / 100.0 > cfg.breakeven)
+    f, X, y, valid = build_dataset(df, cfg)
+    ok = (valid & y.notna()).to_numpy()
+    model = fit_model(X.loc[ok], y.loc[ok], cfg, l2)
+    model.validation = {"validated": validated, "wf_trades": int(row["trades"]),
+        "wf_win_pct": row["win_%"], "wf_ci95_low_pct": row["ci95_low_%"],
+        "breakeven_pct": round(100 * cfg.breakeven, 2), "margin": cfg.margin}
+    return model, table, calibration_table(pred)
 
 class Apex:
     LOOKBACK=800
