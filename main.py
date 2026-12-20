@@ -758,6 +758,7 @@ async def generate():
         apex_raw_strength = max(0.0, min(100.0, float(apex_result.get("score") or 0.0)))
     except (TypeError, ValueError):
         apex_raw_strength = 0.0
+    APEX_MIN_DIRECTIONAL_STRENGTH = 35.0  # retained for API/UI diagnostics
 
     strategy_call = float(primary.get("raw_call_score") or 0.0)
     strategy_put = float(primary.get("raw_put_score") or 0.0)
