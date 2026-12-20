@@ -147,39 +147,41 @@ class ApexRuntime:
             return len(pending)
 
     async def generate(self, candles, now_ts: float, entry_price: float | None,
-                       asset: str, timeframe: str, legacy_engine=None, diagnostics=None):
+                       asset: str, timeframe: str, legacy_engine=None, diagnostics=None, record_signal=True):
         async with self._generate_lock:
             if self._generate_task is None or self._generate_task.done():
                 self._generation_id += 1
                 gid = self._generation_id
+                apex_snapshot, cfg_snapshot = self.apex, replace(self.cfg)
                 self._generate_task = asyncio.create_task(self._run_generate(
-                    candles, now_ts, entry_price, asset, timeframe, gid, legacy_engine, diagnostics))
+                    candles, now_ts, entry_price, asset, timeframe, gid, apex_snapshot, cfg_snapshot,
+                    legacy_engine, diagnostics, record_signal))
             task = self._generate_task
         return await asyncio.shield(task)
 
     async def _run_generate(self, candles, now_ts, entry_price, asset, timeframe, gid,
-                            legacy_engine=None, diagnostics=None):
+                            apex_snapshot, cfg_snapshot, legacy_engine=None, diagnostics=None, record_signal=True):
         started = time.perf_counter()
-        closed = drop_forming(candles, self.cfg.tf_seconds, now_ts)
+        closed = drop_forming(candles, cfg_snapshot.tf_seconds, now_ts)
         # The expensive pandas/NumPy work runs outside the asyncio event loop.
-        out = await asyncio.to_thread(self.apex.evaluate, closed, now_ts=now_ts)
+        out = await asyncio.to_thread(apex_snapshot.evaluate, closed, now_ts=now_ts)
         generated_at = time.time()
         out.update({
             "generation_id": gid, "generated_at": generated_at, "broker_now_ts": float(now_ts),
-            "entry_price": entry_price, "valid_until": float(now_ts) + self.cfg.tf_seconds,
-            "valid_until_wall": generated_at + self.cfg.tf_seconds,
+            "entry_price": entry_price, "valid_until": float(now_ts) + cfg_snapshot.tf_seconds,
+            "valid_until_wall": generated_at + cfg_snapshot.tf_seconds,
             "compute_ms": round((time.perf_counter() - started) * 1000.0, 3),
             "asset": asset, "timeframe": timeframe,
             "entry_age_seconds": out.get("entry_age_seconds"),
             "entry_window": out.get("entry_window", "UNKNOWN"),
-            "expiry_seconds": self.cfg.expiry_bars * self.cfg.tf_seconds,
+            "expiry_seconds": cfg_snapshot.expiry_bars * cfg_snapshot.tf_seconds,
             "closed_candles": len(closed), "automatic_execution": False, "mode": "SIGNAL_ONLY",
         })
         if legacy_engine is not None:
             out["legacy_engine"] = legacy_engine
         if diagnostics is not None:
             out["background_diagnostics"] = diagnostics
-        if out.get("signal") in ("CALL", "PUT") and entry_price is not None:
+        if record_signal and out.get("signal") in ("CALL", "PUT") and entry_price is not None:
             p_side = out.get("win_probability")
             p = (float(p_side) / 100.0) if p_side is not None else None
             validated = bool(out.get("validated", False))
