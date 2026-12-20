@@ -867,9 +867,10 @@ async function load(){
 async function apply(){
  const r=await fetchJson('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset:document.getElementById('market').value,timeframe:document.getElementById('tf').value})},10000);
  if(r.ok!==true){alert(r.error||'Could not apply selection');return}
+ activeGenerated=false;
  document.getElementById('result').textContent='Loading selected market history…';
 }
-let generating=false;
+let generating=false,activeGenerated=false;
 async function generate(){
  if(generating)return;
  generating=true;
@@ -879,10 +880,79 @@ async function generate(){
   const r=await fetchJson('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}},10000);
   if(!r||typeof r!=='object'||r.detail)throw new Error(r?.detail||'Invalid APEX response');
   renderApexResponse(r);
+  activeGenerated=true;
   document.getElementById('result').textContent='APEX generation #'+(r.generation_id??'—')+' • '+(r.closed_candles??0)+' closed real candles • '+(r.compute_ms??'—')+' ms • '+(r.engine_mode||'apex').toUpperCase()+' • signal-only';
  }catch(e){document.getElementById('result').textContent='Could not generate: '+e.message;}
  finally{generating=false;b.disabled=false;b.textContent='⚔ GENERATE SIGNAL';}
 }
+
+function renderApexResponse(r){
+ if(!r||typeof r!=='object')return;
+ activeGenerated=true;
+ const signal=['CALL','PUT'].includes(r.signal)?r.signal:'WAIT';
+ const score=Math.max(0,Math.min(100,Number(r.score)||0));
+ const sideColor=signal==='CALL'?'#4fe08b':signal==='PUT'?'#ff5964':'#ffd36a';
+ const sig=document.getElementById('sig');
+ sig.textContent=signal==='CALL'?'CALL':signal==='PUT'?'PUT':'WAIT';
+ sig.className='signal '+(signal==='CALL'?'up':signal==='PUT'?'down':'wait');
+ document.getElementById('overallJudgment').textContent=score.toFixed(score%1?1:0)+' '+signal;
+ document.getElementById('overallJudgment').style.color=sideColor;
+ document.getElementById('overallDetail').textContent=(r.asset||'')+' • '+(r.timeframe||'')+' • '+(r.closed_candles??0)+' closed real candles • APEX primary engine';
+ document.getElementById('confidence').textContent=score.toFixed(score%1?1:0)+' / 100';
+ document.getElementById('scoreLabel').textContent=r.validated?'WALK-FORWARD VALIDATED':r.calibrated?'CALIBRATED • NOT VALIDATED':'UNCALIBRATED';
+ document.getElementById('scoreLabel').style.color=r.validated?'#4fe08b':r.calibrated?'#ffd36a':'#ff5964';
+ const probability=r.win_probability==null?null:Number(r.win_probability);
+ document.getElementById('winProbability').textContent=probability==null||!Number.isFinite(probability)?'—%':probability.toFixed(1)+'%';
+ document.getElementById('probMeter').style.width=probability==null? '0%':Math.max(0,Math.min(100,probability))+'%';
+ document.getElementById('probLabel').textContent=r.probability_label||'UNCALIBRATED — NO PROBABILITY';
+ document.getElementById('probLabel').style.color=r.validated?'#4fe08b':'#ffd36a';
+ document.getElementById('meter').style.width=score+'%';
+ document.getElementById('duration').textContent=r.expiry_seconds==null?'WAIT':r.expiry_seconds+' sec';
+ document.getElementById('momentumState').textContent=(r.indicators?.regime||'APEX')+' • '+(r.entry_window||'ENTRY WINDOW UNKNOWN');
+ document.getElementById('fakeoutRisk').textContent='APEX FILTER';
+ document.getElementById('fakeoutWarning').textContent=r.reason||'No directional edge; APEX abstains.';
+ document.getElementById('candleQuality').textContent=r.entry_window||'—';
+ document.getElementById('candleQuality').style.color=r.entry_window==='OPEN'?'#4fe08b':'#ffd36a';
+ document.getElementById('candleQualityDetail').textContent=(r.entry_age_seconds==null?'Entry age unavailable':'Entry age '+r.entry_age_seconds+' sec')+' • '+(r.closed_candles??0)+' closed candles';
+ document.getElementById('diAuthority').textContent=r.legacy_engine?.di_direction||'APEX DIRECTION';
+ document.getElementById('diAuthority').style.color=sideColor;
+ document.getElementById('diProjection').textContent='APEX primary signal • legacy DI engine is diagnostic only';
+ document.getElementById('reason').textContent=r.reason||'';
+ document.getElementById('apexEntryPrice').textContent=r.entry_price==null?'—':String(r.entry_price);
+ document.getElementById('apexCountdown').textContent=r.valid_for_seconds==null?(r.expiry_seconds==null?'—':r.expiry_seconds+' sec'):r.valid_for_seconds+' sec';
+ document.getElementById('apexTiming').textContent='Expiry '+(r.expiry_seconds??'—')+'s • entry age '+(r.entry_age_seconds??'—')+'s • entry window '+(r.entry_window||'—')+' • compute '+(r.compute_ms??'—')+' ms';
+ document.getElementById('apexExpiryWarning').textContent=r.entry_window==='LATE'?'LATE ENTRY — wait for the next completed candle.':r.entry_window==='OPEN'?'Entry window open; verify the live quote before acting.':'Signal-only analysis; no order is placed.';
+ const votes=Array.isArray(r.votes)?r.votes:[];
+ document.getElementById('indicators').innerHTML=votes.length?votes.map(v=>'<div class="metric"><b>'+escapeChecklist(v.indicator||'APEX vote')+'</b><strong style="font-size:20px;color:'+(v.direction==='CALL'?'#4fe08b':v.direction==='PUT'?'#ff5964':'#ffd36a')+'">'+escapeChecklist(v.direction||'WAIT')+'</strong><span class="muted">'+escapeChecklist(v.points??0)+' / '+escapeChecklist(v.max_points??100)+' • '+escapeChecklist(v.detail||'')+'</span></div>').join(''):'<div class="muted">APEX feature votes will appear after a valid candle evaluation.</div>';
+ document.getElementById('scoreBreakdown').textContent='APEX score '+score.toFixed(1)+'/100 • '+(r.calibrated?'calibrated':'uncalibrated')+' • '+(r.validated?'walk-forward validated':'not walk-forward validated')+' • WAIT is retained when edge or data quality is insufficient.';
+ const info=r.indicators||{};
+ document.getElementById('apexDiagnostics').textContent='Background diagnostics age '+(r.background_diagnostics?.age_seconds??'—')+' sec • regime '+(info.regime||'—')+' • variance ratio '+(info.variance_ratio??'—')+' • volatility percentile '+(info.vol_percentile??'—');
+ if(r.background_diagnostics?.advanced_features)renderAdvancedFeatures(r.background_diagnostics.advanced_features);
+ if(r.background_diagnostics?.persistence)renderPersistence(r.background_diagnostics.persistence);
+ if(r.background_diagnostics?.future_sight)renderFutureSight(r.background_diagnostics.future_sight);
+ renderAnalysisChecklist(r);
+ document.getElementById('legacyDiagnostic').textContent=JSON.stringify(r.legacy_engine||{},null,2);
+}
+async function refreshApexStatus(){
+ try{
+  const s=await fetchJson('/api/apex/status',{},7000);
+  const v=s.validation||{};
+  document.getElementById('apexTrainingStatus').textContent='Model status: '+(s.status|| (s.model_loaded?'LOADED':'UNCALIBRATED'))+' • '+(s.n_candles??0)+' stored candles'+(s.running?' • training in progress':'')+(s.error?' • '+s.error:'')+(v.validated?' • walk-forward validated':' • not validated');
+ }catch(e){
+  document.getElementById('apexTrainingStatus').textContent='Model status unavailable • '+e.message;
+ }
+}
+async function trainApex(){
+ const button=document.getElementById('trainApex');
+ button.disabled=true;button.textContent='TRAINING APEX…';
+ try{
+  const r=await fetchJson('/api/apex/train',{method:'POST',headers:{'Content-Type':'application/json'}},10000);
+  document.getElementById('apexTrainingStatus').textContent=(r.status|| (r.started?'TRAINING STARTED':'TRAINING'))+(r.n_candles==null?'':' • '+r.n_candles+' candles')+(r.error?' • '+r.error:'');
+  await refreshApexStatus();
+ }catch(e){document.getElementById('apexTrainingStatus').textContent='Training request failed • '+e.message;}
+ finally{button.disabled=false;button.textContent='TRAIN APEX ON MY CANDLES';}
+}
+
 function escapeChecklist(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 
 function renderFutureSight(fs){
