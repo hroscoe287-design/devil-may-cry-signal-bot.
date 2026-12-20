@@ -398,12 +398,22 @@ def selftest():
     sample = Apex(cfg).evaluate(candles.to_dict("records"))
     print("closed-candle evaluation:", "PASS" if sample.get("apex") else "FAIL",
           "|", sample.get("signal"), "|", sample.get("reason", ""))
+    # The production runtime minimum is the actual feature lookback: 61 bars
+    # provide 60 returns for the variance-ratio window. A 60-bar sample must
+    # remain in warm-up; 61 completed bars must reach feature evaluation.
+    min_cfg = ApexConfig.for_timeframe(10, min_history=61)
+    sample_61 = Apex(min_cfg).evaluate(candles.iloc[:61].to_dict("records"))
+    sample_60 = Apex(min_cfg).evaluate(candles.iloc[:60].to_dict("records"))
+    min_history_ready = bool(sample_61.get("apex")) and "WARM-UP" in sample_60.get("reason", "")
+    print("61-candle minimum lookback:", "PASS" if min_history_ready else "FAIL",
+          "| 61:", sample_61.get("reason", sample_61.get("signal")),
+          "| 60:", sample_60.get("reason", ""))
     # The in-progress bucket is excluded; a candle is closed only after its full interval.
     last_ts = float(candles.iloc[-1]["ts"])
     closed = drop_forming(candles.to_dict("records"), 10, last_ts + 9)
     forming_removed = len(closed) == len(candles) - 1
     print("drop_forming:", "PASS" if forming_removed else "FAIL")
-    passed = causal and bool(sample.get("apex")) and forming_removed
+    passed = causal and bool(sample.get("apex")) and min_history_ready and forming_removed
     print("\\nSELFTEST", "PASSED" if passed else "FAILED")
     return 0 if passed else 1
 
