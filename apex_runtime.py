@@ -165,6 +165,10 @@ class ApexRuntime:
         closed = drop_forming(candles, cfg_snapshot.tf_seconds, now_ts)
         # The expensive pandas/NumPy work runs outside the asyncio event loop.
         out = await asyncio.to_thread(apex_snapshot.evaluate, closed, now_ts=now_ts)
+        if out.get("signal") in ("CALL", "PUT") and entry_price is None:
+            out.update(signal="WAIT", score=0, confidence=0, win_probability=None,
+                       probability_label="NO LIVE ENTRY PRICE",
+                       reason="WAIT: no current real broker tick price; waiting for a live quote")
         generated_at = time.time()
         out.update({
             "generation_id": gid, "generated_at": generated_at, "broker_now_ts": float(now_ts),
@@ -181,7 +185,7 @@ class ApexRuntime:
             out["legacy_engine"] = legacy_engine
         if diagnostics is not None:
             out["background_diagnostics"] = diagnostics
-        if record_signal and out.get("signal") in ("CALL", "PUT") and entry_price is not None:
+        if record_signal and out.get("signal") in ("CALL", "PUT"):
             p_side = out.get("win_probability")
             p = (float(p_side) / 100.0) if p_side is not None else None
             validated = bool(out.get("validated", False))
