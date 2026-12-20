@@ -546,16 +546,23 @@ async def health():
         "automatic_execution": False, "mode": "SIGNAL_ONLY",
     }
 
+@app.get("/api/stats")
+async def api_stats(asset: str = None, timeframe: str = None):
+    return outcomes.stats_by_bucket(asset, timeframe)
+
 @app.get("/api/state")
 async def api_state():
     return {
         **state, "candles": builder.snapshot()[-120:],
         "automatic_execution": False, "mode": "SIGNAL_ONLY",
         "feed_connected": bool(feed and feed.connected),
+        "authenticated": bool(feed and feed.authenticated),
     }
 
 @app.post("/api/generate")
-async def generate():
+async def generate(request: Request):
+    if not _authorized(request):
+        raise HTTPException(status_code=401, detail="Unauthorized")
     global generate_sequence
     generate_sequence += 1
     request_id = generate_sequence
@@ -598,7 +605,7 @@ async def generate():
         points = vote.get("points", 0)
         checklist.append({
             "name": vote.get("indicator", "Indicator"),
-            "status": "ALIGNED" if direction in ("CALL", "PUT") and points > 0 else "NO VOTE",
+            "status": "ALIGNED" if direction in ("CALL", "PUT") and points >= float(vote.get("max_points") or 0) * DMCSignalEngine.COUNT_MIN_FRACTION else "NO VOTE",
             "direction": direction, "points": points,
             "max_points": vote.get("max_points", 0),
             "detail": vote.get("detail", ""),
@@ -658,6 +665,8 @@ async def api_timeframes():
 
 @app.post("/api/config")
 async def config(request: Request):
+    if not _authorized(request):
+        raise HTTPException(status_code=401, detail="Unauthorized")
     body = await request.json()
     asset = body.get("asset", state["asset"])
     tf = body.get("timeframe", state["timeframe"])
@@ -843,7 +852,7 @@ function renderSignal(s){
  const rank=s.score_label||(c>=90?'DEVIL TRIGGER':c>=80?'EXCELLENT':c>=75?'GREAT':c>=70?'GOOD':'SHAKY');
  const rankEl=document.getElementById('scoreLabel');rankEl.textContent=(s.agreement_label?s.agreement_label+' • ':'')+rank;
  rankEl.style.color=(s.agreement_count>=7)?'#22c55e':(s.agreement_count===6)?'#60a5fa':(s.agreement_count===5)?'#eab308':'#ff5964';
- const p=Number.isFinite(Number(s.win_probability))?Number(s.win_probability):null;document.getElementById('winProbability').textContent=p===null?'—%':p+'%';document.getElementById('probMeter').style.width=(p===null?0:p)+'%';document.getElementById('probLabel').textContent=s.probability_label||'Model estimate — not historically calibrated';
+ const p=s.win_probability==null?null:(Number.isFinite(Number(s.win_probability))?Number(s.win_probability):null);document.getElementById('winProbability').textContent=p===null?'—':p+'%';document.getElementById('probMeter').style.width=(p===null?0:p)+'%';document.getElementById('probLabel').textContent=s.probability_label||'Model estimate — not historically calibrated';
  document.getElementById('meter').style.width=c+'%';
  document.getElementById('duration').textContent=s.recommended_duration_seconds==null?'WAIT':s.recommended_duration_seconds+' sec';
  document.getElementById('momentumState').textContent=(s.momentum_state||'—').replaceAll('_',' ');
