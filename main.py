@@ -511,7 +511,7 @@ def _refresh_unlocked():
         previous_alert = last_alert_candle.get(state["asset"])
         if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID and (
                 previous_alert is None or candle_ts - previous_alert >= ALERT_COOLDOWN_CANDLES * seconds):
-            valid_until = candle_ts + expiry
+            valid_until = candle_ts + seconds + expiry
             message = (f"DANTE SIGNAL • {state['asset']} • {state['timeframe']}\\n"
                        f"{side} • score {state['signal'].get('score', 0)}\\n"
                        f"Entry reference: {entry_reference}\\n"
