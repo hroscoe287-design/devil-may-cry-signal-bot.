@@ -295,3 +295,66 @@ class Apex:
             out["entry_age_seconds"]=round(age,2)
             out["entry_window"]="OPEN" if age<=.5*cfg.tf_seconds else "LATE"
         return out
+
+
+def load_candles(path, asset=None, timeframe=None, table="candles"):
+    """Load real OHLC rows from CSV or the APEX SQLite candles table."""
+    if str(path).lower().endswith(".csv"):
+        return to_frame(pd.read_csv(path))
+    import sqlite3
+    with sqlite3.connect(path) as con:
+        query = f"SELECT ts,open,high,low,close FROM {table}"
+        clauses, args = [], []
+        if asset:
+            clauses.append("asset=?"); args.append(asset)
+        if timeframe:
+            clauses.append("timeframe=?"); args.append(timeframe)
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY ts"
+        return to_frame(pd.read_sql_query(query, con, params=args))
+
+
+def _selftest_candles(n=900, tf=10):
+    rng = np.random.default_rng(42)
+    returns = rng.normal(0.0, 0.00012, n)
+    close = 1.05 * np.exp(np.cumsum(returns))
+    open_ = np.r_[close[0], close[:-1]]
+    spread = np.abs(rng.normal(0.00008, 0.000025, n))
+    high = np.maximum(open_, close) + spread
+    low = np.minimum(open_, close) - spread
+    return pd.DataFrame({"ts": 1700000000 + np.arange(n) * tf,
+                         "open": open_, "high": high, "low": low, "close": close})
+
+
+def selftest():
+    cfg = ApexConfig.for_timeframe(10, expiry_bars=2)
+    candles = _selftest_candles()
+    full = compute_features(candles, cfg)
+    causal = True
+    for index in (300, 500, 750, len(candles) - 1):
+        partial = compute_features(candles.iloc[:index + 1], cfg)
+        a = full.drop(columns=["ts"]).iloc[index].to_numpy(float)
+        b = partial.drop(columns=["ts"]).iloc[index].to_numpy(float)
+        causal = causal and bool(np.allclose(a, b, equal_nan=True, rtol=1e-9, atol=1e-12))
+    print("causal features:", "PASS" if causal else "FAIL")
+    sample = Apex(cfg).evaluate(candles.to_dict("records"))
+    print("closed-candle evaluation:", "PASS" if sample.get("apex") else "FAIL",
+          "|", sample.get("signal"), "|", sample.get("reason", ""))
+    # The in-progress bucket is excluded; a candle is closed only after its full interval.
+    last_ts = float(candles.iloc[-1]["ts"])
+    closed = drop_forming(candles.to_dict("records"), 10, last_ts + 9)
+    forming_removed = len(closed) == len(candles) - 1
+    print("drop_forming:", "PASS" if forming_removed else "FAIL")
+    passed = causal and bool(sample.get("apex")) and forming_removed
+    print("\\nSELFTEST", "PASSED" if passed else "FAILED")
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    import argparse
+    import sys
+    parser = argparse.ArgumentParser(description="APEX signal indicator")
+    parser.add_argument("command", nargs="?", default="selftest", choices=("selftest",))
+    args = parser.parse_args()
+    sys.exit(selftest())
