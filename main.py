@@ -437,7 +437,7 @@ def _refresh_unlocked():
     seconds = TIMEFRAMES[state["timeframe"]]
     market_ts = float(state.get("market_ts") or 0)
     closed = [x for x in snapshot if int(x.get("ts", 0)) + seconds <= market_ts]
-    preview_result = calculate(snapshot, seconds) if snapshot else {"ready": False, "values": {}}
+    preview_result = calculate(snapshot, seconds, now_ts=market_ts) if snapshot else {"ready": False, "values": {}}
     state["preview"] = {"label": "PREVIEW, NOT A SIGNAL",
                         "ready": bool(preview_result.get("ready")),
                         "values": preview_result.get("values", {})}
@@ -458,7 +458,7 @@ def _refresh_unlocked():
     candle_ts = int(latest_closed.get("ts", 0))
     if candle_ts == state.get("locked_signal_candle_ts"):
         return
-    result = calculate(closed, seconds)
+    result = calculate(closed, seconds, now_ts=market_ts)
     if not result.get("ready"):
         state["indicators"] = result.get("values", {})
         state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
