@@ -502,12 +502,12 @@ def _refresh_unlocked():
         expiry = int(state["signal"].get("recommended_duration_seconds") or seconds * 2)
         entry_reference = (snapshot[-1].get("open") if snapshot and
                            int(snapshot[-1].get("ts", 0)) > candle_ts else None)
+        new_signal_logged = False
         if entry_reference is None:
             logging.getLogger("dmc.outcomes").warning(
                 "Signal %s at candle %s is locked but has no next-candle open; outcome logging skipped",
                 side, candle_ts)
         else:
-            new_signal_logged = False
             try:
                 _, new_signal_logged = outcomes.log_signal(
                     state["asset"], state["timeframe"], side,
@@ -517,7 +517,7 @@ def _refresh_unlocked():
             except Exception:
                 logging.getLogger("dmc.outcomes").exception("Could not log locked signal")
         previous_alert = last_alert_candle.get(state["asset"])
-        if entry_reference is not None and locals().get("new_signal_logged", False) and TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID and (
+        if entry_reference is not None and new_signal_logged and TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID and (
                 previous_alert is None or candle_ts - previous_alert >= ALERT_COOLDOWN_CANDLES * seconds):
             valid_until = candle_ts + seconds + expiry
             message = (f"DANTE SIGNAL • {state['asset']} • {state['timeframe']}\\n"
