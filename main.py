@@ -531,12 +531,15 @@ def _persist_live_records(snapshot, gate_reasons=None):
 
 def _refresh_unlocked():
     # One immutable snapshot per refresh keeps all displayed scores aligned.
+    # One immutable real-candle snapshot is shared by every engine in this refresh.
     snapshot = builder.snapshot()
-    apex_snapshot = di_fractal_builder.snapshot()
+    apex_snapshot = snapshot
     broker_now = latest_broker_tick_ts or time.time()
     try:
         from apex_indicator import drop_forming
         closed_for_apex = drop_forming(apex_snapshot, TIMEFRAMES[state["timeframe"]], broker_now)
+        if not closed_for_apex and len(apex_snapshot) > 1:
+            closed_for_apex = apex_snapshot[:-1]
         apex_runtime.persist_closed_candles(closed_for_apex, state["asset"], state["timeframe"])
         if state.get("price") is not None:
             apex_runtime.resolve_outcomes(broker_now, float(state["price"]), state["asset"], state["timeframe"])
@@ -546,7 +549,7 @@ def _refresh_unlocked():
     if result.get("ready"):
         state["indicators"] = result["values"]
         state["persistence"] = evaluate_persistence(snapshot)
-        result["values"]["di_fractal_ai"] = evaluate_di_fractal_ai(di_fractal_builder.snapshot())
+        result["values"]["di_fractal_ai"] = evaluate_di_fractal_ai(snapshot)
         state["di_fractal_ai"] = result["values"]["di_fractal_ai"]
         evaluated = engine.evaluate(result, state["persistence"])
         state["signal"] = evaluated if isinstance(evaluated, dict) else {
@@ -677,7 +680,9 @@ async def api_state():
 async def generate():
     # Uses only the already-buffered real broker candles. No broker request,
     # sleeps, refresh mutex, feature retraining, or legacy indicator recompute.
-    snapshot = di_fractal_builder.snapshot()
+    # Generate from the same canonical candle builder used by the live
+    # indicator/checklist pipeline so APEX and legacy votes share timestamps.
+    snapshot = builder.snapshot()
     now_ts = latest_broker_tick_ts or time.time()
     entry_price = state.get("price")
     legacy = dict(state.get("signal") or {})
@@ -731,7 +736,10 @@ async def generate():
     strategy_put = float(primary.get("raw_put_score") or 0.0)
     strategy_side = ("CALL" if strategy_call > strategy_put else
                      "PUT" if strategy_put > strategy_call else "WAIT")
-    apex_matches_strategy = apex_side in ("CALL", "PUT") and apex_side == strategy_side
+    # A weak uncalibrated prior contributes direction only; it cannot earn
+    # the large confluence bonus reserved for a strong independent APEX read.
+    apex_matches_strategy = (apex_side in ("CALL", "PUT") and apex_side == strategy_side
+                             and apex_strength >= 55.0)
     # 100-point confluence bonus is awarded only when APEX independently
     # reaches the same final direction as the complete strategy vote stack.
     confluence_bonus = 100.0 if apex_matches_strategy else 0.0
@@ -756,8 +764,10 @@ async def generate():
     qualifying = [v for v in votes if v.get("direction") in ("CALL", "PUT")
                   and float(v.get("max_points") or 0) > 0
                   and float(v.get("points") or 0) >= 0.25 * float(v.get("max_points") or 0)]
+    # WAIT and weak diagnostic rows are not directional votes. Consensus
+    # is the share of eligible directional votes backing the selected side.
     aligned = sum(1 for v in qualifying if v.get("direction") == final_side) if final_side != "WAIT" else 0
-    denominator = len(votes)
+    denominator = len(qualifying)
     consensus = round(aligned * 100.0 / denominator, 1) if denominator and final_side != "WAIT" else 0.0
 
     # Preserve the established safety checks: they can downgrade a direction
@@ -776,8 +786,9 @@ async def generate():
         elif carry_blocked:
             final_reason = "WAIT: DI carry-through protection blocked the combined judgment"
         else:
-            final_reason = (f"WAIT: combined {final_side} weighted strength {weighted_score}/100 "
-                            f"is below the {signal_threshold:.0f} threshold or directional evidence is tied")
+            final_reason = (f"WAIT: eligible directional consensus is {consensus:.1f}% "
+                            f"(requires {signal_threshold:.0f}%) or directional evidence is tied; "
+                            f"weighted strength {weighted_score}/100")
     else:
         final_reason = (f"{aligned}/{denominator} weighted votes support {final_side}; "
                         f"combined strength {weighted_score}/100. " +
@@ -803,7 +814,7 @@ async def generate():
         "consensus_denominator": denominator, "qualifying_directional_votes": len(qualifying),
         "active_directional_votes": len(qualifying),
         "wait_vote_count": sum(1 for v in votes if v.get("direction") == "WAIT"),
-        "vote_method": "ALL_STRATEGY_VOTES_PLUS_APEX_400_AND_100_MATCH_BONUS",
+        "vote_method": "ALL_STRATEGY_VOTES_PLUS_APEX_400_AND_STRONG_MATCH_BONUS",
         "apex_contribution": {"direction": apex_side, "points": apex_points,
                               "max_points": 400, "strength": apex_strength,
                               "calibrated": bool(apex_result.get("calibrated")),
