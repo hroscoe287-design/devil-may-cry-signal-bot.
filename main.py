@@ -731,6 +731,15 @@ async def generate():
         apex_strength = max(0.0, min(100.0, float(apex_result.get("score") or 0.0)))
     except (TypeError, ValueError):
         apex_strength = 0.0
+    # APEX can correctly abstain (WAIT) for market-quality reasons while still
+    # having a usable directional prior. Preserve that strength as a diagnostic
+    # score; it must never turn an APEX WAIT into a CALL/PUT.
+    apex_info = apex_result.get("indicators") or {}
+    if apex_side == "WAIT" and apex_info.get("prior_score") is not None:
+        try:
+            apex_strength = max(0.0, min(100.0, abs(float(apex_info["prior_score"])) * 100.0))
+        except (TypeError, ValueError):
+            pass
 
     strategy_call = float(primary.get("raw_call_score") or 0.0)
     strategy_put = float(primary.get("raw_put_score") or 0.0)
@@ -762,7 +771,14 @@ async def generate():
     # APEX owns direction. Indicator agreement strengthens the judgment;
     # disagreement lowers it. A strong APEX read may override DI opposition,
     # but a weak APEX read cannot ignore a contrary DI leader.
-    combined_strength = round(0.65 * apex_strength + 0.35 * indicator_confirmation, 1) if apex_side != "WAIT" else 0.0
+    if apex_side != "WAIT":
+        combined_strength = round(0.65 * apex_strength + 0.35 * indicator_confirmation, 1)
+    else:
+        # Keep a numeric diagnostic score visible while the final direction
+        # remains WAIT. Prefer APEX's computed prior; if APEX has no feature
+        # read yet, show the legacy strategy's normalized directional evidence.
+        strategy_diagnostic = max(strategy_call, strategy_put) * 100.0 / 2420.0
+        combined_strength = round(max(apex_strength, strategy_diagnostic), 1)
     if di_conflict:
         combined_strength = round(max(0.0, combined_strength - 20.0), 1)
 
@@ -847,6 +863,8 @@ async def generate():
                               "matches_strategy": bool(apex_side == strategy_side and apex_side != "WAIT"),
                               "confluence_bonus": 0.0},
         "reason": final_reason,
+        "score_basis": ("APEX + indicator confirmation" if apex_side != "WAIT" else
+                        "DIAGNOSTIC ONLY • APEX abstained; no CALL/PUT authorized"),
         "apex_diagnostic": apex_result, "legacy_engine": legacy,
         "generation_id": apex_result.get("generation_id"), "generated_at": apex_result.get("generated_at"),
         "entry_price": entry_price, "valid_until": apex_result.get("valid_until"),
