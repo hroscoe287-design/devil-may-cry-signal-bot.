@@ -36,6 +36,9 @@ class DMCSignalEngine:
         "AI SUPER X": 300,
     }
     TOTAL_POINTS = 1520
+    COUNT_MIN_FRACTION = 0.25
+    FRACTAL_MAX_AGE = 5
+    CONFIG = {"di_gap_threshold": 3.0, "signal_threshold": 55, "candle_body_min": 0.12, "opposing_wick_max": 0.82}
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -62,7 +65,8 @@ class DMCSignalEngine:
                 call += points
             elif side == "PUT":
                 put += points
-            votes.append({"indicator": name, "direction": side or "WAIT",
+            count_direction = side if side in ("CALL", "PUT") and points >= maximum * self.COUNT_MIN_FRACTION else "WAIT"
+            votes.append({"indicator": name, "direction": count_direction,
                           "points": points, "max_points": maximum, "detail": detail})
 
         # The signed DI gap is the directional authority: +DI above -DI = CALL;
@@ -84,13 +88,13 @@ class DMCSignalEngine:
             "WAIT"
         )
         di_direction_basis = (
-            "CURRENT +DI GAP LEADER" if spread is not None and spread >= 3.0 else
-            "CURRENT -DI GAP LEADER" if spread is not None and spread <= -3.0 else
+            "CURRENT +DI GAP LEADER" if spread is not None and spread >= self.CONFIG["di_gap_threshold"] else
+            "CURRENT -DI GAP LEADER" if spread is not None and spread <= -self.CONFIG["di_gap_threshold"] else
             "NO CLEAR WINNER • DI GAP UNDER 3.00"
         )
         di_side = (
-            "CALL" if spread is not None and spread >= 3.0 else
-            "PUT" if spread is not None and spread <= -3.0 else
+            "CALL" if spread is not None and spread >= self.CONFIG["di_gap_threshold"] else
+            "PUT" if spread is not None and spread <= -self.CONFIG["di_gap_threshold"] else
             "WAIT"
         )
         spread_prev = v.get("di_spread_prev")
@@ -153,7 +157,10 @@ class DMCSignalEngine:
             fractal_detail = "NO CONFIRMED FRACTAL • provisional arrows receive 0 points"
         else:
             fractal_side = last_arrow_side
-            fractal_points = 40
+            fractal_age = int(last_arrow_age)
+            fractal_points = 40 if 0 <= fractal_age <= self.FRACTAL_MAX_AGE else 0
+            if fractal_points == 0:
+                fractal_side = "WAIT"
             new_arrow = int(last_arrow_age) == int(v.get("fractal_period", 2))
             fractal_agrees = fractal_side == di_side
             fractal_detail = (
@@ -267,7 +274,7 @@ class DMCSignalEngine:
         spread_strength_points = (85.0*self._clamp(spread_strength_score/100.0)
                                   if spread_side != "WAIT" else 0.0)
         spread_state = v.get("di_spread_strength_state", "WAITING")
-        spread_components = v.get("di_spread_strength_components", {})
+        spread_components = v.get("di_spread_strength_components") or {}
         award("DI Spread Strength", spread_side, spread_strength_points,
               f"DI gap {gap_now:.2f} | previous gap {gap_prev if gap_prev is not None else '—'} | "
               f"gap change {gap_growth if gap_growth is not None else '—'} | "
@@ -597,7 +604,7 @@ class DMCSignalEngine:
         add_dd_component("PULLBACK", pullback_side, pullback_points, 25,
                          f"Williams %R {williams_before} → {williams_now} | candle {candle_side} | recovery {pullback_recovery:.2f}")
 
-        persistence_value = v.get("supreme_components", {}).get("di_persistence")
+        persistence_value = (v.get("supreme_components") or {}).get("di_persistence")
         if persistence_value is None:
             persistence_value = v.get("flow_side") if v.get("flow_side") in ("CALL", "PUT") else 0.0
             persistence_signed = 1.0 if persistence_value == "CALL" else -1.0 if persistence_value == "PUT" else 0.0
@@ -958,7 +965,7 @@ class DMCSignalEngine:
         # Indicator votes determine agreement/strength; they cannot reverse DI.
         side = di_side
         aligned = call_votes if side == "CALL" else put_votes if side == "PUT" else 0
-        raw_score = round(max(call, put), 1)
+        raw_score = round(call if side == "CALL" else put if side == "PUT" else 0.0, 1)
         weighted_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS) * 100.0 / self.TOTAL_POINTS, 1)
         score = round(aligned * 100.0 / len(votes), 1) if votes and side != "WAIT" else 0.0
         vote_margin = round(abs(call - put), 1)
@@ -998,7 +1005,7 @@ class DMCSignalEngine:
         body_ratio = float(v.get("candle_body_ratio") or 0.0)
         wick_ratio = float(v.get("opposing_wick_ratio") or 0.0)
         candle_direction = v.get("candle_direction", "WAIT")
-        blocked = body_ratio < 0.12 or wick_ratio >= 0.82
+        blocked = body_ratio < self.CONFIG["candle_body_min"] or wick_ratio >= self.CONFIG["opposing_wick_max"]
         candle_quality = ("POOR" if blocked else
                           "HIGH" if body_ratio >= 0.55 and wick_ratio <= 0.25 else
                           "GOOD" if body_ratio >= 0.30 and wick_ratio <= 0.45 else "FAIR")
@@ -1020,7 +1027,7 @@ class DMCSignalEngine:
             (projected_spread * spread <= 0 or
              abs(projected_spread) < max(1.0, 0.25 * abs(spread)))
         )
-        signal_threshold = 55
+        signal_threshold = self.CONFIG["signal_threshold"]
         signal = (side if side != "WAIT" and score >= signal_threshold
                   and not blocked and not di_carry_through_blocked
                   and not future_sight_conflict_blocked else "WAIT")
