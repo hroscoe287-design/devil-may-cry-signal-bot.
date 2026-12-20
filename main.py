@@ -58,6 +58,7 @@ state = {
     "last_tick": 0,
     "market_ts": 0,
     "locked_signal_candle_ts": None,
+    "last_saved_candle_ts": 0,
     "preview": {"label": "PREVIEW, NOT A SIGNAL", "values": {}},
     "signal": {"signal": "WAIT", "confidence": 0, "reason": "Waiting for live feed"},
     "indicators": {},
@@ -237,9 +238,13 @@ def on_tick(asset, price, ts):
     builder.update(price, ts)
     di_fractal_builder.update(price, ts)
     seconds = TIMEFRAMES[state["timeframe"]]
+    last_saved = int(state.get("last_saved_candle_ts") or 0)
     for candle in builder.snapshot():
-        if int(candle.get("ts", 0)) + seconds <= float(ts or 0):
+        candle_ts = int(candle.get("ts", 0))
+        if candle_ts > last_saved and candle_ts + seconds <= float(ts or 0):
             outcomes.save_candle(state["asset"], state["timeframe"], candle)
+            last_saved = candle_ts
+    state["last_saved_candle_ts"] = last_saved
     try:
         outcomes.resolve_due(state["asset"], price)
     except Exception:
@@ -705,7 +710,7 @@ async def config(request: Request):
         _di_fractal_cache_key = None
         _di_fractal_cache_value = None
         state.update(asset=asset, timeframe=tf, price=None, last_tick=0, market_ts=0,
-                     locked_signal_candle_ts=None,
+                     locked_signal_candle_ts=None, last_saved_candle_ts=0,
                      preview={"label": "PREVIEW, NOT A SIGNAL", "values": {}},
                      persistence={"trigger": False, "direction": None, "mpi": None, "take": False},
                      signal={"signal": "WAIT", "score": 0, "confidence": 0,
