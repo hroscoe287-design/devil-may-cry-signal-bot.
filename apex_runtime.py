@@ -87,7 +87,7 @@ class ApexRuntime:
 
     def configure(self, asset: str, timeframe: str, tf_seconds: int):
         self.asset, self.timeframe = asset, timeframe
-        self.cfg = ApexConfig.for_timeframe(int(tf_seconds), expiry_bars=2, payout=self.payout, min_history=80)
+        self.cfg = ApexConfig.for_timeframe(int(tf_seconds), expiry_bars=2, payout=self.payout, min_history=64)
         path = self._model_path(asset, timeframe)
         self.model = None
         if os.path.isfile(path):
