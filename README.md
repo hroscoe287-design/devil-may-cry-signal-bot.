@@ -55,3 +55,39 @@ The displayed weighted strength is normalized to 0–100. The indicator agreemen
 - Set `PO_AUTH_JSON` in the Render environment; credentials are not committed.
 - Render service: `devil-may-cry-signal-bot`.
 - Health endpoint: `/api/health`.
+
+## APEX primary signal engine
+
+APEX is the default Generate engine (`ENGINE=apex`). It evaluates only completed OHLC candles already in the Pocket Option in-memory feed buffer. Generate does not request broker history, sleep, wait for a refresh lock, or train the model. The NumPy/pandas evaluation runs in a worker thread. The legacy Dante engine remains available as a collapsed diagnostic; set `ENGINE=legacy` only when intentionally switching the primary output back to the legacy engine.
+
+### Start and test
+
+```bash
+python -m pip install -r requirements.txt
+python apex_indicator.py selftest
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+Set `PO_AUTH_JSON` before starting so the feed can receive real broker candles and ticks. The bot does not fabricate candles or execute trades.
+
+### Train APEX
+
+1. Start the service and let it collect real, closed candles for the selected market/timeframe.
+2. Press **TRAIN APEX ON MY CANDLES** in the dashboard, or call:
+
+```bash
+curl -X POST http://localhost:8000/api/apex/train
+```
+
+Training runs in a background thread using the SQLite `candles` table. A model is saved as `apex_model_<asset>_<timeframe>.json` and hot-loaded for the active market after training completes. The training status and walk-forward validation are available at `GET /api/apex/status`. A model that has not passed the stated walk-forward test remains labelled NOT VALIDATED; an untrained model remains UNCALIBRATED.
+
+### Outcome statistics
+
+- `GET /api/stats` reports resolved APEX signal outcomes split by walk-forward validation state.
+- Each group includes wins, resolved trades, win rate, and the 95% Wilson interval.
+- Break-even is shown using the configured 85% payout: (1/(1+0.85)=54.05\%\).
+- Outcomes are resolved from real broker tick prices at or after expiry; a tie is a loss. These statistics describe recorded results and do not promise future performance.
+
+### Generate response fields
+
+`POST /api/generate` returns the current signal, APEX votes and regime diagnostics, entry price, entry-window age/state, broker-clock `valid_until`, expiry, `compute_ms`, generation ID, and cached background-diagnostic age. The dashboard changes an expired CALL/PUT to WAIT and requires a new Generate request.
