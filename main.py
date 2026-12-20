@@ -746,31 +746,18 @@ async def generate():
         return {**wait_result, "engine_mode": ENGINE_MODE,
                 "background_diagnostics": diagnostics,
                 "automatic_execution": False, "mode": "SIGNAL_ONLY"}
-    # APEX-LED JUDGMENT:
-    # APEX chooses the primary direction. The complete indicator stack,
-    # especially the Supreme DI leader/crossover, validates or challenges it.
+    # APEX evidence-fusion judgment:
+    # APEX combines its own OHLC analysis with every available scored indicator.
+    # Correlated indicators receive moderated weights; WAIT rows contribute no
+    # directional evidence but remain visible in the diagnostics.
     primary = dict(legacy)
     primary.pop("win_probability", None)
     apex_raw_side = apex_result.get("signal") if apex_result.get("signal") in ("CALL", "PUT") else "WAIT"
-    try:
-        apex_strength = max(0.0, min(100.0, float(apex_result.get("score") or 0.0)))
-    except (TypeError, ValueError):
-        apex_strength = 0.0
-    # A very weak directional prior is not a usable APEX decision. Treat it
-    # as an abstention so it cannot suppress a strong independent consensus.
-    # Keep apex_raw_side in diagnostics so the model's raw lean remains visible.
-    APEX_MIN_DIRECTIONAL_STRENGTH = 35.0
-    apex_side = (apex_raw_side if apex_raw_side in ("CALL", "PUT")
-                 and apex_strength >= APEX_MIN_DIRECTIONAL_STRENGTH else "WAIT")
-    # APEX can correctly abstain (WAIT) for market-quality reasons while still
-    # having a usable directional prior. Preserve that strength as a diagnostic
-    # score; it must never turn an APEX WAIT into a CALL/PUT.
     apex_info = apex_result.get("indicators") or {}
-    if apex_side == "WAIT" and apex_info.get("prior_score") is not None:
-        try:
-            apex_strength = max(0.0, min(100.0, abs(float(apex_info["prior_score"])) * 100.0))
-        except (TypeError, ValueError):
-            pass
+    try:
+        apex_raw_strength = max(0.0, min(100.0, float(apex_result.get("score") or 0.0)))
+    except (TypeError, ValueError):
+        apex_raw_strength = 0.0
 
     strategy_call = float(primary.get("raw_call_score") or 0.0)
     strategy_put = float(primary.get("raw_put_score") or 0.0)
@@ -788,10 +775,108 @@ async def generate():
 
     di_side = _vote_direction("SUPREME DI VOTE", "DI LEADER", "DI DIRECTION")
     di_dominator_side = _vote_direction("DI DOMINATOR")
-    di_conflict = bool(apex_side in ("CALL", "PUT") and di_side in ("CALL", "PUT")
-                       and apex_side != di_side)
-    # Count only the strategy indicators for validation; APEX is the lead
-    # decision-maker and must not vote for itself in its confirmation ratio.
+    di_conflict = bool(apex_raw_side in ("CALL", "PUT") and di_side in ("CALL", "PUT")
+                       and apex_raw_side != di_side)
+
+    # Evidence weights are reliability/independence weights, not point budgets.
+    # This prevents a 300- or 800-point display scale from overwhelming all
+    # other evidence merely because its nominal points are larger.
+    def _apex_evidence_weight(name):
+        name = str(name or "").strip().upper()
+        if name == "SUPREME DI VOTE": return 1.50
+        if name == "DI DOMINATOR": return 0.90
+        if name == "DI SPREAD STRENGTH": return 1.10
+        if name == "DIRECTION DOMINATOR": return 1.25
+        if name == "BUYER VS SELLER DOMINANCE AI": return 1.00
+        if name == "AI SUPER X": return 0.80
+        if name == "DI FRACTAL CONTINUATION AI": return 0.70
+        if name == "FRACTAL": return 0.65
+        if name == "VORTEX": return 0.80
+        if name == "WILLIAMS %R": return 0.45
+        if name == "BULLS POWER": return 0.50
+        if name == "ATR" or name == "BOLLINGER BANDWIDTH": return 0.35
+        if name.startswith("LOGOS"): return 0.45
+        if name.startswith("FUTURE SIGHT"): return 0.45
+        if name == "MOMENTUM PERSISTENCE": return 0.50
+        return 0.40
+
+    evidence_call = 0.0
+    evidence_put = 0.0
+    possible_weight = 0.0
+    qualified_votes = []
+    for row in votes:
+        name = row.get("indicator", "")
+        weight = _apex_evidence_weight(name)
+        possible_weight += weight
+        side = row.get("direction")
+        if side not in ("CALL", "PUT"):
+            continue
+        try:
+            maximum = float(row.get("max_points") or 0.0)
+            points = float(row.get("points") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if maximum <= 0:
+            continue
+        quality = max(0.0, min(1.0, points / maximum))
+        if quality <= 0.01:
+            continue
+        contribution = weight * quality
+        if side == "CALL":
+            evidence_call += contribution
+        else:
+            evidence_put += contribution
+        qualified_votes.append({**row, "evidence_weight": weight,
+                                "evidence_quality": round(quality, 4),
+                                "evidence_contribution": round(contribution, 4)})
+
+    # APEX's own uncalibrated prior is retained as a soft input, never presented
+    # as a win probability. A validated model receives more authority.
+    model_validated = bool(apex_result.get("validated"))
+    prior = apex_info.get("prior_score")
+    apex_internal_side = apex_raw_side
+    apex_internal_quality = min(1.0, apex_raw_strength / 100.0)
+    apex_internal_weight = 1.50 if model_validated else 0.60
+    if apex_internal_side not in ("CALL", "PUT") and prior is not None:
+        try:
+            prior_value = max(-1.0, min(1.0, float(prior)))
+            if abs(prior_value) > 0.01:
+                apex_internal_side = "CALL" if prior_value > 0 else "PUT"
+                apex_internal_quality = abs(prior_value)
+        except (TypeError, ValueError):
+            pass
+    if apex_internal_side in ("CALL", "PUT") and apex_internal_quality > 0:
+        possible_weight += apex_internal_weight
+        internal_contribution = apex_internal_weight * apex_internal_quality
+        if apex_internal_side == "CALL":
+            evidence_call += internal_contribution
+        else:
+            evidence_put += internal_contribution
+
+    evidence_total = evidence_call + evidence_put
+    evidence_net = evidence_call - evidence_put
+    evidence_margin = abs(evidence_net) / max(1e-9, possible_weight)
+    evidence_agreement = (max(evidence_call, evidence_put) / evidence_total * 100.0
+                          if evidence_total > 0 else 0.0)
+    evidence_activity = min(100.0, evidence_total / max(1e-9, possible_weight) * 100.0)
+    evidence_strength = round(0.70 * evidence_agreement + 0.30 * evidence_activity, 1)
+    evidence_count = len(qualified_votes)
+    evidence_side = ("CALL" if evidence_net > 0 else
+                     "PUT" if evidence_net < 0 else "WAIT")
+
+    # APEX can now form a direction from the complete evidence set even when
+    # its uncalibrated standalone prior is weak. It still abstains when evidence
+    # is sparse, nearly balanced, or too low-quality.
+    APEX_MIN_EVIDENCE_VOTES = 5
+    APEX_MIN_EVIDENCE_MARGIN = 0.10
+    APEX_MIN_SIDE_AGREEMENT = 58.0
+    apex_side = (evidence_side if evidence_count >= APEX_MIN_EVIDENCE_VOTES
+                 and evidence_margin >= APEX_MIN_EVIDENCE_MARGIN
+                 and evidence_agreement >= APEX_MIN_SIDE_AGREEMENT else "WAIT")
+    if apex_side == "WAIT" and model_validated and apex_raw_side in ("CALL", "PUT") and apex_raw_strength >= 35.0:
+        apex_side = apex_raw_side
+
+    # Count independent indicator rows for transparent confluence reporting.
     strategy_votes = [v for v in votes if v.get("direction") in ("CALL", "PUT")
                       and float(v.get("max_points") or 0) > 0
                       and float(v.get("points") or 0) >= 0.25 * float(v.get("max_points") or 0)]
@@ -801,10 +886,6 @@ async def generate():
     strategy_aligned = sum(1 for v in strategy_votes if v.get("direction") == strategy_side) if strategy_side != "WAIT" else 0
     strategy_confirmation = round(strategy_aligned * 100.0 / denominator, 1) if denominator and strategy_side != "WAIT" else 0.0
 
-    # APEX owns direction whenever its candle model has a directional read.
-    # If APEX explicitly abstains (for example, an uncalibrated random-walk
-    # prior), let a broad, independently scored strategy consensus provide a
-    # guarded fallback instead of forcing WAIT despite the other engines.
     consensus_fallback = bool(
         apex_side == "WAIT" and strategy_side in ("CALL", "PUT")
         and denominator >= 5 and strategy_confirmation >= 70.0
@@ -812,27 +893,24 @@ async def generate():
     )
     confirmation_for_display = indicator_confirmation if apex_side != "WAIT" else strategy_confirmation
     if apex_side != "WAIT":
-        combined_strength = round(0.65 * apex_strength + 0.35 * indicator_confirmation, 1)
+        combined_strength = evidence_strength
     elif consensus_fallback:
         combined_strength = strategy_confirmation
     else:
-        # Keep a numeric diagnostic score visible while neither APEX nor the
-        # independently scored strategies have enough agreement to signal.
-        strategy_diagnostic = max(strategy_call, strategy_put) * 100.0 / 2420.0
-        combined_strength = round(max(apex_strength, strategy_diagnostic), 1)
-    if di_conflict:
-        combined_strength = round(max(0.0, combined_strength - 20.0), 1)
+        combined_strength = max(apex_raw_strength, round(evidence_strength, 1))
 
-    apex_points = round(8.0 * apex_strength, 2) if apex_side in ("CALL", "PUT") else 0.0
+    apex_strength = combined_strength if apex_side != "WAIT" else apex_raw_strength
+    apex_points = round(8.0 * combined_strength, 2) if apex_side in ("CALL", "PUT") else 0.0
     apex_max_points = 800.0
-    # Preserve all legacy indicator rows and their raw scores as diagnostics.
     votes.append({
         "indicator": "APEX • PRIMARY DECISION MAKER", "direction": apex_side,
         "points": apex_points, "max_points": apex_max_points,
-        "detail": (f"{apex_strength:.1f}/100 APEX lead decision → {apex_points:.1f}/800 | "
-                   f"indicator confirmation {confirmation_for_display:.1f}% | "
-                   f"DI leader {di_side} | {apex_result.get('probability_label', 'APEX')} | "
-                   f"{apex_result.get('reason', 'No APEX readout')}")
+        "detail": (f"{combined_strength:.1f}/100 APEX evidence-fusion judgment → {apex_points:.1f}/800 | "
+                   f"weighted CALL {evidence_call:.2f} vs PUT {evidence_put:.2f} | "
+                   f"agreement {evidence_agreement:.1f}% | evidence margin {evidence_margin:.3f} | "
+                   f"{evidence_count} qualified indicator votes | DI leader {di_side} | "
+                   f"{apex_result.get('probability_label', 'APEX')} | "
+                   f"{apex_result.get('reason', 'No standalone APEX readout')}")
     })
     raw_call = strategy_call + (apex_points if apex_side == "CALL" else 0.0)
     raw_put = strategy_put + (apex_points if apex_side == "PUT" else 0.0)
@@ -842,44 +920,36 @@ async def generate():
                   strategy_side if consensus_fallback else "WAIT")
     consensus = indicator_confirmation if apex_side != "WAIT" else strategy_confirmation
 
-    # Preserve existing safety checks. DI disagreement is an explicit
-    # confirmation condition, not an automatic reversal of APEX direction.
+    # Preserve hard data-quality protections; ordinary indicator disagreement
+    # is evidence against a side, not a separate veto that bypasses APEX.
     blocked = bool(primary.get("fakeout_protection") == "BLOCKED" or primary.get("candle_quality") == "POOR")
-    # Future Sight is advisory under APEX leadership. Its disagreement is
-    # already reflected in indicator_confirmation; it cannot independently
-    # veto an APEX judgment.
     fs_blocked = False
     future_sight_conflict_advisory = bool(primary.get("future_sight_conflict_blocked"))
     carry_blocked = bool(primary.get("di_carry_through_blocked"))
     signal_threshold = 60.0
-    di_conflict_blocked = bool(di_conflict and apex_strength < 75.0)
+    di_conflict_blocked = False
     final_signal = (final_side if final_side in ("CALL", "PUT") and combined_strength >= signal_threshold
-                    and not blocked and not fs_blocked and not carry_blocked and not di_conflict_blocked else "WAIT")
+                    and not blocked and not fs_blocked and not carry_blocked else "WAIT")
     if final_signal == "WAIT":
         if blocked:
             final_reason = "WAIT: candle-quality/fakeout protection blocked the APEX-led judgment"
-        elif fs_blocked:
-            final_reason = "WAIT: Future Sight conflict protection blocked the APEX-led judgment"
         elif carry_blocked:
             final_reason = "WAIT: DI carry-through protection blocked the APEX-led judgment"
-        elif di_conflict_blocked:
-            final_reason = (f"WAIT: APEX {apex_side} conflicts with DI leader {di_side}; "
-                            f"APEX strength {apex_strength:.1f}/100 is below the 75 override threshold")
         else:
-            final_reason = (f"WAIT: APEX-led combined strength {combined_strength:.1f}/100 "
-                            f"(requires {signal_threshold:.0f}); strategy confirmation "
-                            f"{strategy_confirmation:.1f}%")
+            final_reason = (f"WAIT: APEX evidence-fusion strength {combined_strength:.1f}/100 "
+                            f"(requires {signal_threshold:.0f}); {evidence_count} qualified votes; "
+                            f"agreement {evidence_agreement:.1f}%; evidence margin {evidence_margin:.3f}")
     elif consensus_fallback:
         final_reason = (f"APEX CANDLE ANALYSIS ABSTAINED; CONSENSUS FALLBACK: {final_side} "
                         f"with {strategy_aligned}/{denominator} qualified strategy votes "
                         f"({strategy_confirmation:.1f}%). APEX supplied no calibrated probability; "
                         f"DI leader: {di_side}. Signal remains signal-only.")
     else:
-        final_reason = (f"APEX PRIMARY DECISION: {final_side} at {apex_strength:.1f}/100; "
-                        f"{aligned}/{denominator} strategy indicators confirm ({indicator_confirmation:.1f}%). "
-                        f"DI leader: {di_side}; " +
-                        ("DI conflict overridden by strong APEX analysis. " if di_conflict else "DI direction checked. ") +
-                        f"Strategy-only direction: {strategy_side}.")
+        final_reason = (f"APEX EVIDENCE-FUSION JUDGMENT: {final_side} at {combined_strength:.1f}/100; "
+                        f"weighted CALL {evidence_call:.2f} vs PUT {evidence_put:.2f}; "
+                        f"{aligned}/{denominator} qualified indicators confirm ({indicator_confirmation:.1f}%). "
+                        f"DI leader: {di_side}; strategy-only direction: {strategy_side}. "
+                        "This is a directional evidence score, not a win probability.")
 
     primary.update({
         "signal": final_signal, "final_direction": final_side,
