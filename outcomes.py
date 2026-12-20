@@ -45,7 +45,7 @@ class OutcomeLogger:
             self.conn.commit()
 
     def log_signal(self, asset, timeframe, side, score, entry_price,
-                   expiry_seconds, votes_json, candle_ts=None):
+                   expiry_seconds, votes_json, candle_ts=None, expires_at=None):
         side = str(side).upper()
         if side not in ("CALL", "PUT"):
             raise ValueError("Only CALL/PUT signals can be logged")
@@ -58,7 +58,7 @@ class OutcomeLogger:
                     expires_at,votes_json,created_at)
                    VALUES (?,?,?,?,?,?,?,?,?,?)""",
                 (asset, timeframe, candle_ts, side, float(score), float(entry_price),
-                 int(expiry_seconds), now + int(expiry_seconds), payload, now))
+                 int(expiry_seconds), float(expires_at) if expires_at is not None else now + int(expiry_seconds), payload, now))
             if cur.rowcount:
                 signal_id = cur.lastrowid
             else:
@@ -153,9 +153,10 @@ def get_logger(path=DB_PATH):
         return _default_logger
 
 
-def log_signal(asset, timeframe, side, score, entry_price, expiry_seconds, votes_json, candle_ts=None):
+def log_signal(asset, timeframe, side, score, entry_price, expiry_seconds, votes_json,
+               candle_ts=None, expires_at=None):
     return get_logger().log_signal(asset, timeframe, side, score, entry_price,
-                                   expiry_seconds, votes_json, candle_ts)
+                                   expiry_seconds, votes_json, candle_ts, expires_at)
 
 
 def resolve_due(asset, price_now, now_ts=None):
