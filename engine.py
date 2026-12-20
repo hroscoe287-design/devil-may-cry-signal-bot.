@@ -705,6 +705,10 @@ class DMCSignalEngine:
         wide_x_momentum_score = round(self._clamp(
             gap_size_component + velocity_component + acceleration_component +
             volatility_component + leader_di_component + confluence_component, 0.0, 100.0), 1)
+        # A falling leading DI line cannot receive a high continuation grade,
+        # even when the gap is still wide and volatility remains elevated.
+        if di_side in ("CALL", "PUT") and not leader_di_rising:
+            wide_x_momentum_score = min(wide_x_momentum_score, 34.9)
         momentum_fading = (di_side in ("CALL", "PUT") and velocity is not None and
                            not velocity_aligned)
         if di_side == "WAIT":
@@ -783,8 +787,8 @@ class DMCSignalEngine:
         else:
             estimated_hold = 0.0
         super_x_hold_seconds = (
-            min(selected_tf_seconds, max(1, int(round(estimated_hold))))
-            if selected_tf_seconds > 0 and estimated_hold > 0 else 0
+            max(1, int(round(estimated_hold)))
+            if estimated_hold > 0 else 0
         )
         if selected_tf_seconds > 0 and wide_x_momentum_score < 60:
             # A WEAK verdict is explicitly a shorter-duration signal.
