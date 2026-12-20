@@ -405,51 +405,90 @@ def evaluate_di_fractal_ai(snapshot):
 
 
 def _refresh_unlocked():
-    # One immutable snapshot per refresh keeps all displayed scores aligned.
     snapshot = builder.snapshot()
-    result = calculate(snapshot, TIMEFRAMES[state["timeframe"]])
-    if result.get("ready"):
-        state["indicators"] = result["values"]
-        state["persistence"] = evaluate_persistence(snapshot)
-        result["values"]["di_fractal_ai"] = evaluate_di_fractal_ai(di_fractal_builder.snapshot())
-        state["di_fractal_ai"] = result["values"]["di_fractal_ai"]
+    seconds = TIMEFRAMES[state["timeframe"]]
+    market_ts = float(state.get("market_ts") or 0)
+    closed = [x for x in snapshot if int(x.get("ts", 0)) + seconds <= market_ts]
+    preview_result = calculate(snapshot, seconds) if snapshot else {"ready": False, "values": {}}
+    state["preview"] = {"label": "PREVIEW, NOT A SIGNAL",
+                        "ready": bool(preview_result.get("ready")),
+                        "values": preview_result.get("values", {})}
+    feed_ok = bool(feed and feed.connected and feed.authenticated)
+    tick_age = time.time() - state["last_tick"] if state.get("last_tick") else None
+    if not feed_ok or tick_age is None or tick_age > 2 * seconds:
+        reason = ("WAIT: feed disconnected or unauthenticated; signal withheld" if not feed_ok
+                  else "WAIT: latest broker tick is older than two candle lengths; signal withheld")
+        state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0, "reason": reason,
+                           "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY"}
+        return
+    if not closed:
+        state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
+                           "reason": "WAIT: no completed broker candle yet",
+                           "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY"}
+        return
+    latest_closed = closed[-1]
+    candle_ts = int(latest_closed.get("ts", 0))
+    if candle_ts == state.get("locked_signal_candle_ts"):
+        return
+    result = calculate(closed, seconds)
+    if not result.get("ready"):
+        state["indicators"] = result.get("values", {})
+        state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
+                           "reason": result.get("reason", "Waiting for closed-candle history"),
+                           "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY"}
+        state["locked_signal_candle_ts"] = candle_ts
+        return
+    values = result.get("values") or {}
+    values["outcome_stats"] = outcomes.stats_by_bucket(state["asset"], state["timeframe"])
+    state["indicators"] = values
+    state["persistence"] = evaluate_persistence(closed)
+    try:
+        values["di_fractal_ai"] = evaluate_di_fractal_ai(di_fractal_builder.snapshot())
+        state["di_fractal_ai"] = values["di_fractal_ai"]
+    except Exception:
+        logging.getLogger("dmc.refresh").exception("DI/fractal evaluation failed")
+        values["di_fractal_ai"] = {"trigger": False, "direction": None, "take": False,
+                                   "status": "DI FRACTAL ANALYSIS UNAVAILABLE"}
+    try:
         evaluated = engine.evaluate(result, state["persistence"])
         state["signal"] = evaluated if isinstance(evaluated, dict) else {
             "signal": "WAIT", "score": 0, "confidence": 0,
-            "reason": "Signal engine returned no result; waiting for next update",
-            "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
-        }
-        state["signal"]["momentum_persistence"] = state["persistence"]
-        # Optional gate is OFF by default and may only confirm the existing direction.
-        if USE_PERSISTENCE_GATE and state["signal"].get("signal") in ("CALL", "PUT"):
-            p = state["persistence"]
-            if not (p.get("take") and p.get("direction") == state["signal"].get("signal")):
-                old = state["signal"].get("reason", "")
-                state["signal"]["signal"] = "WAIT"
-                state["signal"]["reason"] = (
-                    "WAIT: MPI persistence gate did not confirm the existing Dante signal. "
-                    f"MPI={p.get('mpi')} • regime={p.get('regime_hit_rate')} • {old}"
-                )
-        latest_feature_ts = int(snapshot[-1].get("ts", 0)) if snapshot else 0
-        if latest_feature_ts != state.get("advanced_features_candle_ts"):
-            feature_values = dict(state.get("indicators", {}))
-            feature_values["di_direction"] = state["signal"].get("di_direction", "WAIT")
-            state["advanced_features"] = feature_lab.analyze(snapshot, feature_values, state["signal"], state["asset"], state["timeframe"])
-            state["advanced_features_candle_ts"] = latest_feature_ts
-        state["signal"]["advanced_features"] = state["advanced_features"]
-    else:
-        # Keep the selected timeframe's exact Aroon/OsMA settings visible while
-        # real broker history is warming up; never substitute shorter periods.
-        state["indicators"] = result.get("values", {})
-        state["persistence"] = evaluate_persistence(snapshot)
+            "reason": "Signal engine returned no result; signal withheld",
+            "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY"}
+    except Exception:
+        logging.getLogger("dmc.engine").exception("Signal engine evaluation failed; withholding signal")
         state["signal"] = {"signal": "WAIT", "score": 0, "confidence": 0,
-                           "reason": result.get("reason", "Waiting for candle history"), "votes": [],
+                           "reason": "Engine error; signal withheld", "votes": [],
                            "automatic_execution": False, "mode": "SIGNAL_ONLY"}
-        latest_feature_ts = int(snapshot[-1].get("ts", 0)) if snapshot else 0
-        if latest_feature_ts != state.get("advanced_features_candle_ts"):
-            state["advanced_features"] = feature_lab.analyze(snapshot, state["indicators"], state["signal"], state["asset"], state["timeframe"])
-            state["advanced_features_candle_ts"] = latest_feature_ts
-        state["signal"]["advanced_features"] = state["advanced_features"]
+    state["signal"]["momentum_persistence"] = state["persistence"]
+    state["signal"]["preview_label"] = "PREVIEW, NOT A SIGNAL"
+    if candle_ts != state.get("advanced_features_candle_ts"):
+        feature_values = dict(values)
+        feature_values["di_direction"] = state["signal"].get("di_direction", "WAIT")
+        state["advanced_features"] = feature_lab.analyze(
+            closed, feature_values, state["signal"], state["asset"], state["timeframe"])
+        state["advanced_features_candle_ts"] = candle_ts
+    state["signal"]["advanced_features"] = state["advanced_features"]
+    state["locked_signal_candle_ts"] = candle_ts
+    side = state["signal"].get("signal")
+    if side in ("CALL", "PUT"):
+        expiry = int(state["signal"].get("recommended_duration_seconds") or seconds * 2)
+        try:
+            outcomes.log_signal(state["asset"], state["timeframe"], side,
+                                state["signal"].get("score", 0), latest_closed["close"],
+                                expiry, state["signal"].get("votes", []), candle_ts=candle_ts)
+        except Exception:
+            logging.getLogger("dmc.outcomes").exception("Could not log locked signal")
+        previous_alert = last_alert_candle.get(state["asset"])
+        if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID and (
+                previous_alert is None or candle_ts - previous_alert >= ALERT_COOLDOWN_CANDLES * seconds):
+            valid_until = candle_ts + expiry
+            message = (f"DANTE SIGNAL • {state['asset']} • {state['timeframe']}\\n"
+                       f"{side} • score {state['signal'].get('score', 0)}\\n"
+                       f"Entry reference: {latest_closed['close']}\\n"
+                       f"Valid until: {time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(valid_until))}")
+            threading.Thread(target=_send_telegram, args=(message,), daemon=True).start()
+            last_alert_candle[state["asset"]] = candle_ts
 
 # Serialize live-feed refreshes and button-triggered refreshes so an older
 # background calculation cannot overwrite the result of a newer button press.
@@ -470,7 +509,6 @@ def _refresh_with_priority():
     with refresh_mutex:
         _refresh_unlocked()
 
-@app.on_event("startup")
 async def startup():
     global feed, feed_task, refresh_event, refresh_task
     refresh_event = asyncio.Event()
@@ -488,10 +526,9 @@ async def startup():
     refresh_task = asyncio.create_task(refresh_worker())
     feed = PocketOptionFeed(WS_URL, AUTH_JSON, on_tick, on_history,
                             asset=state["asset"], period=TIMEFRAMES[state["timeframe"]],
-                            on_assets=on_assets)
+                            on_history_asset=on_history_asset, on_assets=on_assets)
     feed_task = asyncio.create_task(feed.run())
 
-@app.on_event("shutdown")
 async def shutdown():
     if feed:
         await feed.stop()
