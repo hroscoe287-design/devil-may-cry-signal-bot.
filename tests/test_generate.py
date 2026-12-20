@@ -35,6 +35,18 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(len(closed), 2)
         self.assertEqual(closed[-1]["ts"], candles[-2]["ts"])
 
+    def test_runtime_warms_up_with_80_real_closed_candles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = ApexRuntime(str(Path(tmp) / "warmup.db"))
+            runtime.configure("EURUSD_otc", "10s", 10)
+            candles = sample_candles(85, 10)
+            async def run():
+                return await runtime.generate(candles, candles[-1]["ts"] + 10, None,
+                                              "EURUSD_otc", "10s")
+            result = asyncio.run(run())
+            self.assertEqual(result["closed_candles"], 85)
+            self.assertNotIn("WARM-UP", result["reason"])
+
     def test_expired_generated_signal_is_wait(self):
         signal = {"signal": "CALL", "score": 82, "valid_until": 1000.0}
         expired = expire_generated(signal, 1000.01)
