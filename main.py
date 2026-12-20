@@ -18,7 +18,7 @@ from engine import DMCSignalEngine
 from momentum_persistence import MomentumPersistence
 from di_fractal_filter import DIFractalFilter, build_events, label_events
 from feature_lab import DanteFeatureLab
-from apex_runtime import ApexRuntime
+from apex_runtime import ApexRuntime, expire_generated
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title=APP_NAME)
@@ -252,7 +252,7 @@ def on_tick(asset, price, ts):
     di_fractal_builder.update(price, ts)
     request_refresh()
 
-def evaluate_persistence(snapshot=None):
+def _evaluate_persistence_uncached(snapshot=None):
     # Reuse the exact candle snapshot used by refresh() so MPI and the
     # indicator engine cannot report values from different ticks.
     snapshot = builder.snapshot() if snapshot is None else snapshot
@@ -309,6 +309,24 @@ def evaluate_persistence(snapshot=None):
                 "regime_hit_rate": None, "take": False, "components": None,
                 "status": f"MPI ERROR • {type(exc).__name__}: {exc}",
                 "gate_enabled": USE_PERSISTENCE_GATE}
+
+
+_mpi_cache_key = None
+_mpi_cache_value = None
+
+def evaluate_persistence(snapshot=None):
+    global _mpi_cache_key, _mpi_cache_value
+    snap = builder.snapshot() if snapshot is None else snapshot
+    seconds = TIMEFRAMES[state["timeframe"]]
+    now_ts = latest_broker_tick_ts or time.time()
+    from apex_indicator import drop_forming
+    closed = drop_forming(snap, seconds, now_ts)
+    key = (state["asset"], state["timeframe"], int(closed[-1].get("ts", 0)) if closed else 0, len(closed))
+    if key == _mpi_cache_key and _mpi_cache_value is not None:
+        return dict(_mpi_cache_value)
+    result = _evaluate_persistence_uncached(snap)
+    _mpi_cache_key, _mpi_cache_value = key, dict(result)
+    return result
 
 
 def _evaluate_di_fractal_ai_uncached(snapshot):
@@ -614,10 +632,7 @@ async def health():
 
 @app.get("/api/state")
 async def api_state():
-    generated = dict(state.get("generated") or {})
-    if generated and generated.get("signal") in ("CALL", "PUT") and time.time() >= float(generated.get("valid_until", 0)):
-        generated.update(signal="WAIT", score=0, confidence=0, reason="expired - press GENERATE",
-                         expired=True, win_probability=None, probability_label="EXPIRED")
+    generated = expire_generated(state.get("generated"), time.time()) or {}
     return {
         **state, "generated": generated or None, "candles": builder.snapshot()[-120:],
         "tick_features": tick_tracker.snapshot(),
@@ -702,7 +717,7 @@ async def config(request: Request):
         return {"ok": False, "error": "Unknown asset. Refresh the broker catalog first."}
     if tf not in TIMEFRAMES:
         return {"ok": False, "error": "Unsupported timeframe."}
-    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status, di_fractal_builder, builder, latest_broker_tick_ts
+    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status, di_fractal_builder, builder, latest_broker_tick_ts, _mpi_cache_key, _mpi_cache_value, _di_fractal_cache_key, _di_fractal_cache_value
     di_fractal_model = None
     di_fractal_last_train_ts = None
     di_fractal_last_attempt_ts = None
@@ -718,6 +733,8 @@ async def config(request: Request):
         builder = CandleBuilder(TIMEFRAMES[tf], candle_capacity(TIMEFRAMES[tf]))
         di_fractal_builder = CandleBuilder(TIMEFRAMES[tf], 5000)
         latest_broker_tick_ts = 0.0
+        _mpi_cache_key = _mpi_cache_value = None
+        _di_fractal_cache_key = _di_fractal_cache_value = None
     apex_runtime.configure(asset, tf, TIMEFRAMES[tf])
     if feed:
         await feed.change_subscription(asset, TIMEFRAMES[tf])
@@ -876,7 +893,7 @@ function renderAnalysisChecklist(r){
 }
 function renderSignal(s){
  const raw=s.signal||"WAIT";const sig=raw==="CALL"?"UP":raw==="PUT"?"DOWN":raw;const el=document.getElementById("sig");el.textContent=sig;el.className="signal "+(sig==="UP"?"up":sig==="DOWN"?"down":"wait");
- const c=s.score??s.confidence??0;document.getElementById('confidence').textContent=c+' / 100 • '+(s.asset||'')+' • '+(s.timeframe||'');const overallSide=s.di_direction||'WAIT';const overall=document.getElementById('overallJudgment');overall.textContent=c+' '+overallSide;overall.style.color=overallSide==='CALL'?'#4fe08b':overallSide==='PUT'?'#ff5964':'#ffd36a';const dd=s.direction_dominator||{};document.getElementById('overallDetail').textContent=(s.raw_score??0)+' / '+(s.score_max??1520)+' raw points • '+(s.signal==='WAIT'?'ACTION: WAIT — '+(s.fakeout_protection==='BLOCKED'?'candle safety block':'score below threshold'):'ACTION: '+s.signal+' signal cleared score and candle checks')+' • DI DOMINATOR +50 • DIRECTION DOMINATOR '+(dd.signal||'WAIT')+' '+(dd.score??0)+'/200 (CALL '+(dd.call_points??0)+' / PUT '+(dd.put_points??0)+')';
+ const c=s.score??s.confidence??0;document.getElementById('confidence').textContent=c+' / 100 • '+(s.asset||'')+' • '+(s.timeframe||'');const overallSide=s.di_direction||s.signal||'WAIT';const overall=document.getElementById('overallJudgment');overall.textContent=c+' '+overallSide;overall.style.color=overallSide==='CALL'?'#4fe08b':overallSide==='PUT'?'#ff5964':'#ffd36a';const dd=s.direction_dominator||{};document.getElementById('overallDetail').textContent=(s.raw_score??0)+' / '+(s.score_max??1520)+' raw points • '+(s.signal==='WAIT'?'ACTION: WAIT — '+(s.fakeout_protection==='BLOCKED'?'candle safety block':'score below threshold'):'ACTION: '+s.signal+' signal cleared score and candle checks')+' • DI DOMINATOR +50 • DIRECTION DOMINATOR '+(dd.signal||'WAIT')+' '+(dd.score??0)+'/200 (CALL '+(dd.call_points??0)+' / PUT '+(dd.put_points??0)+')';
  const rank=s.score_label||(c>=90?'DEVIL TRIGGER':c>=80?'EXCELLENT':c>=75?'GREAT':c>=70?'GOOD':'SHAKY');
  const rankEl=document.getElementById('scoreLabel');rankEl.textContent=(s.agreement_label?s.agreement_label+' • ':'')+rank;
  rankEl.style.color=(s.agreement_count>=7)?'#22c55e':(s.agreement_count===6)?'#60a5fa':(s.agreement_count===5)?'#eab308':'#ff5964';
