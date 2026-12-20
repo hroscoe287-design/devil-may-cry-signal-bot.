@@ -194,12 +194,28 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         result = self.evaluate(di_spread_prev=20.0)
         self.assertEqual(result["signal"], "CALL")
         self.assertAlmostEqual(result["raw_score"], sum(v["points"] for v in result["votes"] if v["direction"] == "CALL"), places=1)
-        self.assertEqual(result["score"], round(sum(v["direction"] == "CALL" for v in result["votes"]) * 100 / len(result["votes"]), 1))
+        qualifying_call = sum(1 for v in result["votes"]
+                              if v["direction"] == "CALL"
+                              and v["points"] >= 0.25 * v["max_points"])
+        self.assertEqual(result["score"], round(qualifying_call * 100 / len(result["votes"]), 1))
+        self.assertEqual(result["consensus_denominator"], len(result["votes"]))
+        self.assertEqual(result["agreement_total"], len(result["votes"]))
+        self.assertEqual(result["vote_agreement_minimum_points_ratio"], 0.25)
         self.assertEqual(result["score_max"], 1520)
         future_votes = [v for v in result["votes"] if v["indicator"].startswith("FUTURE SIGHT")]
         self.assertEqual(len(future_votes), 6)
         self.assertEqual(sum(v["max_points"] for v in future_votes), 180)
         self.assertFalse(result["automatic_execution"])
+
+    def test_wait_votes_remain_in_consensus_denominator(self):
+        result = self.evaluate(ema9=2.0, ema21=1.0, di_spread_prev=20.0)
+        self.assertEqual(result["consensus_denominator"], len(result["votes"]))
+        self.assertGreater(result["wait_vote_count"], 0)
+        qualifying = sum(1 for v in result["votes"]
+                         if v["direction"] == "CALL"
+                         and v["points"] >= 0.25 * v["max_points"])
+        self.assertEqual(result["score"],
+                         round(100.0 * qualifying / len(result["votes"]), 1))
 
     def test_bbw_expansion_gets_15_points_and_does_not_choose_direction(self):
         result = self.evaluate()

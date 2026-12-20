@@ -581,13 +581,19 @@ def calculate(candles, tf):
         di_spread_series, supreme_macd_fast, supreme_macd_slow, supreme_macd_signal
     )
     supreme_spread_macd = last(spread_macd_hist)
-    roc_base = float(c.iloc[quality_idx-supreme_roc_lookback]) if quality_idx >= supreme_roc_lookback else 0.0
-    supreme_roc = ((float(c.iloc[quality_idx]) / roc_base - 1.0) * 100.0
-                   if roc_base else None)
+    # quality_idx is deliberately -1 (latest forming candle). Convert it to
+    # a positive positional index before applying lookbacks; comparing -1 to
+    # the lookback incorrectly forced ROC to None and sliced persistence empty.
+    roc_idx = quality_idx if quality_idx >= 0 else len(c) + quality_idx
+    roc_base_idx = roc_idx - supreme_roc_lookback
+    roc_base = float(c.iloc[roc_base_idx]) if roc_base_idx >= 0 else 0.0
+    roc_now = float(c.iloc[roc_idx]) if 0 <= roc_idx < len(c) else 0.0
+    supreme_roc = ((roc_now / roc_base - 1.0) * 100.0
+                   if roc_base and np.isfinite(roc_base) else None)
+    persistence_start = max(0, roc_idx - supreme_persistence_lookback + 1)
     recent_spreads = [
-        float(x) for x in di_spread_series.iloc[
-            quality_idx-supreme_persistence_lookback+1:quality_idx+1
-        ] if pd.notna(x)
+        float(x) for x in di_spread_series.iloc[persistence_start:roc_idx+1]
+        if pd.notna(x)
     ]
     supreme_persistence = (
         sum(1 if x > 0 else -1 if x < 0 else 0 for x in recent_spreads) /
