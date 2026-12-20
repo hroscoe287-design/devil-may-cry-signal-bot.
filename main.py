@@ -682,7 +682,15 @@ async def _generate_once():
     # history even when the short live builder is temporarily empty after a
     # market/timeframe switch; merge by timestamp rather than reporting 0 bars.
     def prepare_generation_inputs():
+        global _mpi_cache_key, _mpi_cache_value, _di_fractal_cache_key, _di_fractal_cache_value
         with refresh_mutex:
+            # A button press is an explicit request for a full fresh pass.
+            # Invalidate per-candle memoization so diagnostics and feature
+            # analysis are recomputed even when no new candle has closed.
+            _mpi_cache_key = _mpi_cache_value = None
+            _di_fractal_cache_key = _di_fractal_cache_value = None
+            state["advanced_features_candle_ts"] = None
+            state["background_diagnostics_candle_ts"] = None
             live_rows = builder.snapshot()
             archive_rows = di_fractal_builder.snapshot()
             merged = {}
