@@ -17,7 +17,7 @@ PRIORS = {"ULTRA": (0.50, 0.50, 0.15), "FAST": (0.60, 0.40, 0.15),
 @dataclass
 class ApexConfig:
     tf_seconds: int = 10
-    expiry_bars: int = 2
+    expiry_bars: int = 1
     payout: float = 0.85
     margin: float = 0.015
     vol_span: int = 30
@@ -37,7 +37,7 @@ class ApexConfig:
     profile: str = "FAST"
 
     @classmethod
-    def for_timeframe(cls, tf_seconds, expiry_bars=2, **kw):
+    def for_timeframe(cls, tf_seconds, expiry_bars=1, **kw):
         tf = int(tf_seconds)
         return cls(tf_seconds=tf, expiry_bars=int(expiry_bars),
                    profile="ULTRA" if tf <= 20 else "FAST" if tf <= 300 else "SLOW", **kw)
@@ -385,7 +385,7 @@ def _selftest_candles(n=900, tf=10):
 
 
 def selftest():
-    cfg = ApexConfig.for_timeframe(10, expiry_bars=2)
+    cfg = ApexConfig.for_timeframe(10, expiry_bars=1)
     candles = _selftest_candles()
     full = compute_features(candles, cfg)
     causal = True
