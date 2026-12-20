@@ -22,6 +22,14 @@ class OutcomeLoggerTests(unittest.TestCase):
         second = self.logger.log_signal("EURUSD_otc", "10s", "CALL", 75, 1.25,
                                         20, [], candle_ts=100, expires_at=130)
         self.assertEqual(first, second)
+        _, inserted = self.logger.log_signal(
+            "EURUSD_otc", "10s", "CALL", 75, 1.25, 20, [],
+            candle_ts=100, expires_at=130, return_created=True)
+        self.assertFalse(inserted)
+        _, inserted_new = self.logger.log_signal(
+            "EURUSD_otc", "10s", "CALL", 75, 1.25, 20, [],
+            candle_ts=110, expires_at=140, return_created=True)
+        self.assertTrue(inserted_new)
         self.assertEqual(self.logger.resolve_due("EURUSD_otc", 1.25, now_ts=129), 0)
         self.assertEqual(self.logger.resolve_due("EURUSD_otc", 1.25, now_ts=130), 1)
         stats = self.logger.stats_by_bucket("EURUSD_otc", "10s")
