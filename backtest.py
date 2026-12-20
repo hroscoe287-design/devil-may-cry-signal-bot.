@@ -97,10 +97,14 @@ def main():
         n, wins = item["signals"], item["wins"]
         rate = wins / n if n else None
         total_n += n; total_w += wins
-        print(f"{name:<14} {n:>8} {wins:>8} {rate*100:>9.2f}% {('+' if rate is not None and rate >= break_even else '') + (f'{(rate-break_even)*100:.2f}pp' if rate is not None else '—'):>10}")
+        rate_text = f"{rate * 100:.2f}%" if rate is not None else "—"
+        vs_text = (("+" if rate >= break_even else "") + f"{(rate - break_even) * 100:.2f}pp") if rate is not None else "—"
+        print(f"{name:<14} {n:>8} {wins:>8} {rate_text:>10} {vs_text:>10}")
     overall = total_w / total_n if total_n else None
     print("-" * 54)
-    print(f"{'OVERALL':<14} {total_n:>8} {total_w:>8} {overall*100:>9.2f}% {('+' if overall is not None and overall >= break_even else '') + (f'{(overall-break_even)*100:.2f}pp' if overall is not None else '—'):>10}")
+    overall_text = f"{overall * 100:.2f}%" if overall is not None else "—"
+    overall_vs = (("+" if overall >= break_even else "") + f"{(overall - break_even) * 100:.2f}pp") if overall is not None else "—"
+    print(f"{'OVERALL':<14} {total_n:>8} {total_w:>8} {overall_text:>10} {overall_vs:>10}")
     print("Note: ties are losses. Results are historical replay, not a guarantee of future performance.")
 
 
