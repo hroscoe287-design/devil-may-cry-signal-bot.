@@ -667,7 +667,7 @@ class PocketOptionFeed:
                                 if history:
                                     if self.on_history_asset:
                                         history_asset = self._display_asset(body.get("asset") or body.get("symbol") or self.asset) if isinstance(body, dict) else self.asset
-                                        self.on_history_asset(history_asset, history)
+                                        self.on_history_asset(history_asset, self.period, history)
                                     elif self.on_history:
                                         self.on_history(history)
                                     log.info("Pocket Option real broker candle history loaded: %d bars", len(history))
