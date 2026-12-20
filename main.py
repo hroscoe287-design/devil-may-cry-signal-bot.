@@ -5,6 +5,8 @@ import time
 import threading
 import math
 import os
+import sqlite3
+from tick_features import TickFeatureTracker
 import pandas as pd
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
@@ -19,6 +21,26 @@ from feature_lab import DanteFeatureLab
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title=APP_NAME)
+FRACTAL_MAX_AGE = int(os.getenv("FRACTAL_MAX_AGE", "4"))
+tick_tracker = TickFeatureTracker()
+SIGNALS_DB = os.getenv("SIGNALS_DB", "signals.db")
+_db_lock = threading.Lock()
+_last_persisted_candle = None
+_last_logged_signal_key = None
+
+def _init_signals_db():
+    with sqlite3.connect(SIGNALS_DB) as con:
+        con.execute("""CREATE TABLE IF NOT EXISTS signal_outcomes (
+            event_key TEXT PRIMARY KEY, created_at REAL NOT NULL, asset TEXT, timeframe TEXT,
+            candle_ts INTEGER, signal TEXT, gate_reason TEXT, reason TEXT,
+            indicators_json TEXT, tick_features_json TEXT)""")
+        con.execute("""CREATE TABLE IF NOT EXISTS candle_features (
+            candle_ts INTEGER NOT NULL, asset TEXT NOT NULL, timeframe TEXT NOT NULL,
+            open REAL NOT NULL, close REAL NOT NULL, features_json TEXT NOT NULL,
+            PRIMARY KEY(candle_ts, asset, timeframe))""")
+
+_init_signals_db()
+
 state = {
     "asset": DEFAULT_ASSET,
     "timeframe": DEFAULT_TIMEFRAME,
@@ -191,6 +213,7 @@ def on_tick(asset, price, ts):
         return
     state["price"] = price
     state["last_tick"] = time.time()
+    tick_tracker.update(price, state["last_tick"])
     builder.update(price, ts)
     di_fractal_builder.update(price, ts)
     request_refresh()
@@ -353,6 +376,50 @@ def evaluate_di_fractal_ai(snapshot):
     return dict(result)
 
 
+def _persist_live_records(snapshot, gate_reasons=None):
+    """Persist one signal/outcome diagnostic per live candle and closed-candle feature row."""
+    global _last_persisted_candle, _last_logged_signal_key
+    if not snapshot:
+        return
+    tick = tick_tracker.snapshot()
+    values = state.get("indicators", {})
+    latest_ts = int(snapshot[-1].get("ts", 0))
+    event_key = f"{state['asset']}|{state['timeframe']}|{latest_ts}"
+    try:
+        with _db_lock, sqlite3.connect(SIGNALS_DB) as con:
+            if event_key != _last_logged_signal_key:
+                con.execute(
+                    "INSERT OR REPLACE INTO signal_outcomes VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (event_key, time.time(), state["asset"], state["timeframe"], latest_ts,
+                     state.get("signal", {}).get("signal", "WAIT"),
+                     " • ".join(gate_reasons or []),
+                     state.get("signal", {}).get("reason", ""),
+                     json.dumps(values, default=str), json.dumps(tick, default=str)))
+                _last_logged_signal_key = event_key
+            # On the first tick of a new bar, snapshot[:-1] contains the most
+            # recently closed broker candle. Calculate its indicator vector
+            # from real candles only; tick fields are websocket-only.
+            if len(snapshot) > 1:
+                closed = snapshot[:-1]
+                candle = closed[-1]
+                candle_ts = int(candle.get("ts", 0))
+                candle_key = (state["asset"], state["timeframe"], candle_ts)
+                if candle_key != _last_persisted_candle:
+                    closed_result = calculate(closed, TIMEFRAMES[state["timeframe"]])
+                    feature_values = dict(closed_result.get("values", {}))
+                    feature_values.update(tick)
+                    if closed_result.get("ready"):
+                        con.execute(
+                            "INSERT OR IGNORE INTO candle_features "
+                            "(candle_ts,asset,timeframe,open,close,features_json) VALUES (?,?,?,?,?,?)",
+                            (candle_ts, state["asset"], state["timeframe"],
+                             float(candle.get("open", 0)), float(candle.get("close", 0)),
+                             json.dumps(feature_values, default=str)))
+                    _last_persisted_candle = candle_key
+    except Exception:
+        logging.getLogger("dmc.database").exception("Could not persist signal/candle features")
+
+
 def _refresh_unlocked():
     # One immutable snapshot per refresh keeps all displayed scores aligned.
     snapshot = builder.snapshot()
@@ -369,6 +436,20 @@ def _refresh_unlocked():
             "votes": [], "automatic_execution": False, "mode": "SIGNAL_ONLY",
         }
         state["signal"]["momentum_persistence"] = state["persistence"]
+        # Volatility/chop safety gate: this only converts a signal to WAIT.
+        bbw_change = state["indicators"].get("bbw_change_5_pct")
+        squeezed = bool(state["indicators"].get("bollinger_squeeze"))
+        poor_quality = state["signal"].get("candle_quality") == "POOR"
+        gate_reasons = []
+        if bbw_change is not None and float(bbw_change) < -20.0 and squeezed:
+            gate_reasons.append(f"BBW contraction {float(bbw_change):.1f}% with Bollinger squeeze")
+        if poor_quality:
+            gate_reasons.append("CANDLE QUALITY POOR")
+        state["signal"]["volatility_chop_gate"] = "BLOCKED" if gate_reasons else "CLEAR"
+        state["signal"]["volatility_chop_gate_reason"] = " • ".join(gate_reasons)
+        if gate_reasons and state["signal"].get("signal") in ("CALL", "PUT"):
+            state["signal"]["signal"] = "WAIT"
+            state["signal"]["reason"] = "WAIT: volatility/chop gate • " + " • ".join(gate_reasons)
         # Optional gate is OFF by default and may only confirm the existing direction.
         if USE_PERSISTENCE_GATE and state["signal"].get("signal") in ("CALL", "PUT"):
             p = state["persistence"]
@@ -386,6 +467,7 @@ def _refresh_unlocked():
             state["advanced_features"] = feature_lab.analyze(snapshot, feature_values, state["signal"], state["asset"], state["timeframe"])
             state["advanced_features_candle_ts"] = latest_feature_ts
         state["signal"]["advanced_features"] = state["advanced_features"]
+        _persist_live_records(snapshot, gate_reasons)
     else:
         # Keep the selected timeframe's exact Aroon/OsMA settings visible while
         # real broker history is warming up; never substitute shorter periods.
@@ -462,6 +544,7 @@ async def health():
 async def api_state():
     return {
         **state, "candles": builder.snapshot()[-120:],
+        "tick_features": tick_tracker.snapshot(),
         "automatic_execution": False, "mode": "SIGNAL_ONLY",
         "feed_connected": bool(feed and feed.connected),
     }
@@ -517,7 +600,7 @@ async def generate():
         })
     checklist.extend([
         {"name": "Fractal timing",
-         "status": "CONFIRMED" if any(v.get("indicator") == "Fractal" and "CONFIRMED" in v.get("detail", "") for v in votes) else "PROVISIONAL / WAIT",
+         "status": "CONFIRMED" if values.get("fractal_last_arrow_age") is not None and int(values.get("fractal_last_arrow_age")) <= FRACTAL_MAX_AGE else "STALE / PROVISIONAL",
          "detail": "Confirmed Fractal(2) waits for two right-side candles; an early candidate can earn partial credit after one closed right-side candle."},
         {"name": "Candle quality and fakeout protection",
          "status": signal_result.get("fakeout_protection", "WAIT"),
@@ -797,7 +880,7 @@ async function poll(){
  updateCharts(s.candles||[],s.signal||{});
  const z=s.signal||{};
  const scoreSide=z.di_direction||'WAIT';const scoreSummary='<div style="padding:12px;margin:10px 0;border:1px solid #8b5960;border-radius:9px;background:#21191e"><div class="muted">OVERALL DIRECTIONAL SCORE</div><strong style="font-size:28px;color:'+(scoreSide==='CALL'?'#4fe08b':scoreSide==='PUT'?'#ff5964':'#ffd36a')+'">'+(z.score??0)+' / 100 • '+scoreSide+'</strong><div class="muted">'+(z.raw_score??0)+' / '+(z.score_max??1170)+' aligned points • ACTION '+(z.signal||'WAIT')+' • '+(z.score_label||'SHAKY')+'</div></div>';const warnings=Array.isArray(z.conflict_warnings)?z.conflict_warnings:[];const warningHtml=warnings.length?'<div style="padding:10px;margin:10px 0;border:1px solid #a87932;border-radius:8px;background:#251f16;color:#ffd58a"><b>⚠ DANTE CONFLICT CHECK</b>'+warnings.map(w=>'<div style="margin-top:5px">• '+escapeChecklist(w)+'</div>').join('')+'</div>':'';document.getElementById('scoreBreakdown').innerHTML=warningHtml+'<b class="muted">DANTE JUDGMENT • '+(z.votes||[]).length+' SCORED VOTES • '+(z.score_max??1170)+'-POINT BUDGET • DISPLAYED STRENGTH NORMALIZED TO 100 • CANDLE QUALITY / FAKEOUT FILTER</b>'+scoreSummary+((z.votes||[]).map(x=>'<div style="padding:9px 0;border-bottom:1px solid #343540"><div style="display:flex;justify-content:space-between;gap:10px"><span>'+x.indicator+' <small style="letter-spacing:0;color:#a6a8b2">• '+x.direction+'</small></span><b>'+(x.points??0)+' / '+(x.max_points??0)+'</b></div>'+((x.indicator==='DIRECTION DOMINATOR'||x.indicator==='BUYER vs SELLER DOMINANCE AI')?'<div class="muted" style="font-size:11px;white-space:normal;margin-top:5px">'+escapeChecklist(x.detail||'')+'</div>':'')+'</div>').join('')||'<p class="muted">Waiting for enough real candles to calculate indicator scores.</p>');
- const v=s.indicators||{};document.getElementById('indicators').innerHTML=['future_sight_candles_used','future_sight_ready','jaw','teeth','lips','adx','plus_di','minus_di','di_spread','di_spread_strength','di_spread_state','di_velocity','di_acceleration','di_crossover_status','di_crossover_target','di_crossover_eta_candles','di_crossover_eta_seconds','di_persistence_status','di_persistence_confidence','di_expected_hold_candles','di_expected_hold_seconds','di_recent_cross_flips','di_completed_spreads_used','supreme_side','supreme_strength','supreme_stage','supreme_spread_macd','supreme_roc','supreme_components','supreme_macd_fast','supreme_macd_slow','supreme_macd_signal','supreme_roc_lookback','supreme_persistence_lookback','supreme_normalization_lookback','supreme_velocity_scale','supreme_acceleration_scale','supreme_spread_macd_scale','supreme_roc_scale','di_spread_prev','ema9','ema21','macd_hist','aroon_up','aroon_down','osma_hist','fractal_up_arrow','fractal_down_arrow','fractal_early_up_arrow','fractal_early_down_arrow','fractal_period','aroon_period','osma_fast','osma_slow','osma_signal_period','selected_timeframe_seconds','reference_timeframe_seconds','indicator_scale_factor','required_candles','available_candles','history_ready','reference_trade_duration_seconds','vortex_plus','vortex_minus','vortex_spread','vortex_period','vortex_plus_prev','vortex_minus_prev','vortex_spread_prev2','vortex_velocity','vortex_acceleration','vortex_projected_spread','vortex_projected_side','vortex_cross_approaching','vortex_cross_eta_candles','bollinger_upper','bollinger_middle','bollinger_lower','bollinger_close','bollinger_period','bollinger_deviation','bollinger_width','bollinger_width_prev','bollinger_middle_slope','bollinger_expanding','bollinger_squeeze','bollinger_position','bollinger_false_breakout_side','bbw_period','bbw_deviation','bbw_width','bbw_width_prev','bbw_change_5_pct','bbw_slope','bbw_slope_pct','bbw_acceleration','bbw_expansion_ratio','bbw_expanding','bbw_accelerating','bbw_squeeze','bbw_squeeze_release','flow_efficiency_ratio','flow_efficiency_ratio_prev','flow_choppiness','flow_side','flow_er_period','flow_chop_period','flow_momentum_exhaustion'].map(k=>'<div><span class="muted">'+(k==='fractal_up_arrow'?'GREEN UP ARROW = PUT':k==='fractal_down_arrow'?'RED DOWN ARROW = CALL':k==='fractal_last_arrow_side'?'LAST CONFIRMED FRACTAL SIDE':k==='fractal_last_arrow_age'?'LAST CONFIRMED FRACTAL AGE (CANDLES)':k==='fractal_period'?'FRACTAL SETTING':k==='di_persistence_confidence'?'DI PERSISTENCE SCORE (HEURISTIC)':k.replaceAll('_',' ').toUpperCase())+'</span><br><b>'+(v[k]??'—')+'</b></div>').join('');
+ const v=s.indicators||{};document.getElementById('indicators').innerHTML=['future_sight_candles_used','future_sight_ready','jaw','teeth','lips','adx','plus_di','minus_di','di_spread','di_spread_strength','di_spread_strength_state','di_velocity','di_acceleration','di_crossover_status','di_crossover_target','di_crossover_eta_candles','di_crossover_eta_seconds','di_persistence_status','di_persistence_confidence','di_expected_hold_candles','di_expected_hold_seconds','di_recent_cross_flips','di_completed_spreads_used','supreme_side','supreme_strength','supreme_stage','supreme_spread_macd','supreme_roc','supreme_components','supreme_macd_fast','supreme_macd_slow','supreme_macd_signal','supreme_roc_lookback','supreme_persistence_lookback','supreme_normalization_lookback','supreme_velocity_scale','supreme_acceleration_scale','supreme_spread_macd_scale','supreme_roc_scale','di_spread_prev','ema9','ema21','macd_hist','aroon_up','aroon_down','osma_hist','fractal_up_arrow','fractal_down_arrow','fractal_early_up_arrow','fractal_early_down_arrow','fractal_last_arrow_side','fractal_last_arrow_age','fractal_period','aroon_period','osma_fast','osma_slow','osma_signal_period','selected_timeframe_seconds','reference_timeframe_seconds','indicator_scale_factor','required_candles','available_candles','history_ready','reference_trade_duration_seconds','vortex_plus','vortex_minus','vortex_spread','vortex_period','vortex_plus_prev','vortex_minus_prev','vortex_spread_prev2','vortex_velocity','vortex_acceleration','vortex_projected_spread','vortex_projected_side','vortex_cross_approaching','vortex_cross_eta_candles','bollinger_upper','bollinger_middle','bollinger_lower','bollinger_close','bollinger_period','bollinger_deviation','bollinger_width','bollinger_width_prev','bollinger_middle_slope','bollinger_expanding','bollinger_squeeze','bollinger_position','bollinger_false_breakout_side','bbw_period','bbw_deviation','bbw_width','bbw_width_prev','bbw_change_5_pct','bbw_slope','bbw_slope_pct','bbw_acceleration','bbw_expansion_ratio','bbw_expanding','bbw_accelerating','bbw_squeeze','bbw_squeeze_release','flow_efficiency_ratio','flow_efficiency_ratio_prev','flow_choppiness','flow_side','flow_er_period','flow_chop_period','flow_momentum_exhaustion'].map(k=>'<div><span class="muted">'+(k==='fractal_up_arrow'?'GREEN UP ARROW = PUT':k==='fractal_down_arrow'?'RED DOWN ARROW = CALL':k==='fractal_last_arrow_side'?'LAST CONFIRMED FRACTAL SIDE':k==='fractal_last_arrow_age'?'LAST CONFIRMED FRACTAL AGE (CANDLES)':k==='fractal_period'?'FRACTAL SETTING':k==='di_persistence_confidence'?'DI PERSISTENCE SCORE (HEURISTIC)':k.replaceAll('_',' ').toUpperCase())+'</span><br><b>'+(v[k]&&typeof v[k]==='object'?JSON.stringify(v[k]):(v[k]??'—'))+'</b></div>').join('');
  document.getElementById("status").textContent="Feed: "+(h.feed_connected?"CONNECTED":"DISCONNECTED")+" • Auth: "+(h.authenticated?"OK":"NOT VERIFIED")+" • Auth configured: "+h.auth_configured+" • Live price: "+(s.price??"—")+" • Auto-trading: OFF"+(h.last_feed_error?" • "+h.last_feed_error:"");
  }catch(e){
   document.getElementById("status").textContent="Dashboard reconnecting • "+e.message+" • Auto-trading: OFF";
