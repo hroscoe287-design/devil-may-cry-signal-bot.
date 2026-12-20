@@ -53,6 +53,15 @@ class OutcomeLoggerTests(unittest.TestCase):
         self.assertTrue(self.logger.save_candle("EURUSD_otc", "10s", candle))
         self.assertEqual(len(self.logger.candles("EURUSD_otc", "10s")), 1)
 
+    def test_batch_candle_storage_is_idempotent(self):
+        candles = [
+            {"ts": 100, "open": 1.0, "high": 1.2, "low": 0.9, "close": 1.1},
+            {"ts": 110, "open": 1.1, "high": 1.3, "low": 1.0, "close": 1.2},
+        ]
+        self.assertEqual(self.logger.save_candles("EURUSD_otc", "10s", candles), 2)
+        self.assertEqual(self.logger.save_candles("EURUSD_otc", "10s", candles), 2)
+        self.assertEqual(len(self.logger.candles("EURUSD_otc", "10s")), 2)
+
 
 class BacktestTests(unittest.TestCase):
     def test_replay_includes_last_valid_expiry_candle(self):
