@@ -34,9 +34,9 @@ class DMCSignalEngine:
         "DI FRACTAL CONTINUATION AI": 60,
         "BUYER vs SELLER DOMINANCE AI": 150,
         "AI SUPER X": 300,
-        "APEX • ADAPTIVE MARKET MODEL": 400,
+        "APEX • ADAPTIVE MARKET MODEL": 800,
     }
-    TOTAL_POINTS = 1920
+    TOTAL_POINTS = 2320
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
