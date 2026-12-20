@@ -760,8 +760,15 @@ async def _generate_once():
     # A manual Generate press must never recycle a cached legacy direction when
     # APEX has no newly evaluable closed broker candles. Publish a fresh WAIT
     # generation instead; the UI can then clearly show the real-feed warm-up.
-    if int(apex_result.get("closed_candles") or 0) == 0:
+    if not history_received or int(apex_result.get("closed_candles") or 0) == 0:
         generated_at = apex_result.get("generated_at", time.time())
+        wait_reason = (
+            "WAIT: Generate did not receive a fresh matching Pocket Option history response. "
+            "Check the authenticated live feed and try Generate again."
+            if not history_received else
+            "WAIT: fresh broker history contained no completed real candles for this market/timeframe. "
+            "Wait for a completed candle and Generate again."
+        )
         wait_result = {
             "signal": "WAIT", "final_direction": "WAIT", "strategy_direction": "WAIT",
             "score": 0.0, "confidence": 0.0, "weighted_score": 0.0,
@@ -769,7 +776,7 @@ async def _generate_once():
             "raw_call_score": 0.0, "raw_put_score": 0.0,
             "call_score": 0.0, "put_score": 0.0,
             "consensus_score": 0.0, "agreement_count": 0, "agreement_total": 0,
-            "votes": [], "reason": "WAIT: no closed real Pocket Option candles are available for a fresh APEX judgment. Generate again after the live feed closes a candle.",
+            "votes": [], "reason": wait_reason,
             "apex_diagnostic": apex_result, "legacy_engine": legacy,
             "generation_id": apex_result.get("generation_id"),
             "generated_at": generated_at, "entry_price": entry_price,
