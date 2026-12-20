@@ -8,6 +8,7 @@ import re
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -36,10 +37,18 @@ class ApexRuntime:
         self._generation_id = 0
         self._init_db()
 
+    @contextmanager
     def _connect(self):
         con = sqlite3.connect(self.db_path, timeout=2.0)
         con.row_factory = sqlite3.Row
-        return con
+        try:
+            yield con
+            con.commit()
+        except Exception:
+            con.rollback()
+            raise
+        finally:
+            con.close()
 
     def _init_db(self):
         with self._connect() as con:
