@@ -751,11 +751,17 @@ async def generate():
     # especially the Supreme DI leader/crossover, validates or challenges it.
     primary = dict(legacy)
     primary.pop("win_probability", None)
-    apex_side = apex_result.get("signal") if apex_result.get("signal") in ("CALL", "PUT") else "WAIT"
+    apex_raw_side = apex_result.get("signal") if apex_result.get("signal") in ("CALL", "PUT") else "WAIT"
     try:
         apex_strength = max(0.0, min(100.0, float(apex_result.get("score") or 0.0)))
     except (TypeError, ValueError):
         apex_strength = 0.0
+    # A very weak directional prior is not a usable APEX decision. Treat it
+    # as an abstention so it cannot suppress a strong independent consensus.
+    # Keep apex_raw_side in diagnostics so the model's raw lean remains visible.
+    APEX_MIN_DIRECTIONAL_STRENGTH = 35.0
+    apex_side = (apex_raw_side if apex_raw_side in ("CALL", "PUT")
+                 and apex_strength >= APEX_MIN_DIRECTIONAL_STRENGTH else "WAIT")
     # APEX can correctly abstain (WAIT) for market-quality reasons while still
     # having a usable directional prior. Preserve that strength as a diagnostic
     # score; it must never turn an APEX WAIT into a CALL/PUT.
@@ -802,6 +808,7 @@ async def generate():
     consensus_fallback = bool(
         apex_side == "WAIT" and strategy_side in ("CALL", "PUT")
         and denominator >= 5 and strategy_confirmation >= 70.0
+        and (di_side == "WAIT" or di_side == strategy_side)
     )
     confirmation_for_display = indicator_confirmation if apex_side != "WAIT" else strategy_confirmation
     if apex_side != "WAIT":
@@ -877,7 +884,10 @@ async def generate():
     primary.update({
         "signal": final_signal, "final_direction": final_side,
         "strategy_direction": strategy_side, "apex_matches_strategy": bool(apex_side == strategy_side and apex_side != "WAIT"),
-        "apex_primary": True, "di_direction": di_side, "di_dominator_direction": di_dominator_side,
+        "apex_primary": True, "apex_raw_direction": apex_raw_side,
+        "apex_direction_usable": apex_side in ("CALL", "PUT"),
+        "apex_min_directional_strength": APEX_MIN_DIRECTIONAL_STRENGTH,
+        "di_direction": di_side, "di_dominator_direction": di_dominator_side,
         "di_conflict": di_conflict, "di_conflict_blocked": di_conflict_blocked,
         "indicator_confirmation": indicator_confirmation,
         "apex_confluence_bonus": 0.0, "votes": votes,
