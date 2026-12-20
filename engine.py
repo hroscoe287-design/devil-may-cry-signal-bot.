@@ -152,7 +152,6 @@ class DMCSignalEngine:
         candle_pressure_side = v.get("supreme_candle_pressure_side", "WAIT")
         velocity_side = "WAIT"
         acceleration_side = "WAIT"
-        early_prediction = False
                 # Use the most recent confirmed fractal arrow as a persistent
         # directional state. Only confirmed pivots can vote; DI alignment is
         # context only and never vetoes an otherwise confirmed fractal.
@@ -353,7 +352,6 @@ class DMCSignalEngine:
 
         # SUPREME combines DI-spread momentum, acceleration, DI-spread MACD,
         # Aroon pressure, price ROC, and persistence into one predictor vote.
-        reversal_warning = False
 
         # Three-indicator direction confluence: DI leader establishes direction;
         # Williams %R confirms momentum and Bulls Power confirms buying/selling pressure.
@@ -450,7 +448,7 @@ class DMCSignalEngine:
         # never exceed its fixed 15-point budget.
         volatility_support = self._clamp(float(v.get("volatility_score", 0.0) or 0.0))
         supreme_points = (15 * self._clamp(supreme_strength + 0.5 * volatility_support)
-                          if early_prediction or supreme_side == di_side else 0)
+                          if supreme_side == di_side else 0)
         award("SUPREME INDICATOR", supreme_side, supreme_points,
               f"{v.get('supreme_stage', 'NO CLEAR LEAD')} | strength {supreme_strength:.2f} | "
               f"projected DI gap {v.get('supreme_projected_di_spread')} | "
@@ -1089,7 +1087,7 @@ class DMCSignalEngine:
             "probability_label": probability_label,
             "call_score": round(call * 100.0 / self.TOTAL_POINTS, 1), "put_score": round(put * 100.0 / self.TOTAL_POINTS, 1),
             "raw_call_score": round(call, 1), "raw_put_score": round(put, 1),
-            "score_threshold": signal_threshold, "early_prediction": bool(early_prediction and side == supreme_side and side != di_side),
+            "score_threshold": signal_threshold, "early_prediction": False,
             "directional_margin": vote_margin,
             "call_raw_points": round(call, 1), "put_raw_points": round(put, 1),
             "vote_method": "WEIGHTED_ALL_VOTES",
@@ -1097,7 +1095,7 @@ class DMCSignalEngine:
             "call_agreement_count": call_votes, "put_agreement_count": put_votes,
             "active_directional_votes": active_votes,
             "supreme_direction": v.get("supreme_side", "WAIT"),
-            "reversal_warning": reversal_warning,
+            "reversal_warning": False,
             "supreme_strength": v.get("supreme_strength", 0.0),
             "volatility_state": v.get("volatility_state", "UNKNOWN"),
             "volatility_expanding": bool(v.get("volatility_expanding", False)),
