@@ -717,14 +717,18 @@ async def generate():
                   and float(v.get("points") or 0) >= 0.25 * float(v.get("max_points") or 0)]
     aligned = sum(1 for v in qualifying if v.get("direction") == di_side) if di_side != "WAIT" else 0
     consensus = round(aligned * 100.0 / denominator, 1) if di_side != "WAIT" else 0.0
+    overall_score = round(max(raw_call, raw_put) * 100.0 / 1920.0, 1)
     primary.update({
         "raw_call_score": round(raw_call, 1), "raw_put_score": round(raw_put, 1),
         "call_raw_points": round(raw_call, 1), "put_raw_points": round(raw_put, 1),
         "raw_score": round(max(raw_call, raw_put), 1), "score_max": 1920,
-        "weighted_score": round(max(raw_call, raw_put) * 100.0 / 1920.0, 1),
+        "weighted_score": overall_score,
         "call_score": round(raw_call * 100.0 / 1920.0, 1),
         "put_score": round(raw_put * 100.0 / 1920.0, 1),
-        "score": consensus, "confidence": consensus,
+        "score": overall_score, "overall_score": overall_score,
+        "consensus_score": consensus, "confidence": overall_score,
+        "score_label": ("DEVIL TRIGGER" if overall_score >= 90 else "EXCELLENT" if overall_score >= 80 else
+                        "GREAT" if overall_score >= 75 else "GOOD" if overall_score >= 70 else "NOT STRONG"),
         "agreement_count": aligned, "agreement_total": denominator,
         "consensus_denominator": denominator, "qualifying_directional_votes": len(qualifying),
         "active_directional_votes": len(qualifying),
