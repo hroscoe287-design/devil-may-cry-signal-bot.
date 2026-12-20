@@ -33,7 +33,13 @@ def _init_signals_db():
         con.execute("""CREATE TABLE IF NOT EXISTS signal_outcomes (
             event_key TEXT PRIMARY KEY, created_at REAL NOT NULL, asset TEXT, timeframe TEXT,
             candle_ts INTEGER, signal TEXT, gate_reason TEXT, reason TEXT,
-            indicators_json TEXT, tick_features_json TEXT)""")
+            indicators_json TEXT, tick_features_json TEXT,
+            outcome INTEGER, resolved_at REAL)""")
+        columns = {row[1] for row in con.execute("PRAGMA table_info(signal_outcomes)")}
+        if "outcome" not in columns:
+            con.execute("ALTER TABLE signal_outcomes ADD COLUMN outcome INTEGER")
+        if "resolved_at" not in columns:
+            con.execute("ALTER TABLE signal_outcomes ADD COLUMN resolved_at REAL")
         con.execute("""CREATE TABLE IF NOT EXISTS candle_features (
             candle_ts INTEGER NOT NULL, asset TEXT NOT NULL, timeframe TEXT NOT NULL,
             open REAL NOT NULL, close REAL NOT NULL, features_json TEXT NOT NULL,
@@ -394,7 +400,8 @@ def _persist_live_records(snapshot, gate_reasons=None):
                      state.get("signal", {}).get("signal", "WAIT"),
                      " • ".join(gate_reasons or []),
                      state.get("signal", {}).get("reason", ""),
-                     json.dumps(values, default=str), json.dumps(tick, default=str)))
+                     json.dumps(values, default=str), json.dumps(tick, default=str),
+                     None, None))
                 _last_logged_signal_key = event_key
             # On the first tick of a new bar, snapshot[:-1] contains the most
             # recently closed broker candle. Calculate its indicator vector
@@ -416,6 +423,23 @@ def _persist_live_records(snapshot, gate_reasons=None):
                              float(candle.get("open", 0)), float(candle.get("close", 0)),
                              json.dumps(feature_values, default=str)))
                     _last_persisted_candle = candle_key
+            # Resolve previously logged signals only after the i+2 closed
+            # candle exists; label is close[i+2] > open[i+1].
+            pending = con.execute(
+                "SELECT event_key,candle_ts FROM signal_outcomes "
+                "WHERE asset=? AND timeframe=? AND outcome IS NULL",
+                (state["asset"], state["timeframe"])).fetchall()
+            for event_key, signal_ts in pending:
+                sequence = con.execute(
+                    "SELECT candle_ts,open,close FROM candle_features "
+                    "WHERE asset=? AND timeframe=? AND candle_ts>=? "
+                    "ORDER BY candle_ts LIMIT 3",
+                    (state["asset"], state["timeframe"], signal_ts)).fetchall()
+                if len(sequence) == 3 and int(sequence[0][0]) == int(signal_ts):
+                    outcome = int(float(sequence[2][2]) > float(sequence[1][1]))
+                    con.execute(
+                        "UPDATE signal_outcomes SET outcome=?,resolved_at=? WHERE event_key=?",
+                        (outcome, time.time(), event_key))
     except Exception:
         logging.getLogger("dmc.database").exception("Could not persist signal/candle features")
 
