@@ -98,6 +98,8 @@ def walk_forward(X, y, min_train=100, folds=5):
         if not actual:
             raise ValueError("Not enough rows for walk-forward validation")
         yt, pp = np.asarray(actual), np.asarray(probs)
+        final_model = factory()
+        final_model.fit(X, y)
         results[name] = {
             "samples": len(yt),
             "accuracy": round(float(accuracy_score(yt, pp >= 0.5)), 4),
@@ -105,6 +107,8 @@ def walk_forward(X, y, min_train=100, folds=5):
             "accuracy_minus_54_1pp": round(float(accuracy_score(yt, pp >= 0.5)-0.541), 4),
             "brier_score": round(float(brier_score_loss(yt, pp)), 4),
             "calibration": calibration_table(yt, pp),
+            "final_offline_fit_rows": int(len(y)),
+            "final_model_saved": False,
         }
     return results
 
