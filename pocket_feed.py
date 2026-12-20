@@ -522,8 +522,24 @@ class PocketOptionFeed:
                             candidates.append((current_asset, number, current_ts))
                     walk(child, current_asset, current_ts)
             elif isinstance(value, list):
-                for child in value:
-                    walk(child, asset, timestamp)
+                # Pocket Option's live updateStream commonly arrives as positional
+                # rows: [[asset, epoch_seconds, price]]. The generic recursive
+                # walker below cannot infer meaning from primitive list items,
+                # so decode this documented wire shape before descending.
+                if len(value) >= 3 and isinstance(value[0], str):
+                    row_asset = self._display_asset(value[0])
+                    try:
+                        row_ts = float(value[1])
+                        row_price = self._number(value[2])
+                    except (TypeError, ValueError):
+                        row_ts, row_price = None, None
+                    if (row_price is not None
+                            and row_asset.lower() in {str(v).lower() for v in self.assets}
+                            and self._valid_price(row_price, row_asset)):
+                        candidates.append((row_asset, row_price, row_ts))
+                else:
+                    for child in value:
+                        walk(child, asset, timestamp)
             elif isinstance(value, (bytes, bytearray)):
                 parsed = self._extract_binary_tick(bytes(value))
                 if parsed:
