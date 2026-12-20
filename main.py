@@ -764,11 +764,21 @@ async def generate():
     qualifying = [v for v in votes if v.get("direction") in ("CALL", "PUT")
                   and float(v.get("max_points") or 0) > 0
                   and float(v.get("points") or 0) >= 0.25 * float(v.get("max_points") or 0)]
+    # A weak uncalibrated APEX prior remains visible and contributes points,
+    # but is not counted as an independent consensus vote until calibrated
+    # or until its own strength reaches the strong-prior threshold.
+    qualifying = [v for v in qualifying if
+                  v.get("indicator") != "APEX • ADAPTIVE MARKET MODEL"
+                  or bool(apex_result.get("calibrated")) or apex_strength >= 55.0]
     # WAIT and weak diagnostic rows are not directional votes. Consensus
     # is the share of eligible directional votes backing the selected side.
     aligned = sum(1 for v in qualifying if v.get("direction") == final_side) if final_side != "WAIT" else 0
     denominator = len(qualifying)
     consensus = round(aligned * 100.0 / denominator, 1) if denominator and final_side != "WAIT" else 0.0
+    # Blend directional agreement with earned weighted evidence. Keep the
+    # raw weighted score separately so strong consensus cannot hide weak
+    # indicator quality or be mistaken for a win probability.
+    combined_strength = round(0.65 * consensus + 0.35 * weighted_score, 1)
 
     # Preserve the established safety checks: they can downgrade a direction
     # to WAIT but cannot invent or reverse a CALL/PUT.
@@ -788,10 +798,10 @@ async def generate():
         else:
             final_reason = (f"WAIT: eligible directional consensus is {consensus:.1f}% "
                             f"(requires {signal_threshold:.0f}%) or directional evidence is tied; "
-                            f"weighted strength {weighted_score}/100")
+                            f"combined strength {combined_strength}/100 (raw weighted {weighted_score}/100)")
     else:
         final_reason = (f"{aligned}/{denominator} weighted votes support {final_side}; "
-                        f"combined strength {weighted_score}/100. " +
+                        f"combined strength {combined_strength}/100 (raw weighted {weighted_score}/100). " +
                         ("APEX FINAL ANALYSIS MATCHES THE FULL STRATEGY — 100-point confluence bonus applied. "
                          if apex_matches_strategy else
                          f"APEX {apex_side} {'agrees' if apex_side == final_side else 'is neutral or disagrees'}; "
@@ -803,10 +813,10 @@ async def generate():
         "raw_call_score": round(raw_call, 1), "raw_put_score": round(raw_put, 1),
         "call_raw_points": round(raw_call, 1), "put_raw_points": round(raw_put, 1),
         "raw_score": round(max(raw_call, raw_put), 1), "score_max": int(total_budget),
-        "weighted_score": weighted_score, "overall_score": weighted_score,
+        "weighted_score": weighted_score, "raw_weighted_score": weighted_score, "consensus_strength": consensus, "overall_score": combined_strength,
         "call_score": round(raw_call * 100.0 / total_budget, 1),
         "put_score": round(raw_put * 100.0 / total_budget, 1),
-        "score": weighted_score, "confidence": weighted_score,
+        "score": combined_strength, "confidence": combined_strength,
         "consensus_score": consensus,
         "score_label": ("DEVIL TRIGGER" if weighted_score >= 90 else "EXCELLENT" if weighted_score >= 80 else
                         "GREAT" if weighted_score >= 75 else "GOOD" if weighted_score >= 70 else "NOT STRONG"),
