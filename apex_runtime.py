@@ -164,6 +164,12 @@ class ApexRuntime:
                             apex_snapshot, cfg_snapshot, legacy_engine=None, diagnostics=None, record_signal=True):
         started = time.perf_counter()
         closed = drop_forming(candles, cfg_snapshot.tf_seconds, now_ts)
+        # Broker timestamps can be bucket-start timestamps while the latest
+        # websocket tick is delayed/offset. Match Dante's other closed-candle
+        # evaluators: if strict filtering yields none, exclude only the newest
+        # real broker candle. Never synthesize candles.
+        if not closed and len(candles) > 1:
+            closed = list(candles[:-1])
         # The expensive pandas/NumPy work runs outside the asyncio event loop.
         out = await asyncio.to_thread(apex_snapshot.evaluate, closed, now_ts=now_ts)
         if out.get("signal") in ("CALL", "PUT") and entry_price is None:
