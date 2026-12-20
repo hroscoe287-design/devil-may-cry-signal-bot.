@@ -868,7 +868,11 @@ class DMCSignalEngine:
         if di_side in ("CALL", "PUT") and not leader_di_rising:
             wide_x_momentum["state"] = "WEAK • LEADING DI LINE NOT RISING"
         super_x_side = di_side
+        # A falling leading DI line is a material continuation risk even when
+        # gap/volatility/confluence readings remain elevated. Apply a clear
+        # 35% points haircut while preserving DI as the direction authority.
         super_x_points = (self.WEIGHTS["AI SUPER X"] * (wide_x_momentum_score / 100.0)
+                          * (1.0 if leader_di_rising else 0.65)
                           if super_x_side in ("CALL", "PUT") else 0.0)
         selected_tf_seconds = int(v.get("selected_timeframe_seconds") or v.get("reference_trade_duration_seconds") or 0)
         measured_hold_seconds = v.get("di_expected_hold_seconds")
@@ -899,6 +903,8 @@ class DMCSignalEngine:
         else:
             estimated_hold = 0.0
         super_x_hold_seconds = (
+            max(1, int(round(estimated_hold)))
+            if measured_hold_seconds is not None and estimated_hold > 0 else
             min(selected_tf_seconds, max(1, int(round(estimated_hold))))
             if selected_tf_seconds > 0 and estimated_hold > 0 else 0
         )
