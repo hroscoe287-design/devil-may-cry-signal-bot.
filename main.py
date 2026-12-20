@@ -861,6 +861,48 @@ async def _generate_once():
                                 "evidence_quality": round(quality, 4),
                                 "evidence_contribution": round(contribution, 4)})
 
+    # Pair DI Dominator (leader-line pressure/acceleration) with DI Spread
+    # Strength (distance and expansion between +DI/-DI). They describe related
+    # but different parts of the same move, so APEX gives them a small joint
+    # confirmation bonus only when both independently point the same way.
+    # If they disagree, their existing opposing evidence remains in the mix
+    # and the unused pair weight lowers activity rather than forcing a side.
+    def _vote_row(name):
+        return next((row for row in votes
+                     if str(row.get("indicator", "")).strip().upper() == name), None)
+
+    di_dom_row = _vote_row("DI DOMINATOR")
+    di_spread_row = _vote_row("DI SPREAD STRENGTH")
+
+    def _row_quality(row):
+        if not row:
+            return 0.0
+        try:
+            maximum = float(row.get("max_points") or 0.0)
+            points = float(row.get("points") or 0.0)
+            return max(0.0, min(1.0, points / maximum)) if maximum > 0 else 0.0
+        except (TypeError, ValueError):
+            return 0.0
+
+    di_dom_quality = _row_quality(di_dom_row)
+    di_spread_quality = _row_quality(di_spread_row)
+    di_dom_direction = (di_dom_row or {}).get("direction", "WAIT")
+    di_spread_direction = (di_spread_row or {}).get("direction", "WAIT")
+    di_pair_agrees = (di_dom_direction in ("CALL", "PUT")
+                      and di_dom_direction == di_spread_direction)
+    di_pair_weight = 1.35
+    di_pair_quality = min(di_dom_quality, di_spread_quality)
+    di_pair_contribution = 0.0
+    possible_weight += di_pair_weight
+    if di_pair_agrees and di_pair_quality > 0.01:
+        # Agreement is strongest when both engines have high quality; the
+        # weaker member caps the bonus so one loud indicator cannot dominate.
+        di_pair_contribution = di_pair_weight * di_pair_quality
+        if di_dom_direction == "CALL":
+            evidence_call += di_pair_contribution
+        else:
+            evidence_put += di_pair_contribution
+
     # APEX's own uncalibrated prior is retained as a soft input, never presented
     # as a win probability. A validated model receives more authority.
     model_validated = bool(apex_result.get("validated"))
@@ -940,6 +982,8 @@ async def _generate_once():
                    f"weighted CALL {evidence_call:.2f} vs PUT {evidence_put:.2f} | "
                    f"agreement {evidence_agreement:.1f}% | evidence margin {evidence_margin:.3f} | "
                    f"{evidence_count} qualified indicator votes | DI leader {di_side} | "
+                   f"DI Dominator {di_dom_direction} ({di_dom_quality:.2f}) + DI Spread {di_spread_direction} ({di_spread_quality:.2f}) | "
+                   f"DI pair {'CONFIRMED' if di_pair_agrees else 'NOT ALIGNED'}; joint contribution {di_pair_contribution:.2f}/{di_pair_weight:.2f} | "
                    f"{apex_result.get('probability_label', 'APEX')} | "
                    f"{apex_result.get('reason', 'No standalone APEX readout')}")
     })
