@@ -690,8 +690,9 @@ async def generate():
                                          state["timeframe"], legacy_engine=legacy,
                                          diagnostics=diagnostics, record_signal=(ENGINE_MODE == "apex"))
     apex_result = dict(result)
-    # APEX contributes a major 400-point vote to the overall score.
-    # DI remains the direction authority; existing safety gates are not bypassed.
+    # Combine every strategy vote with APEX's independent market analysis.
+    # APEX has 400 points; an agreement bonus rewards confluence without
+    # allowing either engine to silently replace the other.
     primary = dict(legacy)
     primary.pop("win_probability", None)
     apex_side = apex_result.get("signal") if apex_result.get("signal") in ("CALL", "PUT") else "WAIT"
@@ -700,43 +701,90 @@ async def generate():
     except (TypeError, ValueError):
         apex_strength = 0.0
     apex_points = round(4.0 * apex_strength, 2) if apex_side in ("CALL", "PUT") else 0.0
-    apex_vote = {
+    strategy_call = float(primary.get("raw_call_score") or 0.0)
+    strategy_put = float(primary.get("raw_put_score") or 0.0)
+    strategy_side = ("CALL" if strategy_call > strategy_put else
+                     "PUT" if strategy_put > strategy_call else "WAIT")
+    apex_matches_strategy = apex_side in ("CALL", "PUT") and apex_side == strategy_side
+    # 100-point confluence bonus is awarded only when APEX independently
+    # reaches the same final direction as the complete strategy vote stack.
+    confluence_bonus = 100.0 if apex_matches_strategy else 0.0
+    votes = list(primary.get("votes") or [])
+    votes.append({
         "indicator": "APEX • ADAPTIVE MARKET MODEL", "direction": apex_side,
         "points": apex_points, "max_points": 400,
-        "detail": (f"{apex_strength:.1f}/100 APEX strength → {apex_points:.1f}/400 points | "
+        "detail": (f"{apex_strength:.1f}/100 APEX strength → {apex_points:.1f}/400 | "
                    f"{apex_result.get('probability_label', 'APEX')} | {apex_result.get('reason', 'No APEX readout')}")
-    }
-    votes = list(primary.get("votes") or []) + [apex_vote]
-    primary["votes"] = votes
-    di_side = primary.get("di_direction") if primary.get("di_direction") in ("CALL", "PUT") else "WAIT"
-    raw_call = float(primary.get("raw_call_score") or 0.0) + (apex_points if apex_side == "CALL" else 0.0)
-    raw_put = float(primary.get("raw_put_score") or 0.0) + (apex_points if apex_side == "PUT" else 0.0)
-    denominator = max(1, len(votes))
+    })
+    if confluence_bonus:
+        votes.append({
+            "indicator": "APEX + STRATEGY CONFLUENCE BONUS", "direction": strategy_side,
+            "points": confluence_bonus, "max_points": 100,
+            "detail": "APEX final analysis independently matches the complete weighted strategy direction"
+        })
+    raw_call = strategy_call + (apex_points if apex_side == "CALL" else 0.0) + (confluence_bonus if strategy_side == "CALL" else 0.0)
+    raw_put = strategy_put + (apex_points if apex_side == "PUT" else 0.0) + (confluence_bonus if strategy_side == "PUT" else 0.0)
+    total_budget = 2020.0
+    final_side = ("CALL" if raw_call > raw_put else "PUT" if raw_put > raw_call else "WAIT")
+    weighted_score = round(max(raw_call, raw_put) * 100.0 / total_budget, 1)
     qualifying = [v for v in votes if v.get("direction") in ("CALL", "PUT")
                   and float(v.get("max_points") or 0) > 0
                   and float(v.get("points") or 0) >= 0.25 * float(v.get("max_points") or 0)]
-    aligned = sum(1 for v in qualifying if v.get("direction") == di_side) if di_side != "WAIT" else 0
-    consensus = round(aligned * 100.0 / denominator, 1) if di_side != "WAIT" else 0.0
-    overall_score = round(max(raw_call, raw_put) * 100.0 / 1920.0, 1)
+    aligned = sum(1 for v in qualifying if v.get("direction") == final_side) if final_side != "WAIT" else 0
+    denominator = len(votes)
+    consensus = round(aligned * 100.0 / denominator, 1) if denominator and final_side != "WAIT" else 0.0
+
+    # Preserve the established safety checks: they can downgrade a direction
+    # to WAIT but cannot invent or reverse a CALL/PUT.
+    blocked = bool(primary.get("fakeout_protection") == "BLOCKED" or primary.get("candle_quality") == "POOR")
+    fs_blocked = bool(primary.get("future_sight_conflict_blocked"))
+    carry_blocked = bool(primary.get("di_carry_through_blocked"))
+    signal_threshold = 55.0
+    final_signal = (final_side if final_side in ("CALL", "PUT") and weighted_score >= signal_threshold
+                    and not blocked and not fs_blocked and not carry_blocked else "WAIT")
+    if final_signal == "WAIT":
+        if blocked:
+            final_reason = "WAIT: candle-quality/fakeout protection blocked the combined judgment"
+        elif fs_blocked:
+            final_reason = "WAIT: Future Sight conflict protection blocked the combined judgment"
+        elif carry_blocked:
+            final_reason = "WAIT: DI carry-through protection blocked the combined judgment"
+        else:
+            final_reason = (f"WAIT: combined {final_side} weighted strength {weighted_score}/100 "
+                            f"is below the {signal_threshold:.0f} threshold or directional evidence is tied")
+    else:
+        final_reason = (f"{aligned}/{denominator} weighted votes support {final_side}; "
+                        f"combined strength {weighted_score}/100. " +
+                        ("APEX FINAL ANALYSIS MATCHES THE FULL STRATEGY — 100-point confluence bonus applied. "
+                         if apex_matches_strategy else
+                         f"APEX {apex_side} {'agrees' if apex_side == final_side else 'is neutral or disagrees'}; "
+                         ) + f"Strategy-only direction: {strategy_side}.")
     primary.update({
+        "signal": final_signal, "final_direction": final_side,
+        "strategy_direction": strategy_side, "apex_matches_strategy": apex_matches_strategy,
+        "apex_confluence_bonus": confluence_bonus, "votes": votes,
         "raw_call_score": round(raw_call, 1), "raw_put_score": round(raw_put, 1),
         "call_raw_points": round(raw_call, 1), "put_raw_points": round(raw_put, 1),
-        "raw_score": round(max(raw_call, raw_put), 1), "score_max": 1920,
-        "weighted_score": overall_score,
-        "call_score": round(raw_call * 100.0 / 1920.0, 1),
-        "put_score": round(raw_put * 100.0 / 1920.0, 1),
-        "score": overall_score, "overall_score": overall_score,
-        "consensus_score": consensus, "confidence": overall_score,
-        "score_label": ("DEVIL TRIGGER" if overall_score >= 90 else "EXCELLENT" if overall_score >= 80 else
-                        "GREAT" if overall_score >= 75 else "GOOD" if overall_score >= 70 else "NOT STRONG"),
+        "raw_score": round(max(raw_call, raw_put), 1), "score_max": int(total_budget),
+        "weighted_score": weighted_score, "overall_score": weighted_score,
+        "call_score": round(raw_call * 100.0 / total_budget, 1),
+        "put_score": round(raw_put * 100.0 / total_budget, 1),
+        "score": weighted_score, "confidence": weighted_score,
+        "consensus_score": consensus,
+        "score_label": ("DEVIL TRIGGER" if weighted_score >= 90 else "EXCELLENT" if weighted_score >= 80 else
+                        "GREAT" if weighted_score >= 75 else "GOOD" if weighted_score >= 70 else "NOT STRONG"),
         "agreement_count": aligned, "agreement_total": denominator,
         "consensus_denominator": denominator, "qualifying_directional_votes": len(qualifying),
         "active_directional_votes": len(qualifying),
         "wait_vote_count": sum(1 for v in votes if v.get("direction") == "WAIT"),
+        "vote_method": "ALL_STRATEGY_VOTES_PLUS_APEX_400_AND_100_MATCH_BONUS",
         "apex_contribution": {"direction": apex_side, "points": apex_points,
                               "max_points": 400, "strength": apex_strength,
                               "calibrated": bool(apex_result.get("calibrated")),
-                              "validated": bool(apex_result.get("validated"))},
+                              "validated": bool(apex_result.get("validated")),
+                              "matches_strategy": apex_matches_strategy,
+                              "confluence_bonus": confluence_bonus},
+        "reason": final_reason,
         "apex_diagnostic": apex_result, "legacy_engine": legacy,
         "generation_id": apex_result.get("generation_id"), "generated_at": apex_result.get("generated_at"),
         "entry_price": entry_price, "valid_until": apex_result.get("valid_until"),
