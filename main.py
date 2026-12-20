@@ -83,9 +83,10 @@ def candle_capacity(tf_seconds):
     # Retain more real history for resolved MPI setups.
     return max(500, required + 50)
 
+# Keep the full broker history window available to the fresh Generate pass.
+# Pocket Option history requests ask for up to 5,000 real candles.
 builder = CandleBuilder(TIMEFRAMES.get(DEFAULT_TIMEFRAME, 10),
-                        candle_capacity(TIMEFRAMES.get(DEFAULT_TIMEFRAME, 10)))
-# Keep the live indicator buffer small; the AI gets a separate real-candle archive.
+                        max(5000, candle_capacity(TIMEFRAMES.get(DEFAULT_TIMEFRAME, 10))))
 di_fractal_builder = CandleBuilder(TIMEFRAMES.get(DEFAULT_TIMEFRAME, 10), 5000)
 engine = DMCSignalEngine()
 USE_PERSISTENCE_GATE = os.getenv("USE_PERSISTENCE_GATE", "false").strip().lower() in ("1", "true", "yes", "on")
