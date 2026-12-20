@@ -678,17 +678,42 @@ async def api_state():
 
 @app.post("/api/generate")
 async def generate():
-    # Uses only the already-buffered real broker candles. No broker request,
-    # sleeps, refresh mutex, feature retraining, or legacy indicator recompute.
-    # Generate from the same canonical candle builder used by the live
-    # indicator/checklist pipeline so APEX and legacy votes share timestamps.
-    snapshot = builder.snapshot()
+    # Prepare one fresh, canonical real-candle snapshot for BOTH APEX and the
+    # legacy indicator stack. The chart/archive builder can contain the broker
+    # history even when the short live builder is temporarily empty after a
+    # market/timeframe switch; merge by timestamp rather than reporting 0 bars.
+    def prepare_generation_inputs():
+        with refresh_mutex:
+            live_rows = builder.snapshot()
+            archive_rows = di_fractal_builder.snapshot()
+            merged = {}
+            for row in (archive_rows + live_rows):
+                try:
+                    stamp = float(row.get("ts", row.get("timestamp", row.get("time", 0))))
+                    if stamp > 10_000_000_000:
+                        stamp /= 1000.0
+                    if stamp <= 0:
+                        continue
+                    merged[int((stamp // TIMEFRAMES[state["timeframe"]]) * TIMEFRAMES[state["timeframe"]])] = {
+                        "ts": int((stamp // TIMEFRAMES[state["timeframe"]]) * TIMEFRAMES[state["timeframe"]]),
+                        "open": float(row["open"]), "high": float(row["high"]),
+                        "low": float(row["low"]), "close": float(row["close"]),
+                    }
+                except (KeyError, TypeError, ValueError):
+                    continue
+            if merged:
+                builder.load_candles([merged[k] for k in sorted(merged)])
+            # Re-run the complete strategy stack on the same current candles
+            # used by APEX; do not rely on a stale state.signal from an earlier
+            # background refresh or a previous Generate press.
+            _refresh_unlocked()
+            return builder.snapshot(), dict(state.get("signal") or {}), dict(state.get("background_diagnostics") or {})
+
+    snapshot, legacy, diagnostics = await asyncio.to_thread(prepare_generation_inputs)
     now_ts = latest_broker_tick_ts or time.time()
     entry_price = state.get("price")
-    legacy = dict(state.get("signal") or {})
     legacy.pop("win_probability", None)
     legacy.pop("probability_label", None)
-    diagnostics = dict(state.get("background_diagnostics") or {})
     updated_at = diagnostics.get("updated_at")
     diagnostics["age_seconds"] = round(max(0.0, time.time() - updated_at), 2) if updated_at else None
     result = await apex_runtime.generate(snapshot, now_ts, entry_price, state["asset"],
