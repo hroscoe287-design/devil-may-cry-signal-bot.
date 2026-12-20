@@ -676,8 +676,7 @@ async def api_state():
         "feed_connected": bool(feed and feed.connected),
     }
 
-@app.post("/api/generate")
-async def generate():
+async def _generate_once():
     # Prepare one fresh, canonical real-candle snapshot for BOTH APEX and the
     # legacy indicator stack. The chart/archive builder can contain the broker
     # history even when the short live builder is temporarily empty after a
@@ -1006,6 +1005,35 @@ async def generate():
             "automatic_execution": False, "mode": "SIGNAL_ONLY"}
 
 
+@app.post("/api/generate")
+async def generate():
+    """Serialize each manual run and prevent background refreshes overwriting it."""
+    global generate_sequence
+    # The lock prevents two taps/clients from sharing or overwriting a generation.
+    if not hasattr(generate, "_lock"):
+        generate._lock = asyncio.Lock()
+    async with generate._lock:
+        generate_sequence += 1
+        request_id = generate_sequence
+        generate_in_progress.set()
+        try:
+            payload = await _generate_once()
+            payload = dict(payload or {})
+            payload["generation_request_id"] = request_id
+            # Use the request sequence as the visible generation ID so every
+            # button press is distinguishable even if the model runtime reuses one.
+            payload["generation_id"] = request_id
+            payload["generated_at"] = payload.get("generated_at") or time.time()
+            payload["asset"] = state.get("asset")
+            payload["timeframe"] = state.get("timeframe")
+            payload["automatic_execution"] = False
+            payload["mode"] = "SIGNAL_ONLY"
+            state["generated"] = dict(payload)
+            return payload
+        finally:
+            generate_in_progress.clear()
+
+
 @app.post("/api/apex/train")
 async def api_apex_train():
     return apex_runtime.start_training(state["asset"], state["timeframe"])
@@ -1165,20 +1193,30 @@ async function load(){
  if([...sel.options].some(o=>o.value==='EURUSD_otc'))sel.value='EURUSD_otc';
  if([...tf.options].some(o=>o.value==='10s'))tf.value='10s';
 }
+let appliedAsset=null,appliedTimeframe=null;
 async function apply(){
- const r=await fetchJson('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset:document.getElementById('market').value,timeframe:document.getElementById('tf').value})},10000);
- if(r.ok!==true){alert(r.error||'Could not apply selection');return}
- activeGenerated=false;
+ const asset=document.getElementById('market').value;
+ const timeframe=document.getElementById('tf').value;
+ const r=await fetchJson('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset,timeframe})},15000);
+ if(r.ok!==true){alert(r.error||'Could not apply selection');return false}
+ appliedAsset=asset;appliedTimeframe=timeframe;activeGenerated=false;
  document.getElementById('result').textContent='Loading selected market history…';
+ return true;
 }
 let generating=false,activeGenerated=false;
 async function generate(){
  if(generating)return;
  generating=true;
- const b=document.getElementById('generate');b.disabled=true;b.textContent='GENERATING APEX…';
- document.getElementById('result').textContent='Evaluating the latest closed broker candles from memory…';
+ const b=document.getElementById('generate');b.disabled=true;b.textContent='RUNNING FULL DANTE ANALYSIS…';
+ document.getElementById('result').textContent='Refreshing every analysis module from the selected market and timeframe…';
  try{
-  const r=await fetchJson('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache'}},10000);
+  const asset=document.getElementById('market').value;
+  const timeframe=document.getElementById('tf').value;
+  if(asset!==appliedAsset||timeframe!==appliedTimeframe){
+   const configured=await apply();
+   if(!configured)throw new Error('Could not apply selected market/timeframe');
+  }
+  const r=await fetchJson('/api/generate',{method:'POST',cache:'no-store',headers:{'Cache-Control':'no-cache','Pragma':'no-cache'}},60000);
   if(!r||typeof r!=='object'||r.detail)throw new Error(r?.detail||'Invalid APEX response');
   renderApexResponse(r);
   activeGenerated=true;
