@@ -9,6 +9,7 @@ import sqlite3
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,8 @@ def expire_generated(generated: dict | None, now_ts: float):
     if not generated:
         return None
     result = dict(generated)
-    if result.get("signal") in ("CALL", "PUT") and float(now_ts) >= float(result.get("valid_until", 0)):
+    expiry_clock = result.get("valid_until_wall", result.get("valid_until", 0))
+    if result.get("signal") in ("CALL", "PUT") and float(now_ts) >= float(expiry_clock):
         result.update(signal="WAIT", score=0, confidence=0, win_probability=None,
                       probability_label="EXPIRED", reason="expired - press GENERATE", expired=True)
     return result
@@ -43,6 +45,7 @@ class ApexRuntime:
                          "n_candles": 0, "validation": {}}
         self._training_thread = None
         self._training_lock = threading.Lock()
+        self._persisted_through = {}
         self._generate_lock = asyncio.Lock()
         self._generate_task = None
         self._generation_id = 0
@@ -109,12 +112,23 @@ class ApexRuntime:
     def persist_closed_candles(self, candles, asset: str, timeframe: str):
         if not candles:
             return 0
-        rows = [(asset, timeframe, float(c["ts"]), float(c["open"]), float(c["high"]),
-                 float(c["low"]), float(c["close"])) for c in candles]
+        key = (asset, timeframe)
+        last_ts = self._persisted_through.get(key)
         with self._connect() as con:
+            if last_ts is None:
+                row = con.execute("SELECT MAX(ts) AS ts FROM candles WHERE asset=? AND timeframe=?",
+                                  (asset, timeframe)).fetchone()
+                last_ts = float(row["ts"]) if row and row["ts"] is not None else float("-inf")
+            new_rows = [c for c in candles if float(c["ts"]) > last_ts]
+            if not new_rows:
+                self._persisted_through[key] = max(last_ts, float(candles[-1]["ts"]))
+                return 0
+            rows = [(asset, timeframe, float(c["ts"]), float(c["open"]), float(c["high"]),
+                     float(c["low"]), float(c["close"])) for c in new_rows]
             con.executemany("""INSERT OR IGNORE INTO candles
                 (asset,timeframe,ts,open,high,low,close) VALUES (?,?,?,?,?,?,?)""", rows)
-        return len(rows)
+            self._persisted_through[key] = max(float(r[2]) for r in rows)
+        return len(new_rows)
 
     def resolve_outcomes(self, tick_ts: float, tick_price: float, asset=None, timeframe=None):
         if tick_price is None:
@@ -151,8 +165,9 @@ class ApexRuntime:
         out = await asyncio.to_thread(self.apex.evaluate, closed, now_ts=now_ts)
         generated_at = time.time()
         out.update({
-            "generation_id": gid, "generated_at": generated_at,
+            "generation_id": gid, "generated_at": generated_at, "broker_now_ts": float(now_ts),
             "entry_price": entry_price, "valid_until": float(now_ts) + self.cfg.tf_seconds,
+            "valid_until_wall": generated_at + self.cfg.tf_seconds,
             "compute_ms": round((time.perf_counter() - started) * 1000.0, 3),
             "asset": asset, "timeframe": timeframe,
             "entry_age_seconds": out.get("entry_age_seconds"),
@@ -180,25 +195,26 @@ class ApexRuntime:
 
     def start_training(self, asset=None, timeframe=None):
         asset, timeframe = asset or self.asset, timeframe or self.timeframe
+        cfg_snapshot = replace(self.cfg)
         with self._training_lock:
             if self._training_thread and self._training_thread.is_alive():
                 return {"started": False, "status": "ALREADY RUNNING", **self.training}
             self.training.update(running=True, status="TRAINING", error=None)
             self._training_thread = threading.Thread(
-                target=self._train_worker, args=(asset, timeframe), daemon=True)
+                target=self._train_worker, args=(asset, timeframe, cfg_snapshot), daemon=True)
             self._training_thread.start()
         return {"started": True, **self.training}
 
-    def _train_worker(self, asset, timeframe):
+    def _train_worker(self, asset, timeframe, cfg_snapshot):
         try:
             with self._connect() as con:
                 df = pd.read_sql_query("""SELECT ts,open,high,low,close FROM candles
                     WHERE asset=? AND timeframe=? ORDER BY ts""", con, params=(asset, timeframe))
             self.training["n_candles"] = len(df)
-            model, validation = train_apex(df, self.cfg)
+            model, validation = train_apex(df, cfg_snapshot)
             path = self._model_path(asset, timeframe)
             model.save(path)
-            if asset == self.asset and timeframe == self.timeframe:
+            if asset == self.asset and timeframe == self.timeframe and cfg_snapshot.tf_seconds == self.cfg.tf_seconds:
                 self.model = model
                 self.apex = Apex(self.cfg, model)
             self.training.update(running=False, status="TRAINED", error=None,
