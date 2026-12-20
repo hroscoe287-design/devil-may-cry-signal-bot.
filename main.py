@@ -675,21 +675,29 @@ async def config(request: Request):
         return {"ok": False, "error": "Unknown asset. Refresh the broker catalog first."}
     if tf not in TIMEFRAMES:
         return {"ok": False, "error": "Unsupported timeframe."}
-    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key, di_fractal_status, di_fractal_builder
-    di_fractal_model = None
-    di_fractal_last_train_ts = None
-    di_fractal_last_attempt_ts = None
-    di_fractal_last_train_key = None
-    di_fractal_status = "WAITING FOR NEW MARKET HISTORY"
-    state.update(asset=asset, timeframe=tf, price=None, last_tick=0,
-                 signal={"signal": "WAIT", "confidence": 0, "reason": "Loading selected market"},
-                 indicators={}, advanced_features={}, advanced_features_candle_ts=None,
-                 di_fractal_ai={"trigger": False, "direction": None, "p_continue": None,
-                                "take": False, "status": di_fractal_status,
-                                "events": 0, "trained": False})
-    global builder
-    builder = CandleBuilder(TIMEFRAMES[tf], candle_capacity(TIMEFRAMES[tf]))
-    di_fractal_builder = CandleBuilder(TIMEFRAMES[tf], 5000)
+    global di_fractal_model, di_fractal_last_train_ts, di_fractal_last_attempt_ts, di_fractal_last_train_key
+    global di_fractal_status, di_fractal_builder, builder, _di_fractal_cache_key, _di_fractal_cache_value
+    with refresh_mutex:
+        di_fractal_model = None
+        di_fractal_last_train_ts = None
+        di_fractal_last_attempt_ts = None
+        di_fractal_last_train_key = None
+        di_fractal_status = "WAITING FOR NEW MARKET HISTORY"
+        _di_fractal_cache_key = None
+        _di_fractal_cache_value = None
+        state.update(asset=asset, timeframe=tf, price=None, last_tick=0, market_ts=0,
+                     locked_signal_candle_ts=None,
+                     preview={"label": "PREVIEW, NOT A SIGNAL", "values": {}},
+                     persistence={"trigger": False, "direction": None, "mpi": None, "take": False},
+                     signal={"signal": "WAIT", "score": 0, "confidence": 0,
+                             "reason": "Loading selected market", "votes": [],
+                             "automatic_execution": False, "mode": "SIGNAL_ONLY"},
+                     indicators={}, advanced_features={}, advanced_features_candle_ts=None,
+                     di_fractal_ai={"trigger": False, "direction": None, "p_continue": None,
+                                    "take": False, "status": di_fractal_status,
+                                    "events": 0, "trained": False})
+        builder = CandleBuilder(TIMEFRAMES[tf], candle_capacity(TIMEFRAMES[tf]))
+        di_fractal_builder = CandleBuilder(TIMEFRAMES[tf], 5000)
     if feed:
         await feed.change_subscription(asset, TIMEFRAMES[tf])
     return {"ok": True, "asset": asset, "timeframe": tf, "automatic_execution": False}
