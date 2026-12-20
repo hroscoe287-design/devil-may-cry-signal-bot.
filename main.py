@@ -689,18 +689,59 @@ async def generate():
     result = await apex_runtime.generate(snapshot, now_ts, entry_price, state["asset"],
                                          state["timeframe"], legacy_engine=legacy,
                                          diagnostics=diagnostics, record_signal=(ENGINE_MODE == "apex"))
-    if ENGINE_MODE == "legacy":
-        apex_result = dict(result)
-        primary = dict(legacy)
-        primary.pop("win_probability", None)
-        primary.update({"apex_diagnostic": apex_result, "legacy_engine": legacy,
-            "generation_id": apex_result.get("generation_id"), "generated_at": apex_result.get("generated_at"),
-            "entry_price": entry_price, "valid_until": apex_result.get("valid_until"),
-            "compute_ms": apex_result.get("compute_ms"), "expiry_seconds": apex_result.get("expiry_seconds"),
-            "asset": state["asset"], "timeframe": state["timeframe"], "automatic_execution": False,
-            "mode": "SIGNAL_ONLY"})
-        result = primary
-    state["generated"] = dict(result)
+    apex_result = dict(result)
+    # APEX contributes a major 400-point vote to the overall score.
+    # DI remains the direction authority; existing safety gates are not bypassed.
+    primary = dict(legacy)
+    primary.pop("win_probability", None)
+    apex_side = apex_result.get("signal") if apex_result.get("signal") in ("CALL", "PUT") else "WAIT"
+    try:
+        apex_strength = max(0.0, min(100.0, float(apex_result.get("score") or 0.0)))
+    except (TypeError, ValueError):
+        apex_strength = 0.0
+    apex_points = round(4.0 * apex_strength, 2) if apex_side in ("CALL", "PUT") else 0.0
+    apex_vote = {
+        "indicator": "APEX • ADAPTIVE MARKET MODEL", "direction": apex_side,
+        "points": apex_points, "max_points": 400,
+        "detail": (f"{apex_strength:.1f}/100 APEX strength → {apex_points:.1f}/400 points | "
+                   f"{apex_result.get('probability_label', 'APEX')} | {apex_result.get('reason', 'No APEX readout')}")
+    }
+    votes = list(primary.get("votes") or []) + [apex_vote]
+    primary["votes"] = votes
+    di_side = primary.get("di_direction") if primary.get("di_direction") in ("CALL", "PUT") else "WAIT"
+    raw_call = float(primary.get("raw_call_score") or 0.0) + (apex_points if apex_side == "CALL" else 0.0)
+    raw_put = float(primary.get("raw_put_score") or 0.0) + (apex_points if apex_side == "PUT" else 0.0)
+    denominator = max(1, len(votes))
+    qualifying = [v for v in votes if v.get("direction") in ("CALL", "PUT")
+                  and float(v.get("max_points") or 0) > 0
+                  and float(v.get("points") or 0) >= 0.25 * float(v.get("max_points") or 0)]
+    aligned = sum(1 for v in qualifying if v.get("direction") == di_side) if di_side != "WAIT" else 0
+    consensus = round(aligned * 100.0 / denominator, 1) if di_side != "WAIT" else 0.0
+    primary.update({
+        "raw_call_score": round(raw_call, 1), "raw_put_score": round(raw_put, 1),
+        "call_raw_points": round(raw_call, 1), "put_raw_points": round(raw_put, 1),
+        "raw_score": round(max(raw_call, raw_put), 1), "score_max": 1920,
+        "weighted_score": round(max(raw_call, raw_put) * 100.0 / 1920.0, 1),
+        "call_score": round(raw_call * 100.0 / 1920.0, 1),
+        "put_score": round(raw_put * 100.0 / 1920.0, 1),
+        "score": consensus, "confidence": consensus,
+        "agreement_count": aligned, "agreement_total": denominator,
+        "consensus_denominator": denominator, "qualifying_directional_votes": len(qualifying),
+        "active_directional_votes": len(qualifying),
+        "wait_vote_count": sum(1 for v in votes if v.get("direction") == "WAIT"),
+        "apex_contribution": {"direction": apex_side, "points": apex_points,
+                              "max_points": 400, "strength": apex_strength,
+                              "calibrated": bool(apex_result.get("calibrated")),
+                              "validated": bool(apex_result.get("validated"))},
+        "apex_diagnostic": apex_result, "legacy_engine": legacy,
+        "generation_id": apex_result.get("generation_id"), "generated_at": apex_result.get("generated_at"),
+        "entry_price": entry_price, "valid_until": apex_result.get("valid_until"),
+        "compute_ms": apex_result.get("compute_ms"), "expiry_seconds": apex_result.get("expiry_seconds"),
+        "asset": state["asset"], "timeframe": state["timeframe"],
+        "automatic_execution": False, "mode": "SIGNAL_ONLY",
+    })
+    state["generated"] = dict(primary)
+    result = primary
     return {**result, "engine_mode": ENGINE_MODE, "background_diagnostics": diagnostics,
             "automatic_execution": False, "mode": "SIGNAL_ONLY"}
 
