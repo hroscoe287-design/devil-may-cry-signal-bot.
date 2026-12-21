@@ -248,7 +248,7 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
     return {
         "expected_duration_candles": expected_bars,
         "recommended_duration_seconds": expected_bars * int(timeframe_seconds) if expected_bars else None,
-        "duration_confidence": round(continuation_score, 1),
+        "duration_confidence": round(alignment, 1),
         "duration_alignment": round(alignment, 1),
         "continuation_score": round(continuation_score, 1),
         "continuation_points_earned": round(continuation_earned, 2),
