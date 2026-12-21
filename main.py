@@ -890,10 +890,17 @@ async def _generate_once():
         safety_blocks.append("volatility / chop protection")
     if di_side in ("CALL", "PUT") and entry_window != "OPEN":
         safety_blocks.append("entry window is not open")
-    if di_side in ("CALL", "PUT") and not fractal_setup.get("trigger"):
-        safety_blocks.append("no fresh DI-aligned confirmed fast fractal")
+    # A fast fractal is a timing/confirmation aid, not a mandatory direction
+    # gate. Requiring a brand-new confirmed pivot here suppressed valid DI-led
+    # setups whenever the pivot had not just printed. Keep its status visible,
+    # but do not withhold a signal solely because it is absent or older.
+    fractal_confirmation_warning = (
+        "FAST FRACTAL CONFIRMATION NOT PRESENT • DI direction remains valid"
+        if di_side in ("CALL", "PUT") and not fractal_setup.get("trigger") else ""
+    )
     # Uncalibrated continuation is diagnostic only; it cannot invent/reverse DI.
-    # Safety checks may withhold an entry, but they never alter the DI direction.
+    # Only live-entry synchronization and explicit candle/fakeout safety checks
+    # may withhold an otherwise DI-led signal.
     final_signal = di_side if di_side in ("CALL", "PUT") and not safety_blocks else "WAIT"
 
     # Direction confidence describes DI leadership only; duration confidence is
@@ -916,6 +923,8 @@ async def _generate_once():
               "WAIT: DI lines do not establish a valid direction from the latest real candles.")
     if di_side != "WAIT" and primary.get("fakeout_protection") == "BLOCKED":
         reason += " Candle-quality warning is displayed separately; it does not reverse DI direction."
+    if fractal_confirmation_warning:
+        reason += " " + fractal_confirmation_warning + "."
     if safety_blocks:
         reason += " Direction remains " + di_side + "; action is WAIT because " + ", ".join(safety_blocks) + "."
 
@@ -944,6 +953,8 @@ async def _generate_once():
         "continuation_research": continuation_research,
         "continuation_research_label": continuation_research.get("label","UNAVAILABLE"),
         "fast_fractal": fractal_setup,
+        "fractal_confirmation_warning": fractal_confirmation_warning,
+        "fractal_is_mandatory_gate": False,
         "fractal_status": fractal_setup.get("status","NONE"),
         "fractal_age": fractal_setup.get("age"),
         "future_sight": diagnostics["future_sight"],
