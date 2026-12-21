@@ -901,14 +901,17 @@ async def _generate_once():
     minimum_primary_gap = max(0.0, float(os.getenv("DANTE_MIN_PRIMARY_DI_GAP", "3.0")))
     di_gap_qualified = gap_abs >= minimum_primary_gap
     fractal_confirmed = bool(fractal_setup.get("trigger")) and fractal_setup.get("direction") == di_side
-    primary_strategy_valid = di_side in ("CALL", "PUT") and di_gap_qualified and fractal_confirmed
+    # The original strategy is the DI crossover with meaningful separation.
+    # Fractals are supporting confirmation/scoring only, never a mandatory gate:
+    # waiting for a confirmed pivot was suppressing valid DI-led continuation.
+    primary_strategy_valid = di_side in ("CALL", "PUT") and di_gap_qualified
 
     safety_blocks = []
     # Broker-clock synchronization is a hard operational safety check.
     if di_side in ("CALL", "PUT") and entry_window != "OPEN":
         safety_blocks.append("entry window is not open")
     fractal_confirmation_warning = (
-        "WAIT FOR ALIGNED CONFIRMED FRACTAL • provisional marks do not qualify"
+        "FRACTAL NOT CONFIRMED • DI setup retained; fractal support points unavailable"
         if di_side in ("CALL", "PUT") and not fractal_confirmed else ""
     )
     di_gap_warning = (
@@ -995,7 +998,7 @@ async def _generate_once():
     if continuation_gate_warning:
         reason += " " + continuation_gate_warning + "."
     if not primary_strategy_valid and di_side in ("CALL", "PUT"):
-        reason += " WAIT: primary DI + Fractal confluence is incomplete."
+        reason += " WAIT: DI separation is below the minimum meaningful gap."
     if safety_blocks:
         reason += " Action is WAIT because " + ", ".join(safety_blocks) + "."
 
@@ -1047,9 +1050,9 @@ async def _generate_once():
         "continuation_research_label": continuation_research.get("label","UNAVAILABLE"),
         "fast_fractal": fractal_setup,
         "fractal_confirmation_warning": fractal_confirmation_warning,
-        "fractal_is_mandatory_gate": True,
+        "fractal_is_mandatory_gate": False,
         "primary_strategy_valid": primary_strategy_valid,
-        "primary_strategy_name": "ADX DI CROSSOVER + CONFIRMED FRACTAL",
+        "primary_strategy_name": "DI CROSSOVER + MEANINGFUL SEPARATION • FRACTAL SUPPORT",
         "primary_score_components": {"di_crossover": round(di_component, 2),
             "fractal_confirmation": round(fractal_component, 2),
             "di_fractal_confluence": round(confluence_component, 2)},
@@ -1063,7 +1066,7 @@ async def _generate_once():
         "votes": votes, "reason": reason,
         "win_probability": None, "probability_label": "NOT A WIN PROBABILITY • DIRECTION / DURATION SCORES ONLY",
         "calibrated": False, "validated": False,
-        "score_basis": "PRIMARY 100-POINT DI CROSSOVER + CONFIRMED FRACTAL • SUPPORTING INDICATORS ESTIMATE DURATION",
+        "score_basis": "PRIMARY DI CROSSOVER + MEANINGFUL SEPARATION • FRACTAL AND OTHER INDICATORS SUPPORT / ESTIMATE DURATION",
         "di_plus": plus_di, "di_minus": minus_di, "di_spread": spread,
         "di_dominator_direction": di_dom.get("direction", "WAIT"),
         "apex_primary": False, "apex_role": "DIAGNOSTIC ONLY",
