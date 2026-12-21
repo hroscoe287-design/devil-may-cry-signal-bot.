@@ -733,7 +733,23 @@ async def _generate_once():
             return builder.snapshot(), dict(state.get("signal") or {}), dict(state.get("background_diagnostics") or {})
 
     snapshot, legacy, diagnostics = await asyncio.to_thread(prepare_generation_inputs)
-    now_ts = latest_broker_tick_ts or time.time()
+    timeframe_seconds = TIMEFRAMES[state["timeframe"]]
+    tick_age = (time.time() - float(state.get("last_tick") or 0.0)) if state.get("last_tick") else float("inf")
+    max_tick_age = max(5.0, min(15.0, timeframe_seconds * 0.75))
+    if latest_broker_tick_ts <= 0 or state.get("price") is None or tick_age > max_tick_age:
+        wait_result = {
+            "signal": "WAIT", "final_direction": "WAIT", "strategy_direction": "WAIT",
+            "score": 0.0, "confidence": 0.0, "overall_score": 0.0,
+            "reason": "WAIT: Pocket Option live tick is missing or stale; no entry time can be synchronized.",
+            "entry_window": "NO LIVE TICK", "entry_price": state.get("price"),
+            "broker_tick_ts": latest_broker_tick_ts or None,
+            "feed_tick_age_seconds": None if tick_age == float("inf") else round(tick_age, 2),
+            "asset": state["asset"], "timeframe": state["timeframe"],
+            "automatic_execution": False, "mode": "SIGNAL_ONLY"
+        }
+        state["generated"] = dict(wait_result)
+        return {**wait_result, "engine_mode": ENGINE_MODE, "background_diagnostics": diagnostics}
+    now_ts = latest_broker_tick_ts
     entry_price = state.get("price")
     legacy.pop("win_probability", None)
     legacy.pop("probability_label", None)
@@ -1070,6 +1086,14 @@ async def _generate_once():
         "apex_diagnostic": apex_result, "legacy_engine": legacy,
         "generation_id": apex_result.get("generation_id"), "generated_at": apex_result.get("generated_at"),
         "entry_price": entry_price, "valid_until": apex_result.get("valid_until"),
+        "entry_timestamp": apex_result.get("entry_timestamp"),
+        "entry_candle_open_ts": apex_result.get("entry_candle_open_ts"),
+        "entry_candle_close_ts": apex_result.get("entry_candle_close_ts"),
+        "entry_deadline_ts": apex_result.get("entry_deadline_ts"),
+        "entry_age_seconds": apex_result.get("entry_age_seconds"),
+        "entry_window": apex_result.get("entry_window"),
+        "valid_for_seconds": apex_result.get("valid_for_seconds"),
+        "broker_tick_ts": now_ts, "feed_tick_age_seconds": round(tick_age, 2),
         "compute_ms": apex_result.get("compute_ms"), "expiry_seconds": apex_result.get("expiry_seconds"),
         "asset": state["asset"], "timeframe": state["timeframe"],
         "automatic_execution": False, "mode": "SIGNAL_ONLY",
@@ -1336,7 +1360,8 @@ function renderApexResponse(r){
  document.getElementById('reason').textContent=r.reason||'';
  document.getElementById('apexEntryPrice').textContent=r.entry_price==null?'—':String(r.entry_price);
  document.getElementById('apexCountdown').textContent=r.valid_for_seconds==null?(r.expiry_seconds==null?'—':r.expiry_seconds+' sec'):r.valid_for_seconds+' sec';
- document.getElementById('apexTiming').textContent='Expiry '+(r.expiry_seconds??'—')+'s • entry age '+(r.entry_age_seconds??'—')+'s • entry window '+(r.entry_window||'—')+' • compute '+(r.compute_ms??'—')+' ms';
+  const entryClock=r.entry_timestamp?new Date(r.entry_timestamp*1000).toLocaleTimeString():'—';
+  document.getElementById('apexTiming').textContent='Feed entry '+entryClock+' • expires in '+(r.valid_for_seconds??'—')+'s • candle age '+(r.entry_age_seconds??'—')+'s • '+(r.entry_window||'—')+' • feed age '+(r.feed_tick_age_seconds??'—')+'s • compute '+(r.compute_ms??'—')+' ms';
  document.getElementById('apexExpiryWarning').textContent=r.entry_window==='LATE'?'LATE ENTRY — wait for the next completed candle.':r.entry_window==='OPEN'?'Entry window open; verify the live quote before acting.':'Signal-only analysis; no order is placed.';
  const votes=Array.isArray(r.votes)?r.votes:[];
  document.getElementById('indicators').innerHTML=votes.length?votes.map(v=>'<div class="metric"><b>'+escapeChecklist(v.indicator||'APEX vote')+'</b><strong style="font-size:20px;color:'+(v.direction==='CALL'?'#4fe08b':v.direction==='PUT'?'#ff5964':'#ffd36a')+'">'+escapeChecklist(v.direction||'WAIT')+'</strong><span class="muted">'+escapeChecklist(v.points??0)+' / '+escapeChecklist(v.max_points??100)+' • '+escapeChecklist(v.detail||'')+'</span></div>').join(''):'<div class="muted">APEX feature votes will appear after a valid candle evaluation.</div>';
