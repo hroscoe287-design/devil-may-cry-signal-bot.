@@ -68,6 +68,31 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
     if bulls is not None and bulls_prev is not None:
         add("Bulls Power momentum slope", _side(bulls - bulls_prev, 0.0), 0.75)
 
+    # DI remains the direction authority, but its *change over time* is
+    # especially useful for estimating whether the move can survive the expiry.
+    # A widening signed gap supports continuation; a shrinking gap warns of
+    # exhaustion. These readings never select or reverse di_side.
+    di_gap = _number(values, "di_spread")
+    di_gap_velocity = _number(values, "di_velocity")
+    di_gap_acceleration = _number(values, "di_acceleration")
+    di_sign = 1.0 if di_side == "CALL" else -1.0 if di_side == "PUT" else 0.0
+    directional_gap = (di_gap * di_sign) if di_gap is not None else None
+    directional_gap_velocity = (di_gap_velocity * di_sign) if di_gap_velocity is not None else None
+    directional_gap_acceleration = (di_gap_acceleration * di_sign) if di_gap_acceleration is not None else None
+    if directional_gap_velocity is not None:
+        add("DI gap expansion / contraction",
+            di_side if directional_gap_velocity > 0.12 else
+            ("PUT" if di_side == "CALL" else "CALL") if directional_gap_velocity < -0.12 else "WAIT",
+            1.15 if directional_gap_velocity > 0.12 else 0.75)
+    if directional_gap_acceleration is not None:
+        add("DI acceleration",
+            di_side if directional_gap_acceleration > 0.08 else
+            ("PUT" if di_side == "CALL" else "CALL") if directional_gap_acceleration < -0.08 else "WAIT",
+            0.55)
+    di_persistence = _number(values, "supreme_persistence")
+    if di_persistence is not None:
+        add("DI leader persistence", _side(di_persistence, 0.15), 0.85)
+
     # Independent market-pressure readings add continuation evidence only.
     add("Buyer/seller wick pressure", _side(_number(values, "buyer_seller_wick_pressure"), 0.04), 0.45)
     add("Buyer/seller volume pressure", _side(_number(values, "buyer_seller_volume_pressure"), 0.04), 0.45)
@@ -126,6 +151,16 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
         if williams is not None and ((di_side == "CALL" and williams >= -8.0) or (di_side == "PUT" and williams <= -92.0)):
             expected_bars -= 1
 
+        # A substantial, expanding DI gap gives the current leg more runway;
+        # a small or contracting gap shortens the estimate even if secondary
+        # oscillators still look aligned. This is duration logic, not a veto.
+        if directional_gap is not None:
+            if directional_gap >= 8.0 and (directional_gap_velocity or 0.0) > 0.12:
+                expected_bars += 1
+            elif directional_gap < 3.0:
+                expected_bars = min(expected_bars, 1)
+            elif directional_gap_velocity is not None and directional_gap_velocity < -0.25:
+                expected_bars -= 1
         expected_bars = max(1, min(5, expected_bars))
 
     return {
@@ -137,5 +172,8 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
         "duration_support": readings,
         "duration_active_readings": active_count,
         "duration_volatility_expanding": volatility_expanding,
-        "duration_note": "Estimated continuation window from supporting indicators; alignment is not a probability or guarantee.",
+        "di_gap": round(directional_gap, 3) if directional_gap is not None else None,
+        "di_gap_velocity": round(directional_gap_velocity, 3) if directional_gap_velocity is not None else None,
+        "di_gap_acceleration": round(directional_gap_acceleration, 3) if directional_gap_acceleration is not None else None,
+        "duration_note": "Estimated continuation window from DI gap expansion/persistence plus supporting indicators; alignment is not a probability or guarantee.",
     }
