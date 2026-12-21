@@ -2,52 +2,33 @@
 
 Independent Pocket Option signal-only service. Automatic execution is hard-disabled.
 
-## AI SUPER X — 300-point selected-timeframe continuation indicator
+## Direction and duration are separate engines
 
-AI SUPER X is a dedicated 300-point scored vote. It evaluates the current +DI / −DI leader and the strength of the separation on the selected chart timeframe. It reports:
+**DI is the only direction authority.**
+- +DI above −DI = CALL.
+- −DI above +DI = PUT.
+- Equal, missing, or invalid DI values = WAIT.
+- No minimum DI-gap threshold is imposed on the direction comparison.
+- ADX main-line values do not select or reverse direction.
 
-- CALL or PUT direction inherited strictly from the DI leader.
-- Continuation force from 0–100 and a STRONG / MODERATE / WEAK label.
-- 300-point contribution scaled by continuation force.
-- Selected timeframe in seconds.
-- Estimated useful continuation window in seconds, using the DI persistence estimate when available; otherwise it uses a conservative one-candle fallback only when force is sufficiently strong.
-- Supporting diagnostics: DI gap, gap velocity, acceleration, Williams %R confirmation, and Bulls Power confirmation.
+**Supporting indicators estimate continuation and duration; they do not vote to reverse DI.**
+- Vortex, confirmed fractal structure, Williams %R, Bulls Power, and Future Sight contribute continuation alignment.
+- ATR and Bollinger expansion describe volatility/runway and can adjust the estimated duration.
+- The dashboard reports estimated continuation candles/seconds and a separate continuation-alignment score.
+- Duration is an estimate, not a guarantee or calibrated probability.
+- APEX remains available as a diagnostic/model-training subsystem, but it is not the primary CALL/PUT decision maker.
+- Automatic execution remains hard-disabled.
 
-A weak, fading, or directionless DI move receives WAIT / 0 points. AI SUPER X does not reverse the DI leader. The continuation window is an estimate, not a guarantee or calibrated probability.
+## Direction / duration output
 
-## Scoring budget
+The Generate response exposes:
+- `signal` / `di_direction`: direction from the +DI / −DI leader.
+- `direction_score`: DI leadership / spread-strength diagnostic, not a win probability.
+- `recommended_duration_seconds` and `expected_duration_candles`: estimated continuation window.
+- `duration_confidence`: alignment among available continuation indicators, not a win probability.
+- `duration_support`: supporting indicator readings and their direction.
 
-The active indicator weights total **1,520 raw points**:
-
-| Indicator group | Maximum points |
-|---|---:|
-| Supreme DI Vote | 110 |
-| DI Spread Strength | 85 |
-| Fractal | 40 |
-| Vortex | 50 |
-| Williams %R | 40 |
-| Bulls Power | 40 |
-| ATR | 20 |
-| Bollinger Bandwidth | 15 |
-| LOGOS: Market Structure, Momentum, Volatility, Price Action | 120 |
-| DI Dominator | 50 |
-| Direction Dominator | 200 |
-| Future Sight: six candle-analysis votes | 180 |
-| Momentum Persistence (MPI) | 60 |
-| DI Fractal Continuation AI | 60 |
-| Buyer vs Seller Dominance AI | 150 |
-| **AI SUPER X** | **300** |
-| **Total** | **1,520** |
-
-The displayed weighted strength is normalized to 0–100. The indicator agreement score is shown separately. Neither score is a calibrated win probability.
-
-## Direction authority and safeguards
-
-- +DI above −DI = CALL; −DI above +DI = PUT. ADX main-line values do not choose direction.
-- Supporting indicators add confluence but do not silently reverse the DI leader.
-- Future Sight conflict, DI carry-through, candle-quality, and fakeout checks can leave the final action at WAIT even when component scores are visible.
-- MPI's optional gate is off by default.
-- The bot is signal-only; automatic execution is hard-disabled.
+The direction and duration scores are deliberately separate. Supporting indicators can shorten the expected continuation window when they disagree with DI, but they cannot change CALL into PUT or PUT into CALL.
 
 ## Live data and deployment
 
@@ -56,9 +37,9 @@ The displayed weighted strength is normalized to 0–100. The indicator agreemen
 - Render service: `devil-may-cry-signal-bot`.
 - Health endpoint: `/api/health`.
 
-## APEX primary signal engine
+## APEX diagnostic and model-training engine
 
-APEX is the default Generate engine (`ENGINE=apex`). It evaluates only completed OHLC candles already in the Pocket Option in-memory feed buffer. Generate does not request broker history, sleep, wait for a refresh lock, or train the model. The NumPy/pandas evaluation runs in a worker thread. The legacy Dante engine remains available as a collapsed diagnostic; set `ENGINE=legacy` only when intentionally switching the primary output back to the legacy engine.
+APEX is retained for diagnostic analysis and optional model training; the Generate direction comes from the DI leader and continuation duration is estimated separately. It evaluates only completed OHLC candles already in the Pocket Option in-memory feed buffer. Generate does not request broker history, sleep, wait for a refresh lock, or train the model. The NumPy/pandas evaluation runs in a worker thread. The legacy indicator stack supplies DI and continuation measurements to the direction/duration engine.
 
 ### Start and test
 
@@ -70,7 +51,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 
 Set `PO_AUTH_JSON` before starting so the feed can receive real broker candles and ticks. The bot does not fabricate candles or execute trades.
 
-### Train APEX
+### Train the APEX diagnostic model
 
 1. Start the service and let it collect real, closed candles for the selected market/timeframe.
 2. Press **TRAIN APEX ON MY CANDLES** in the dashboard, or call:
@@ -90,4 +71,4 @@ Training runs in a background thread using the SQLite `candles` table. A model i
 
 ### Generate response fields
 
-`POST /api/generate` returns the current signal, APEX votes and regime diagnostics, entry price, entry-window age/state, broker-clock `valid_until`, expiry, `compute_ms`, generation ID, and cached background-diagnostic age. The dashboard changes an expired CALL/PUT to WAIT and requires a new Generate request.
+`POST /api/generate` returns DI direction, supporting-indicator continuation diagnostics, estimated duration, entry price, entry-window age/state, broker-clock `valid_until`, `compute_ms`, generation ID, and background-diagnostic age. APEX output is included only as a diagnostic.
