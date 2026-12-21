@@ -905,10 +905,15 @@ async def _generate_once():
     else:
         entry_candle_close = entry_deadline = entry_age = entry_remaining = None
         entry_window = "UNKNOWN"
+    safety_blocks = []
+    if primary.get("fakeout_protection") == "BLOCKED" or primary.get("candle_quality") == "POOR":
+        safety_blocks.append("candle-quality / fakeout protection")
+    if primary.get("volatility_chop_gate") == "BLOCKED":
+        safety_blocks.append("volatility / chop protection")
     if di_side in ("CALL", "PUT") and entry_window != "OPEN":
-        final_signal = "WAIT"
-    else:
-        final_signal = di_side
+        safety_blocks.append("entry window is not open")
+    # Safety checks may withhold an entry, but they never alter the DI direction.
+    final_signal = di_side if di_side in ("CALL", "PUT") and not safety_blocks else "WAIT"
 
     # Direction confidence describes DI leadership only; duration confidence is
     # separately exposed and is not a win probability.
@@ -930,8 +935,8 @@ async def _generate_once():
               "WAIT: DI lines do not establish a valid direction from the latest real candles.")
     if di_side != "WAIT" and primary.get("fakeout_protection") == "BLOCKED":
         reason += " Candle-quality warning is displayed separately; it does not reverse DI direction."
-    if di_side != "WAIT" and entry_window != "OPEN":
-        reason += " DI direction is displayed for analysis, but the entry window is not open; action is WAIT until a fresh valid entry window."
+    if safety_blocks:
+        reason += " Direction remains " + di_side + "; action is WAIT because " + ", ".join(safety_blocks) + "."
 
     votes.append({"indicator": "DI DIRECTION AUTHORITY", "direction": di_side,
         "points": direction_score, "max_points": 100,
