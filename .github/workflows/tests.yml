@@ -2,7 +2,7 @@ name: Dante tests
 
 on:
   push:
-    branches: ["main", "simplify-di-wide-x-judgment", "feature/logos-100-point-layer"]
+    branches: ["main", "simplify-di-wide-x-judgment", "feature/logos-100-point-layer", "fix/di-direction-duration"]
   pull_request:
     branches: ["main"]
 
