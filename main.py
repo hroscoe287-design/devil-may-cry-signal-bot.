@@ -779,7 +779,7 @@ async def _generate_once():
         wait_result = {
             "signal": "WAIT", "final_direction": "WAIT", "strategy_direction": "WAIT",
             "score": 0.0, "confidence": 0.0, "weighted_score": 0.0,
-            "overall_score": 0.0, "raw_score": 0.0, "score_max": 2420,
+            "overall_score": 0.0, "raw_score": 0.0, "score_max": 2600,
             "raw_call_score": 0.0, "raw_put_score": 0.0,
             "call_score": 0.0, "put_score": 0.0,
             "consensus_score": 0.0, "agreement_count": 0, "agreement_total": 0,
