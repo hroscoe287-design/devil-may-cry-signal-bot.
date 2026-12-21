@@ -930,6 +930,8 @@ async def _generate_once():
               "WAIT: DI lines do not establish a valid direction from the latest real candles.")
     if di_side != "WAIT" and primary.get("fakeout_protection") == "BLOCKED":
         reason += " Candle-quality warning is displayed separately; it does not reverse DI direction."
+    if di_side != "WAIT" and entry_window != "OPEN":
+        reason += " DI direction is displayed for analysis, but the entry window is not open; action is WAIT until a fresh valid entry window."
 
     votes.append({"indicator": "DI DIRECTION AUTHORITY", "direction": di_side,
         "points": direction_score, "max_points": 100,
