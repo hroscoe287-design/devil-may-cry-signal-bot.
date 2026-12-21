@@ -949,6 +949,7 @@ async def _generate_once():
     # Continuation and all other indicators are separately reported support.
     plus_di = values.get("plus_di")
     minus_di = values.get("minus_di")
+    di_dom = next((v for v in votes if str(v.get("indicator", "")).upper() == "DI DOMINATOR"), {})
     di_quality = max(0.0, min(100.0, float(legacy.get("di_spread_strength") or 0.0)))
     gap_size_quality = min(1.0, gap_abs / 12.0)
     gap_growth_quality = min(1.0, max(0.0, gap_growth) / 4.0)
