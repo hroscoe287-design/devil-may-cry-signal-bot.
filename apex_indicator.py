@@ -406,16 +406,15 @@ def selftest():
     sample = Apex(cfg).evaluate(candles.to_dict("records"))
     print("closed-candle evaluation:", "PASS" if sample.get("apex") else "FAIL",
           "|", sample.get("signal"), "|", sample.get("reason", ""))
-    # The production runtime minimum is the actual feature lookback: 61 bars
-    # provide 60 returns for the variance-ratio window. A 60-bar sample must
-    # remain in warm-up; 61 completed bars must reach feature evaluation.
-    min_cfg = ApexConfig.for_timeframe(10, min_history=61)
-    sample_61 = Apex(min_cfg).evaluate(candles.iloc[:61].to_dict("records"))
-    sample_60 = Apex(min_cfg).evaluate(candles.iloc[:60].to_dict("records"))
-    min_history_ready = bool(sample_61.get("apex")) and "WARM-UP" in sample_60.get("reason", "")
-    print("61-candle minimum lookback:", "PASS" if min_history_ready else "FAIL",
-          "| 61:", sample_61.get("reason", sample_61.get("signal")),
-          "| 60:", sample_60.get("reason", ""))
+    # The 60-bar variance-ratio window is based on four-bar returns;
+    # 64 completed candles are the first reliable feature-ready minimum.
+    min_cfg = ApexConfig.for_timeframe(10, min_history=64)
+    sample_64 = Apex(min_cfg).evaluate(candles.iloc[:64].to_dict("records"))
+    sample_63 = Apex(min_cfg).evaluate(candles.iloc[:63].to_dict("records"))
+    min_history_ready = bool(sample_64.get("apex")) and "WARM-UP: 63/64" in sample_63.get("reason", "")
+    print("64-candle minimum lookback:", "PASS" if min_history_ready else "FAIL",
+          "| 64:", sample_64.get("reason", sample_64.get("signal")),
+          "| 63:", sample_63.get("reason", ""))
     # The in-progress bucket is excluded; a candle is closed only after its full interval.
     last_ts = float(candles.iloc[-1]["ts"])
     closed = drop_forming(candles.to_dict("records"), 10, last_ts + 9)
