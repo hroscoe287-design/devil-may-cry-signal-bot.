@@ -38,7 +38,9 @@ def build_features(df, di_period=14):
     required={"open","high","low","close"}
     if not required.issubset(df.columns): raise ValueError("OHLC columns required")
     o,h,l,c=(df[k].astype(float) for k in ("open","high","low","close"))
-    pdi,mdi,adx=di_adx(df,di_period)
+    # Directional movement is derived from +DI / -DI only. The ADX main
+    # line is deliberately excluded from continuation scoring and decisions.
+    pdi,mdi,_adx_unused=di_adx(df,di_period)
     gap=pdi-mdi
     prev=c.shift()
     tr=pd.concat([h-l,(h-prev).abs(),(l-prev).abs()],axis=1).max(axis=1)
@@ -48,7 +50,7 @@ def build_features(df, di_period=14):
     return pd.DataFrame({
       "plus_di":pdi,"minus_di":mdi,"di_gap":gap,"di_gap_slope":gap.diff(),
       "di_leader_slope":pd.Series(np.where(gap>=0,pdi.diff(),-mdi.diff()),index=df.index),
-      "adx":adx,"adx_slope":adx.diff(),"efficiency_ratio":efficiency_ratio(c),
+      "efficiency_ratio":efficiency_ratio(c),
       "variance_ratio":variance_ratio(c),"di_run_length":run_length(gap),
       "atr":atr,"atr_expansion":atr/atr.rolling(20,min_periods=5).mean().replace(0,np.nan),
       "body_pressure":((c-o)/atr.replace(0,np.nan)).clip(-3,3),
@@ -75,7 +77,6 @@ def continuation_score(features, direction):
       "di_gap_growth":12*_clip(sign*n("di_gap_slope")/5),
       "leader_strengthening":10*_clip(n("di_leader_slope")/3),
       "trend_efficiency":14*_clip(n("efficiency_ratio")),
-      "adx_strengthening":8*_clip(n("adx_slope")/3),
       "directional_body_pressure":10*_clip(sign*n("body_pressure")/1.5),
       "movement_expansion":8*_clip((n("atr_expansion",1)-.8)/.7),
       "runway":10*_clip(n("room_call_atr" if direction=="CALL" else "room_put_atr")/2),
