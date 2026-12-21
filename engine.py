@@ -384,11 +384,14 @@ class DMCSignalEngine:
         bulls_max = self.WEIGHTS["Bulls Power"]
         bulls_base_points = (bulls_max if bulls_aligned and bulls_strengthening else
                              bulls_max * 0.5 if bulls_aligned else 0.0)
-        bulls_points = bulls_base_points * support_factor
+        # Bulls Power is an independent 40-point major confirmation vote.
+        # DI still owns direction; Williams %R no longer halves this vote when it
+        # disagrees or is unavailable. Strongening pressure earns full credit.
+        bulls_points = bulls_base_points
         award("Bulls Power", bulls_side, bulls_points,
               f"Bulls Power EMA({v.get('bulls_power_ema_period', 11)}) {bulls} | previous {bulls_prev} | "
               f"pressure {bulls_raw_side} | change {bulls_change} | strengthening {bulls_strengthening} | "
-              f"{confluence_state} with DI {di_side} and Williams %R | confluence multiplier x{support_factor:.1f}")
+              f"DI leader {di_side} | independent major vote {bulls_points:.1f}/{bulls_max}")
 
         # SUPREME FLOW DETECTOR: quality confirmation, not a direction generator.
         # It never vetoes an otherwise valid DI/Supreme signal.
