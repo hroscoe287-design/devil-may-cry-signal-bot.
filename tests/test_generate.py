@@ -95,6 +95,17 @@ class GenerateTests(unittest.TestCase):
             self.assertEqual(result["signal"], "WAIT")
             self.assertEqual(result["probability_label"], "NO SYNCHRONIZED ENTRY DEADLINE")
 
+    def test_runtime_warmup_counter_matches_feature_ready_minimum(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = ApexRuntime(str(Path(tmp) / "minimum.db"))
+            runtime.configure("EURUSD_otc", "10s", 10)
+            candles = sample_candles(63, 10)
+            async def run():
+                return await runtime.generate(candles, candles[-1]["ts"] + 10, None,
+                                              "EURUSD_otc", "10s")
+            result = asyncio.run(run())
+            self.assertIn("WARM-UP: 63/64", result["reason"])
+
     def test_expired_generated_signal_is_wait(self):
         signal = {"signal": "CALL", "score": 82, "valid_until": 1000.0}
         expired = expire_generated(signal, 1000.01)
