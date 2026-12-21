@@ -883,6 +883,33 @@ async def _generate_once():
         expected_bars = max(1, min(5, expected_bars))
     recommended_duration = expected_bars * timeframe_seconds if expected_bars else None
 
+    # Independently validate the entry window from the latest completed broker
+    # candle. APEX's own direction/volatility decision must not control DI,
+    # but the broker-clock timing guard still prevents stale entries.
+    closed_rows = []
+    for candle in snapshot:
+        try:
+            if float(candle.get("ts", 0)) + timeframe_seconds <= float(now_ts):
+                closed_rows.append(candle)
+        except (TypeError, ValueError):
+            continue
+    if not closed_rows and len(snapshot) > 1:
+        closed_rows = list(snapshot[:-1])
+    if closed_rows:
+        last_closed_start = float(closed_rows[-1]["ts"])
+        entry_candle_close = last_closed_start + timeframe_seconds
+        entry_deadline = entry_candle_close + 0.5 * timeframe_seconds
+        entry_age = max(0.0, float(now_ts) - entry_candle_close)
+        entry_remaining = max(0.0, entry_deadline - float(now_ts))
+        entry_window = "OPEN" if float(now_ts) < entry_deadline else "LATE"
+    else:
+        entry_candle_close = entry_deadline = entry_age = entry_remaining = None
+        entry_window = "UNKNOWN"
+    if di_side in ("CALL", "PUT") and entry_window != "OPEN":
+        final_signal = "WAIT"
+    else:
+        final_signal = di_side
+
     # Direction confidence describes DI leadership only; duration confidence is
     # separately exposed and is not a win probability.
     plus_di = values.get("plus_di")
@@ -896,7 +923,6 @@ async def _generate_once():
     except (TypeError, ValueError):
         pass
     direction_score = round(max(di_quality, di_dom_quality), 1) if di_side != "WAIT" else 0.0
-    final_signal = di_side
     reason = ("DI LEADER: +DI is above −DI; supporting indicators estimate continuation duration."
               if di_side == "CALL" else
               "DI LEADER: −DI is above +DI; supporting indicators estimate continuation duration."
@@ -945,14 +971,15 @@ async def _generate_once():
         "agreement_total": len(continuation),
         "vote_method": "DI_DIRECTION_ONLY_WITH_SEPARATE_CONTINUATION_DURATION",
         "generation_id": apex_result.get("generation_id"), "generated_at": apex_result.get("generated_at"),
-        "entry_price": entry_price, "valid_until": apex_result.get("valid_until"),
-        "entry_timestamp": apex_result.get("entry_timestamp"),
-        "entry_candle_open_ts": apex_result.get("entry_candle_open_ts"),
-        "entry_candle_close_ts": apex_result.get("entry_candle_close_ts"),
-        "entry_deadline_ts": apex_result.get("entry_deadline_ts"),
-        "entry_age_seconds": apex_result.get("entry_age_seconds"),
-        "entry_window": apex_result.get("entry_window"),
-        "valid_for_seconds": apex_result.get("valid_for_seconds"),
+        "entry_price": entry_price, "valid_until": entry_deadline,
+        "valid_until_wall": time.time() + entry_remaining if entry_remaining is not None else time.time(),
+        "entry_timestamp": float(now_ts),
+        "entry_candle_open_ts": int(float(now_ts) // timeframe_seconds) * timeframe_seconds,
+        "entry_candle_close_ts": entry_candle_close,
+        "entry_deadline_ts": entry_deadline,
+        "entry_age_seconds": round(entry_age, 2) if entry_age is not None else None,
+        "entry_window": entry_window,
+        "valid_for_seconds": round(entry_remaining, 2) if entry_remaining is not None else None,
         "broker_tick_ts": now_ts, "feed_tick_age_seconds": round(tick_age, 2),
         "compute_ms": apex_result.get("compute_ms"), "expiry_seconds": recommended_duration or timeframe_seconds,
         "asset": state["asset"], "timeframe": state["timeframe"],
