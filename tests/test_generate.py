@@ -47,6 +47,54 @@ class GenerateTests(unittest.TestCase):
             self.assertEqual(result["closed_candles"], 64)
             self.assertNotIn("WARM-UP", result["reason"])
 
+    def test_runtime_rejects_signal_when_deadline_expires_during_analysis(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = ApexRuntime(str(Path(tmp) / "deadline.db"))
+            runtime.configure("EURUSD_otc", "10s", 10)
+            now_ts = time.time()
+            candles = sample_candles(2, 10)
+
+            def slow_evaluate(_candles, now_ts=None):
+                time.sleep(0.04)
+                return {
+                    "signal": "CALL", "score": 82, "confidence": 82,
+                    "entry_window": "OPEN", "entry_deadline_ts": now_ts + 0.01,
+                    "valid_for_seconds": 10, "automatic_execution": False,
+                    "mode": "SIGNAL_ONLY",
+                }
+
+            with patch.object(runtime.apex, "evaluate", side_effect=slow_evaluate):
+                async def run():
+                    return await runtime.generate(candles, now_ts, 1.08,
+                                                  "EURUSD_otc", "10s", record_signal=False)
+                result = asyncio.run(run())
+
+            self.assertEqual(result["signal"], "WAIT")
+            self.assertEqual(result["entry_window"], "LATE")
+            self.assertEqual(result["probability_label"], "EXPIRED ENTRY WINDOW")
+
+    def test_runtime_rejects_direction_without_broker_entry_deadline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = ApexRuntime(str(Path(tmp) / "missing-deadline.db"))
+            runtime.configure("EURUSD_otc", "10s", 10)
+            candles = sample_candles(2, 10)
+
+            def evaluate_without_deadline(_candles, now_ts=None):
+                return {
+                    "signal": "PUT", "score": 78, "confidence": 78,
+                    "entry_window": "OPEN", "valid_for_seconds": 10,
+                    "automatic_execution": False, "mode": "SIGNAL_ONLY",
+                }
+
+            with patch.object(runtime.apex, "evaluate", side_effect=evaluate_without_deadline):
+                async def run():
+                    return await runtime.generate(candles, time.time(), 1.08,
+                                                  "EURUSD_otc", "10s", record_signal=False)
+                result = asyncio.run(run())
+
+            self.assertEqual(result["signal"], "WAIT")
+            self.assertEqual(result["probability_label"], "NO SYNCHRONIZED ENTRY DEADLINE")
+
     def test_expired_generated_signal_is_wait(self):
         signal = {"signal": "CALL", "score": 82, "valid_until": 1000.0}
         expired = expire_generated(signal, 1000.01)
