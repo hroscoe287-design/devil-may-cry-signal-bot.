@@ -933,7 +933,7 @@ async def _generate_once():
         "raw_put_score": direction_score if di_side == "PUT" else 0,
         "call_score": direction_score if di_side == "CALL" else 0,
         "put_score": direction_score if di_side == "PUT" else 0,
-        "agreement_count": sum(1 for _, s, _ in continuation if s == di_side),
+        "agreement_count": sum(1 for item in continuation if item.get("direction") == di_side),
         "agreement_total": len(continuation),
         "vote_method": "DI_DIRECTION_ONLY_WITH_SEPARATE_CONTINUATION_DURATION",
         "closed_candles": len(closed_rows),
