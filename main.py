@@ -844,6 +844,7 @@ async def _generate_once():
     expected_bars = duration_result["expected_duration_candles"]
     recommended_duration = duration_result["recommended_duration_seconds"]
     duration_strength = duration_result["duration_confidence"]
+    duration_alignment = duration_result.get("duration_alignment", duration_strength)
     aligned_weight = duration_result["duration_aligned_weight"]
     opposing_weight = duration_result["duration_opposing_weight"]
     continuation = duration_result["duration_support"]
@@ -1020,6 +1021,11 @@ async def _generate_once():
         "recommended_duration_seconds": recommended_duration,
         "expected_duration_candles": expected_bars,
         "duration_confidence": duration_strength,
+        "continuation_score": duration_result.get("continuation_score", duration_strength),
+        "continuation_score_components": duration_result.get("continuation_score_components", []),
+        "continuation_points_earned": duration_result.get("continuation_points_earned", 0.0),
+        "continuation_points_available": duration_result.get("continuation_points_available", 0.0),
+        "duration_alignment": duration_alignment,
         "continuation_quality": continuation_quality,
         "continuation_research_score": research_score,
         "continuation_opposing_share": round(opposing_share, 3),
