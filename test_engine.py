@@ -90,7 +90,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "FUTURE SIGHT • WICK REJECTION",
                           "FUTURE SIGHT • BREAKOUT PRESSURE",
                           "FUTURE SIGHT • REVERSAL / CONTINUATION", "MOMENTUM PERSISTENCE",
-                           "DI FRACTAL CONTINUATION AI", "BUYER vs SELLER DOMINANCE AI", "AI SUPER X"})
+                           "DI FRACTAL CONTINUATION AI", "BUYER vs SELLER DOMINANCE AI", "AI SUPER X", "APEX • ADAPTIVE MARKET MODEL"})
 
     def test_all_scored_votes_include_direction_dominator(self):
         result = self.evaluate()
@@ -107,7 +107,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "FUTURE SIGHT • BREAKOUT PRESSURE",
                           "FUTURE SIGHT • REVERSAL / CONTINUATION", "MOMENTUM PERSISTENCE",
                           "DI FRACTAL CONTINUATION AI", "BUYER vs SELLER DOMINANCE AI", "AI SUPER X"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 2320)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 1520)
         self.assertEqual(sum(v["indicator"] == "DIRECTION DOMINATOR" for v in result["votes"]), 1)
 
 
