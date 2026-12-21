@@ -1,0 +1,141 @@
+"""Continuation-duration estimation kept separate from DI direction authority.
+
+This module never chooses CALL or PUT. It measures whether independent momentum,
+structure and volatility readings support continuation of a direction already
+chosen by the +DI / -DI leader.
+"""
+
+def _number(values, key):
+    try:
+        value = values.get(key)
+        if value is None:
+            return None
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _side(value, threshold=0.0):
+    if value is None:
+        return "WAIT"
+    if value > threshold:
+        return "CALL"
+    if value < -threshold:
+        return "PUT"
+    return "WAIT"
+
+
+def estimate_continuation_duration(values, future_sight, di_side, timeframe_seconds):
+    """Return continuation alignment and a conservative estimated candle window.
+
+    Scores are alignment diagnostics, not calibrated probabilities. DI direction
+    is passed in and is never changed by this function.
+    """
+    values = values or {}
+    future_sight = future_sight or {}
+    readings = []
+
+    def add(name, side, weight):
+        if side in ("CALL", "PUT") and weight > 0:
+            readings.append({"indicator": name, "direction": side, "weight": round(float(weight), 3)})
+
+    # Vortex measures whether directional flow remains aligned and whether a
+    # projected crossover is approaching.
+    vortex = _number(values, "vortex_spread")
+    vortex_side = _side(vortex, 0.015)
+    vortex_velocity = _number(values, "vortex_velocity")
+    vortex_weight = 1.0
+    if vortex_velocity is not None and vortex_side != "WAIT":
+        if (vortex_velocity > 0 and vortex_side == "CALL") or (vortex_velocity < 0 and vortex_side == "PUT"):
+            vortex_weight += 0.2
+    add("Vortex flow", vortex_side, vortex_weight)
+
+    # A confirmed fractal remains useful only while it is recent.
+    fractal_side = values.get("fractal_last_arrow_side")
+    fractal_age = _number(values, "fractal_last_arrow_age")
+    if fractal_side in ("CALL", "PUT") and fractal_age is not None and 0 <= fractal_age <= 12:
+        add("Confirmed fractal structure", fractal_side, max(0.15, 1.0 - fractal_age / 14.0))
+
+    # Momentum is the change in the oscillator/power reading, not whether its
+    # absolute level happens to sit in an overbought/oversold zone.
+    williams = _number(values, "williams_r")
+    williams_prev = _number(values, "williams_r_prev")
+    if williams is not None and williams_prev is not None:
+        add("Williams %R momentum slope", _side(williams - williams_prev, 0.15), 0.65)
+
+    bulls = _number(values, "bulls_power")
+    bulls_prev = _number(values, "bulls_power_prev")
+    if bulls is not None and bulls_prev is not None:
+        add("Bulls Power momentum slope", _side(bulls - bulls_prev, 0.0), 0.75)
+
+    # Independent market-pressure readings add continuation evidence only.
+    add("Buyer/seller wick pressure", _side(_number(values, "buyer_seller_wick_pressure"), 0.04), 0.45)
+    add("Buyer/seller volume pressure", _side(_number(values, "buyer_seller_volume_pressure"), 0.04), 0.45)
+    add("Buyer/seller force index", _side(_number(values, "buyer_seller_force_index"), 0.05), 0.45)
+    add("Market flow", values.get("flow_side"), 0.5)
+    add("Candle pressure", values.get("supreme_candle_pressure_side"), 0.5)
+
+    # Future Sight contributes its six-reading ensemble, but only when the
+    # complete 30-candle analysis is ready.
+    keys = ("dominance", "momentum_acceleration", "swing_structure",
+            "wick_rejection", "breakout_pressure", "reversal_continuation")
+    fs_values = []
+    for key in keys:
+        try:
+            fs_values.append(max(-1.0, min(1.0, float(future_sight.get(key) or 0.0))))
+        except (TypeError, ValueError):
+            fs_values.append(0.0)
+    active = [x for x in fs_values if abs(x) >= 0.12]
+    fs_net = sum(active)
+    fs_side = "CALL" if fs_net > 0 else "PUT" if fs_net < 0 else "WAIT"
+    if future_sight.get("ready") and active:
+        add("Future Sight six-reading ensemble", fs_side, 1.5)
+
+    total_weight = sum(x["weight"] for x in readings)
+    aligned_weight = sum(x["weight"] for x in readings if x["direction"] == di_side) if di_side in ("CALL", "PUT") else 0.0
+    opposing_weight = sum(x["weight"] for x in readings if x["direction"] != di_side) if di_side in ("CALL", "PUT") else 0.0
+    alignment = 100.0 * aligned_weight / total_weight if total_weight > 0 and di_side in ("CALL", "PUT") else 0.0
+    active_count = len(readings)
+
+    # Expansion indicates available movement/runway, not direction.
+    atr_ratio = _number(values, "atr_expansion_ratio")
+    volatility_expanding = bool(values.get("volatility_expanding") or values.get("bbw_expanding"))
+    if atr_ratio is not None and atr_ratio >= 1.10:
+        volatility_expanding = True
+
+    expected_bars = 0
+    if di_side in ("CALL", "PUT"):
+        expected_bars = 1
+        if alignment >= 50 and active_count >= 2:
+            expected_bars += 1
+        if alignment >= 65 and active_count >= 3:
+            expected_bars += 1
+        if alignment >= 80 and active_count >= 4:
+            expected_bars += 1
+        if volatility_expanding and alignment >= 65 and active_count >= 3:
+            expected_bars += 1
+
+        # A projected Vortex crossover against DI is an early warning that the
+        # current move may have less runway.
+        projected_side = values.get("vortex_projected_side")
+        cross_eta = _number(values, "vortex_cross_eta_candles")
+        if projected_side in ("CALL", "PUT") and projected_side != di_side and cross_eta is not None and cross_eta <= 2.0:
+            expected_bars -= 1
+
+        # Extreme oscillator readings can signal exhaustion in the current leg.
+        if williams is not None and ((di_side == "CALL" and williams >= -8.0) or (di_side == "PUT" and williams <= -92.0)):
+            expected_bars -= 1
+
+        expected_bars = max(1, min(5, expected_bars))
+
+    return {
+        "expected_duration_candles": expected_bars,
+        "recommended_duration_seconds": expected_bars * int(timeframe_seconds) if expected_bars else None,
+        "duration_confidence": round(alignment, 1),
+        "duration_aligned_weight": round(aligned_weight, 3),
+        "duration_opposing_weight": round(opposing_weight, 3),
+        "duration_support": readings,
+        "duration_active_readings": active_count,
+        "duration_volatility_expanding": volatility_expanding,
+        "duration_note": "Estimated continuation window from supporting indicators; alignment is not a probability or guarantee.",
+    }
