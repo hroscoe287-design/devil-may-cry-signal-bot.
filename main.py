@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse
 from config import APP_NAME, TIMEFRAMES, ASSETS, WS_URL, AUTH_JSON, DEFAULT_ASSET, DEFAULT_TIMEFRAME
 from candles import CandleBuilder
 from pocket_feed import PocketOptionFeed
-from indicators import calculate
+from indicators import calculate, calculate_future_sight
 from engine import DMCSignalEngine
 from momentum_persistence import MomentumPersistence
 from di_fractal_filter import DIFractalFilter, build_events, label_events
@@ -817,6 +817,48 @@ async def _generate_once():
                      "PUT" if strategy_put > strategy_call else "WAIT")
     votes = list(primary.get("votes") or [])
 
+    # Future Sight is a six-reading predictive ensemble over the latest 30
+    # completed real broker candles. Give it an explicit 180-point vote so its
+    # measured direction and strength enter both the displayed score and APEX
+    # evidence fusion (rather than remaining diagnostics only).
+    future_sight = calculate_future_sight(snapshot, timeframe_seconds)
+    fs_keys = (
+        "dominance", "momentum_acceleration", "swing_structure",
+        "wick_rejection", "breakout_pressure", "reversal_continuation",
+    )
+    fs_readings = [max(-1.0, min(1.0, float(future_sight.get(k) or 0.0)))
+                   for k in fs_keys]
+    fs_active = [v for v in fs_readings if abs(v) >= 0.12]
+    fs_signed = sum(fs_active)
+    fs_side = ("CALL" if fs_signed > 0 else
+               "PUT" if fs_signed < 0 else "WAIT")
+    fs_consensus = (abs(fs_signed) / max(1e-9, sum(abs(v) for v in fs_active))
+                    if fs_active else 0.0)
+    fs_magnitude = (sum(abs(v) for v in fs_active) / len(fs_active)
+                    if fs_active else 0.0)
+    fs_quality = max(0.0, min(1.0, float(future_sight.get("quality") or 0.0)))
+    fs_strength = (0.55 * fs_consensus + 0.45 * fs_magnitude) * (0.60 + 0.40 * fs_quality)
+    fs_max_points = 180.0
+    fs_points = round(fs_max_points * fs_strength, 2) if future_sight.get("ready") and fs_side != "WAIT" else 0.0
+    votes.append({
+        "indicator": "FUTURE SIGHT • SIX-READING PREDICTIVE ENSEMBLE",
+        "direction": fs_side if fs_points > 0 else "WAIT",
+        "points": fs_points, "max_points": fs_max_points,
+        "detail": (
+            f"{fs_points:.1f}/180 predictive influence | {fs_side} | "
+            f"{len(fs_active)}/6 active readings | consensus {fs_consensus:.2f} | "
+            f"magnitude {fs_magnitude:.2f} | quality {fs_quality:.2f} | "
+            f"{future_sight.get('candles_used', 0)}/30 completed real candles"
+        ),
+    })
+    diagnostics["future_sight"] = {
+        **future_sight,
+        "direction": fs_side if fs_points > 0 else "WAIT",
+        "points": fs_points, "max_points": fs_max_points,
+        "strength": round(fs_strength * 100.0, 1),
+        "readings": {k: future_sight.get(k, 0.0) for k in fs_keys},
+    }
+
     def _vote_direction(*names):
         for row in votes:
             if str(row.get("indicator", "")).strip().upper() in names:
@@ -848,7 +890,7 @@ async def _generate_once():
         if name == "BULLS POWER": return 0.50
         if name == "ATR" or name == "BOLLINGER BANDWIDTH": return 0.35
         if name.startswith("LOGOS"): return 0.45
-        if name.startswith("FUTURE SIGHT"): return 0.45
+        if name.startswith("FUTURE SIGHT"): return 1.35
         if name == "MOMENTUM PERSISTENCE": return 0.50
         return 0.40
 
@@ -1010,7 +1052,7 @@ async def _generate_once():
     })
     raw_call = strategy_call + (apex_points if apex_side == "CALL" else 0.0)
     raw_put = strategy_put + (apex_points if apex_side == "PUT" else 0.0)
-    total_budget = 2420.0
+    total_budget = 2600.0  # includes the dedicated 180-point Future Sight ensemble
     weighted_score = round(max(raw_call, raw_put) * 100.0 / total_budget, 1)
     final_side = (apex_side if apex_side in ("CALL", "PUT") else
                   strategy_side if consensus_fallback else "WAIT")
