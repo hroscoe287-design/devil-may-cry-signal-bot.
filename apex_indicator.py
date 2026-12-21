@@ -348,9 +348,17 @@ class Apex:
               "automatic_execution":False,"mode":"SIGNAL_ONLY","expiry_seconds":cfg.expiry_bars*cfg.tf_seconds,
               "valid_for_seconds":cfg.tf_seconds}
         if now_ts is not None and "ts" in d:
-            age=max(0.0,float(now_ts)-(float(d.ts.iloc[-1])+cfg.tf_seconds))
+            last_closed_at=float(d.ts.iloc[-1])+cfg.tf_seconds
+            age=max(0.0,float(now_ts)-last_closed_at)
+            entry_deadline=last_closed_at+0.5*cfg.tf_seconds
+            remaining=max(0.0,entry_deadline-float(now_ts))
             out["entry_age_seconds"]=round(age,2)
             out["entry_window"]="OPEN" if age<=.5*cfg.tf_seconds else "LATE"
+            out["entry_timestamp"]=float(now_ts)
+            out["entry_candle_open_ts"]=int(float(now_ts)//cfg.tf_seconds)*cfg.tf_seconds
+            out["entry_candle_close_ts"]=out["entry_candle_open_ts"]+cfg.tf_seconds
+            out["entry_deadline_ts"]=entry_deadline
+            out["valid_for_seconds"]=round(remaining,2)
         return out
 
 
