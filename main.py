@@ -883,20 +883,36 @@ async def _generate_once():
     else:
         entry_candle_close = entry_deadline = entry_age = entry_remaining = None
         entry_window = "UNKNOWN"
+    # Primary strategy: a meaningful +DI/-DI crossover AND an aligned,
+    # recently confirmed fast or standard fractal. Secondary candle/chop
+    # diagnostics remain visible but cannot overrule this core setup.
+    spread = values.get("di_spread")
+    spread_prev = values.get("di_spread_prev")
+    try:
+        gap_abs = abs(float(spread))
+    except (TypeError, ValueError):
+        gap_abs = 0.0
+    try:
+        gap_prev_abs = abs(float(spread_prev))
+    except (TypeError, ValueError):
+        gap_prev_abs = None
+    gap_growth = gap_abs - gap_prev_abs if gap_prev_abs is not None else 0.0
+    minimum_primary_gap = max(0.0, float(os.getenv("DANTE_MIN_PRIMARY_DI_GAP", "3.0")))
+    di_gap_qualified = gap_abs >= minimum_primary_gap
+    fractal_confirmed = bool(fractal_setup.get("trigger")) and fractal_setup.get("direction") == di_side
+    primary_strategy_valid = di_side in ("CALL", "PUT") and di_gap_qualified and fractal_confirmed
+
     safety_blocks = []
-    if primary.get("fakeout_protection") == "BLOCKED" or primary.get("candle_quality") == "POOR":
-        safety_blocks.append("candle-quality / fakeout protection")
-    if primary.get("volatility_chop_gate") == "BLOCKED":
-        safety_blocks.append("volatility / chop protection")
+    # Broker-clock synchronization is a hard operational safety check.
     if di_side in ("CALL", "PUT") and entry_window != "OPEN":
         safety_blocks.append("entry window is not open")
-    # A fast fractal is a timing/confirmation aid, not a mandatory direction
-    # gate. Requiring a brand-new confirmed pivot here suppressed valid DI-led
-    # setups whenever the pivot had not just printed. Keep its status visible,
-    # but do not withhold a signal solely because it is absent or older.
     fractal_confirmation_warning = (
-        "FAST FRACTAL CONFIRMATION NOT PRESENT • DI direction remains valid"
-        if di_side in ("CALL", "PUT") and not fractal_setup.get("trigger") else ""
+        "WAIT FOR ALIGNED CONFIRMED FRACTAL • provisional marks do not qualify"
+        if di_side in ("CALL", "PUT") and not fractal_confirmed else ""
+    )
+    di_gap_warning = (
+        f"DI CROSSOVER TOO TIGHT • gap {gap_abs:.2f}; need {minimum_primary_gap:.2f}"
+        if di_side in ("CALL", "PUT") and not di_gap_qualified else ""
     )
     # Continuation is a decision input, not merely a display field. It may
     # strengthen or downgrade a DI-led setup, but it can never choose the
@@ -916,43 +932,53 @@ async def _generate_once():
     total_continuation_weight = aligned_weight + opposing_weight
     opposing_share = (opposing_weight / total_continuation_weight
                       if total_continuation_weight > 0 else 0.0)
-    # Require several independent live readings and a pronounced majority
-    # against DI before withholding a signal. A missing/uncalibrated research
-    # score alone is never a reason to block.
-    continuation_veto = bool(
-        di_side in ("CALL", "PUT")
-        and active_readings >= 5
-        and opposing_share >= 0.78
-        and duration_strength <= 22.0
-    )
+    # Continuation is duration intelligence, never a direction veto.
+    # Strong conflict is exposed as a warning for the operator to inspect.
+    continuation_veto = False
     continuation_gate_warning = (
-        "CONTINUATION CONFLICT • strong independent evidence opposes the DI move"
-        if continuation_veto else
-        "CONTINUATION WEAK • DI direction remains valid, but staying power is limited"
+        "CONTINUATION CONFLICT • primary DI + Fractal setup retained; duration risk is elevated"
+        if di_side in ("CALL", "PUT") and active_readings >= 5 and opposing_share >= 0.78 and duration_strength <= 22.0 else
+        "CONTINUATION WEAK • primary direction may not last through the selected expiry"
         if di_side in ("CALL", "PUT") and active_readings >= 3 and duration_strength < 40.0 else ""
     )
-    if continuation_veto:
-        safety_blocks.append("strong continuation evidence opposes DI direction")
 
-    final_signal = di_side if di_side in ("CALL", "PUT") and not safety_blocks else "WAIT"
+    final_signal = di_side if primary_strategy_valid and not safety_blocks else "WAIT"
 
-    # Direction score is DI-led, then adjusted by continuation quality when
-    # there are enough independent readings. It is not a win probability.
-    continuation_factor = (
-        0.75 + 0.25 * (float(continuation_quality) / 100.0)
-        if continuation_quality is not None else 1.0
-    )
+    # The 100-point primary score is built ONLY from the original strategy:
+    # 50 DI crossover quality + 35 confirmed fractal + 15 DI/fractal confluence.
+    # Continuation and all other indicators are separately reported support.
     plus_di = values.get("plus_di")
     minus_di = values.get("minus_di")
-    spread = values.get("di_spread")
     di_quality = max(0.0, min(100.0, float(legacy.get("di_spread_strength") or 0.0)))
-    di_dom = next((v for v in votes if str(v.get("indicator", "")).upper() == "DI DOMINATOR"), {})
-    di_dom_quality = 0.0
-    try:
-        di_dom_quality = 100.0 * float(di_dom.get("points") or 0) / max(1.0, float(di_dom.get("max_points") or 50))
-    except (TypeError, ValueError):
-        pass
-    direction_score = round(max(di_quality, di_dom_quality) * continuation_factor, 1) if di_side != "WAIT" else 0.0
+    gap_size_quality = min(1.0, gap_abs / 12.0)
+    gap_growth_quality = min(1.0, max(0.0, gap_growth) / 4.0)
+    previous_same_side = (
+        (di_side == "CALL" and spread_prev is not None and float(spread_prev) > 0) or
+        (di_side == "PUT" and spread_prev is not None and float(spread_prev) < 0)
+    )
+    crossover_stability = 1.0 if previous_same_side else (0.65 if gap_growth > 0 else 0.35)
+    di_component = 50.0 * (
+        0.45 * gap_size_quality +
+        0.25 * gap_growth_quality +
+        0.20 * (di_quality / 100.0) +
+        0.10 * crossover_stability
+    ) if di_side in ("CALL", "PUT") else 0.0
+
+    max_fractal_age = max(1, int(fractal_setup.get("max_age", FRACTAL_MAX_AGE)))
+    fast_age = fractal_setup.get("fast_age")
+    standard_age = fractal_setup.get("standard_age")
+    fast_quality = (max(0.0, 1.0 - float(fast_age) / (max_fractal_age + 1.0))
+                    if fractal_setup.get("fast_trigger") and fast_age is not None else 0.0)
+    standard_quality = (max(0.0, 1.0 - float(standard_age) / (max_fractal_age + 1.0))
+                        if fractal_setup.get("standard_trigger") and standard_age is not None else 0.0)
+    fractal_component = min(35.0, 25.0 * fast_quality + 25.0 * standard_quality)
+    if fractal_setup.get("standard_trigger") and not fractal_setup.get("fast_trigger"):
+        fractal_component = max(fractal_component, 28.0 * standard_quality)
+    confluence_component = 15.0 if primary_strategy_valid else (
+        8.0 if di_side in ("CALL", "PUT") and fractal_confirmed else 0.0
+    )
+    direction_score = round(max(0.0, min(100.0,
+        di_component + fractal_component + confluence_component)), 1)
     reason = ("DI LEADER: +DI is above −DI; supporting indicators estimate continuation duration."
               if di_side == "CALL" else
               "DI LEADER: −DI is above +DI; supporting indicators estimate continuation duration."
@@ -962,14 +988,24 @@ async def _generate_once():
         reason += " Candle-quality warning is displayed separately; it does not reverse DI direction."
     if fractal_confirmation_warning:
         reason += " " + fractal_confirmation_warning + "."
+    if di_gap_warning:
+        reason += " " + di_gap_warning + "."
     if continuation_gate_warning:
         reason += " " + continuation_gate_warning + "."
+    if not primary_strategy_valid and di_side in ("CALL", "PUT"):
+        reason += " WAIT: primary DI + Fractal confluence is incomplete."
     if safety_blocks:
-        reason += " Direction remains " + di_side + "; action is WAIT because " + ", ".join(safety_blocks) + "."
+        reason += " Action is WAIT because " + ", ".join(safety_blocks) + "."
 
-    votes.append({"indicator": "DI DIRECTION AUTHORITY", "direction": di_side,
-        "points": direction_score, "max_points": 100,
-        "detail": "Only +DI versus −DI determines CALL/PUT. ADX main line is excluded."})
+    votes.append({"indicator": "PRIMARY DI CROSSOVER", "direction": di_side,
+        "points": round(di_component, 2), "max_points": 50,
+        "detail": f"DI gap {gap_abs:.2f}; gap growth {gap_growth:.2f}; DI spread quality {di_quality:.1f}/100. ADX main line excluded."})
+    votes.append({"indicator": "PRIMARY FRACTAL CONFIRMATION", "direction": di_side if fractal_confirmed else "WAIT",
+        "points": round(fractal_component, 2), "max_points": 35,
+        "detail": f"{fractal_setup.get('status','NONE')}; fast age {fast_age}; standard age {standard_age}; provisional is not confirmation."})
+    votes.append({"indicator": "DI + FRACTAL CONFLUENCE", "direction": di_side if primary_strategy_valid else "WAIT",
+        "points": round(confluence_component, 2), "max_points": 15,
+        "detail": "Original primary strategy agreement; supporting indicators cannot replace it."})
     votes.append({"indicator": "CONTINUATION / DURATION ENGINE", "direction": di_side if duration_strength >= 45 else "WAIT",
         "points": round(duration_strength, 1), "max_points": 100,
         "detail": f"{aligned_weight:.2f} aligned continuation weight / {aligned_weight + opposing_weight:.2f} observed; {len(continuation)} supporting readings; estimated {expected_bars or '—'} candles."})
@@ -1004,7 +1040,15 @@ async def _generate_once():
         "continuation_research_label": continuation_research.get("label","UNAVAILABLE"),
         "fast_fractal": fractal_setup,
         "fractal_confirmation_warning": fractal_confirmation_warning,
-        "fractal_is_mandatory_gate": False,
+        "fractal_is_mandatory_gate": True,
+        "primary_strategy_valid": primary_strategy_valid,
+        "primary_strategy_name": "ADX DI CROSSOVER + CONFIRMED FRACTAL",
+        "primary_score_components": {"di_crossover": round(di_component, 2),
+            "fractal_confirmation": round(fractal_component, 2),
+            "di_fractal_confluence": round(confluence_component, 2)},
+        "di_gap": round(gap_abs, 4), "di_gap_growth": round(gap_growth, 4),
+        "minimum_primary_di_gap": minimum_primary_gap,
+        "di_gap_qualified": di_gap_qualified,
         "fractal_status": fractal_setup.get("status","NONE"),
         "fractal_age": fractal_setup.get("age"),
         "future_sight": diagnostics["future_sight"],
@@ -1012,7 +1056,7 @@ async def _generate_once():
         "votes": votes, "reason": reason,
         "win_probability": None, "probability_label": "NOT A WIN PROBABILITY • DIRECTION / DURATION SCORES ONLY",
         "calibrated": False, "validated": False,
-        "score_basis": "DI-ONLY DIRECTION • SUPPORTING INDICATORS ESTIMATE DURATION",
+        "score_basis": "PRIMARY 100-POINT DI CROSSOVER + CONFIRMED FRACTAL • SUPPORTING INDICATORS ESTIMATE DURATION",
         "di_plus": plus_di, "di_minus": minus_di, "di_spread": spread,
         "di_dominator_direction": di_dom.get("direction", "WAIT"),
         "apex_primary": False, "apex_role": "DIAGNOSTIC ONLY",
