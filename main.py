@@ -20,6 +20,8 @@ from di_fractal_filter import DIFractalFilter, build_events, label_events
 from feature_lab import DanteFeatureLab
 from apex_runtime import ApexRuntime, expire_generated
 from duration_engine import estimate_continuation_duration
+import continuation_engine
+import fast_fractal
 import research_store
 
 logging.basicConfig(level=logging.INFO)
@@ -846,6 +848,16 @@ async def _generate_once():
     opposing_weight = duration_result["duration_opposing_weight"]
     continuation = duration_result["duration_support"]
 
+    # Closed-candle continuation research diagnostics. This score is not a
+    # probability and is not used to change the DI-selected direction.
+    research_rows = [c for c in snapshot if float(c.get("ts",0)) + timeframe_seconds <= float(now_ts)]
+    research_frame = pd.DataFrame([{k:float(c[k]) for k in ("open","high","low","close")} for c in research_rows])
+    if len(research_frame) >= 20:
+        research_features = continuation_engine.build_features(research_frame)
+        continuation_research = continuation_engine.continuation_score(research_features, di_side)
+    else:
+        continuation_research = {"score":None,"label":"LOW SAMPLE","is_probability":False,"components":{}}
+
     # Independently validate the entry window from the latest completed broker
     # candle. APEX's own direction/volatility decision must not control DI,
     # but the broker-clock timing guard still prevents stale entries.
@@ -858,6 +870,9 @@ async def _generate_once():
             continue
     if not closed_rows and len(snapshot) > 1:
         closed_rows = list(snapshot[:-1])
+    fractal_frame = pd.DataFrame([{k:float(c[k]) for k in ("open","high","low","close")} for c in closed_rows])
+    fractal_setup = fast_fractal.latest_setup(fractal_frame,di_side,period=2,max_age=FRACTAL_MAX_AGE) if len(fractal_frame)>=4 else {
+        "status":"NONE","trigger":False,"direction":"WAIT","age":None,"provisional":False,"standard":"NONE"}
     if closed_rows:
         last_closed_start = float(closed_rows[-1]["ts"])
         entry_candle_close = last_closed_start + timeframe_seconds
@@ -875,6 +890,9 @@ async def _generate_once():
         safety_blocks.append("volatility / chop protection")
     if di_side in ("CALL", "PUT") and entry_window != "OPEN":
         safety_blocks.append("entry window is not open")
+    if di_side in ("CALL", "PUT") and not fractal_setup.get("trigger"):
+        safety_blocks.append("no fresh DI-aligned confirmed fast fractal")
+    # Uncalibrated continuation is diagnostic only; it cannot invent/reverse DI.
     # Safety checks may withhold an entry, but they never alter the DI direction.
     final_signal = di_side if di_side in ("CALL", "PUT") and not safety_blocks else "WAIT"
 
@@ -923,6 +941,11 @@ async def _generate_once():
         "duration_active_readings": duration_result["duration_active_readings"],
         "duration_volatility_expanding": duration_result["duration_volatility_expanding"],
         "duration_note": duration_result["duration_note"],
+        "continuation_research": continuation_research,
+        "continuation_research_label": continuation_research.get("label","UNAVAILABLE"),
+        "fast_fractal": fractal_setup,
+        "fractal_status": fractal_setup.get("status","NONE"),
+        "fractal_age": fractal_setup.get("age"),
         "future_sight": diagnostics["future_sight"],
         "future_sight_points": fs_points, "future_sight_max_points": 180,
         "votes": votes, "reason": reason,
