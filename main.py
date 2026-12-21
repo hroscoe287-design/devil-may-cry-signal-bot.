@@ -768,7 +768,7 @@ async def _generate_once():
     diagnostics["real_candles_in_snapshot"] = len(snapshot)
     result = await apex_runtime.generate(snapshot, now_ts, entry_price, state["asset"],
                                          state["timeframe"], legacy_engine=legacy,
-                                         diagnostics=diagnostics, record_signal=(ENGINE_MODE == "apex"))
+                                         diagnostics=diagnostics, record_signal=False)
     apex_result = dict(result)
     # A manual Generate press must never recycle a cached legacy direction when
     # APEX has no newly evaluable closed broker candles. Publish a fresh WAIT
@@ -808,6 +808,7 @@ async def _generate_once():
     di_side = legacy.get("di_direction")
     if di_side not in ("CALL", "PUT"):
         di_side = "WAIT"
+    primary = dict(legacy)
 
     future_sight = calculate_future_sight(snapshot, timeframe_seconds)
     fs_keys = ("dominance", "momentum_acceleration", "swing_structure",
