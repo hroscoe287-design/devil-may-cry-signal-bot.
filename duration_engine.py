@@ -68,6 +68,31 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
     if bulls is not None and bulls_prev is not None:
         add("Bulls Power momentum slope", _side(bulls - bulls_prev, 0.0), 0.75)
 
+    # DI remains the direction authority, but its *change over time* is
+    # especially useful for estimating whether the move can survive the expiry.
+    # A widening signed gap supports continuation; a shrinking gap warns of
+    # exhaustion. These readings never select or reverse di_side.
+    di_gap = _number(values, "di_spread")
+    di_gap_velocity = _number(values, "di_velocity")
+    di_gap_acceleration = _number(values, "di_acceleration")
+    di_sign = 1.0 if di_side == "CALL" else -1.0 if di_side == "PUT" else 0.0
+    directional_gap = (di_gap * di_sign) if di_gap is not None else None
+    directional_gap_velocity = (di_gap_velocity * di_sign) if di_gap_velocity is not None else None
+    directional_gap_acceleration = (di_gap_acceleration * di_sign) if di_gap_acceleration is not None else None
+    if directional_gap_velocity is not None:
+        add("DI gap expansion / contraction",
+            di_side if directional_gap_velocity > 0.12 else
+            ("PUT" if di_side == "CALL" else "CALL") if directional_gap_velocity < -0.12 else "WAIT",
+            1.15 if directional_gap_velocity > 0.12 else 0.75)
+    if directional_gap_acceleration is not None:
+        add("DI acceleration",
+            di_side if directional_gap_acceleration > 0.08 else
+            ("PUT" if di_side == "CALL" else "CALL") if directional_gap_acceleration < -0.08 else "WAIT",
+            0.55)
+    di_persistence = _number(values, "di_persistence")
+    if di_persistence is not None and di_side in ("CALL", "PUT"):
+        add("DI leader persistence", _side(di_persistence, 0.15), 0.85)
+
     # Independent market-pressure readings add continuation evidence only.
     add("Buyer/seller wick pressure", _side(_number(values, "buyer_seller_wick_pressure"), 0.04), 0.45)
     add("Buyer/seller volume pressure", _side(_number(values, "buyer_seller_volume_pressure"), 0.04), 0.45)
@@ -96,6 +121,88 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
     opposing_weight = sum(x["weight"] for x in readings if x["direction"] != di_side) if di_side in ("CALL", "PUT") else 0.0
     alignment = 100.0 * aligned_weight / total_weight if total_weight > 0 and di_side in ("CALL", "PUT") else 0.0
     active_count = len(readings)
+
+    # Separate 100-point continuation assessment. These points estimate
+    # follow-through/duration only; they never select or reverse DI direction.
+    # Missing optional readings are excluded from the denominator so a short
+    # startup history does not artificially crush the score.
+    continuation_parts = []
+
+    def award(name, maximum, available, strength):
+        if not available or di_side not in ("CALL", "PUT"):
+            return
+        value = max(0.0, min(1.0, float(strength or 0.0)))
+        continuation_parts.append({
+            "indicator": name,
+            "points": round(maximum * value, 2),
+            "max_points": float(maximum),
+        })
+
+    # Momentum persistence: the existing DI persistence estimate is a
+    # continuation-strength reading, not a second direction authority.
+    persistence_confidence = _number(values, "di_persistence_confidence")
+    persistence_raw = _number(values, "di_persistence")
+    if persistence_confidence is not None:
+        persistence_strength = persistence_confidence / 100.0 if persistence_confidence > 1.0 else persistence_confidence
+        award("Momentum Persistence", 15, True, persistence_strength)
+    elif persistence_raw is not None:
+        award("Momentum Persistence", 15, True, abs(persistence_raw))
+
+    # Future Sight: six completed-candle readings contribute as one ensemble.
+    if future_sight.get("ready") and active:
+        fs_alignment = max(0.0, min(1.0, (fs_net * (1.0 if di_side == "CALL" else -1.0)) /
+                                      max(1e-9, sum(abs(x) for x in active))))
+        fs_magnitude = sum(abs(x) for x in active) / len(active)
+        award("Future Sight", 15, True, fs_alignment * fs_magnitude)
+
+    spread_strength = _number(values, "di_spread_strength")
+    if spread_strength is not None:
+        award("DI Spread Strength", 15, True, spread_strength / 100.0)
+
+    if bulls is not None and bulls_prev is not None:
+        bulls_side = _side(bulls - bulls_prev, 0.0)
+        award("Bulls Power", 10, True, 1.0 if bulls_side == di_side else 0.0)
+
+    if williams is not None and williams_prev is not None:
+        williams_delta = williams - williams_prev
+        williams_side = _side(williams_delta, 0.15)
+        williams_strength = 1.0 if williams_side == di_side else 0.0
+        # Do not reward an exhausted extreme even if the last tiny slope agrees.
+        if (di_side == "CALL" and williams >= -8.0) or (di_side == "PUT" and williams <= -92.0):
+            williams_strength *= 0.25
+        award("Williams %R", 10, True, williams_strength)
+
+    flow_side = values.get("flow_side")
+    flow_efficiency = _number(values, "flow_efficiency_ratio")
+    if flow_side in ("CALL", "PUT"):
+        award("LOGOS Price Action / Flow", 10, True,
+              (1.0 if flow_side == di_side else 0.0) *
+              (max(0.25, min(1.0, flow_efficiency)) if flow_efficiency is not None else 0.5))
+
+    atr_ratio_for_score = _number(values, "atr_expansion_ratio")
+    if atr_ratio_for_score is not None:
+        # ATR supplies movement runway, not direction. Reward expanding range
+        # moderately; avoid giving full points to a dead/contracting market.
+        atr_runway = max(0.0, min(1.0, (atr_ratio_for_score - 0.75) / 0.55))
+        award("ATR Volatility Runway", 10, True, atr_runway)
+
+    if vortex is not None:
+        vortex_strength = min(1.0, abs(vortex) / 0.20)
+        award("Vortex Continuation", 5, True,
+              vortex_strength if vortex_side == di_side else 0.0)
+
+    candle_side = values.get("supreme_candle_pressure_side")
+    candle_pressure_value = _number(values, "supreme_candle_pressure")
+    if candle_side in ("CALL", "PUT"):
+        candle_strength = min(1.0, abs(candle_pressure_value or 0.0))
+        award("Candle Follow-Through", 10, True,
+              candle_strength if candle_side == di_side else 0.0)
+
+    continuation_available = sum(x["max_points"] for x in continuation_parts)
+    continuation_earned = sum(x["points"] for x in continuation_parts)
+    continuation_score = (100.0 * continuation_earned / continuation_available
+                          if continuation_available > 0 else 0.0)
+    continuation_breakdown = continuation_parts
 
     # Expansion indicates available movement/runway, not direction.
     atr_ratio = _number(values, "atr_expansion_ratio")
@@ -126,16 +233,34 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
         if williams is not None and ((di_side == "CALL" and williams >= -8.0) or (di_side == "PUT" and williams <= -92.0)):
             expected_bars -= 1
 
+        # A substantial, expanding DI gap gives the current leg more runway;
+        # a small or contracting gap shortens the estimate even if secondary
+        # oscillators still look aligned. This is duration logic, not a veto.
+        if directional_gap is not None:
+            if directional_gap >= 8.0 and (directional_gap_velocity or 0.0) > 0.12:
+                expected_bars += 1
+            elif directional_gap < 3.0:
+                expected_bars = min(expected_bars, 1)
+            elif directional_gap_velocity is not None and directional_gap_velocity < -0.25:
+                expected_bars -= 1
         expected_bars = max(1, min(5, expected_bars))
 
     return {
         "expected_duration_candles": expected_bars,
         "recommended_duration_seconds": expected_bars * int(timeframe_seconds) if expected_bars else None,
-        "duration_confidence": round(alignment, 1),
+        "duration_confidence": round(continuation_score, 1),
+        "duration_alignment": round(alignment, 1),
+        "continuation_score": round(continuation_score, 1),
+        "continuation_points_earned": round(continuation_earned, 2),
+        "continuation_points_available": round(continuation_available, 2),
+        "continuation_score_components": continuation_breakdown,
         "duration_aligned_weight": round(aligned_weight, 3),
         "duration_opposing_weight": round(opposing_weight, 3),
         "duration_support": readings,
         "duration_active_readings": active_count,
         "duration_volatility_expanding": volatility_expanding,
-        "duration_note": "Estimated continuation window from supporting indicators; alignment is not a probability or guarantee.",
+        "di_gap": round(directional_gap, 3) if directional_gap is not None else None,
+        "di_gap_velocity": round(directional_gap_velocity, 3) if directional_gap_velocity is not None else None,
+        "di_gap_acceleration": round(directional_gap_acceleration, 3) if directional_gap_acceleration is not None else None,
+        "duration_note": "Estimated continuation window from DI gap expansion/persistence plus supporting indicators; alignment is not a probability or guarantee.",
     }

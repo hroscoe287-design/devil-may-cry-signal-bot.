@@ -42,22 +42,49 @@ def strategy_side(fractal_row,di_side):
     return "WAIT"
 
 def latest_setup(df,di_side,period=2,max_age=4,min_depth=0.0,min_wick=0.0):
-    if df is None or len(df)==0:
-        return {"status":"NONE","trigger":False,"direction":"WAIT","age":None,"provisional":False,"standard":"NONE"}
+    """Return recent DI-aligned fast AND standard confirmations separately.
+
+    CALL uses a confirmed low pivot (the dashboard's red downward CALL arrow).
+    PUT uses a confirmed high pivot (the dashboard's green upward PUT arrow).
+    Provisional pivots remain informational and never count as confirmation.
+    """
+    empty = {"status":"NONE","trigger":False,"direction":"WAIT","age":None,
+             "fast_age":None,"standard_age":None,"fast_trigger":False,
+             "standard_trigger":False,"provisional":False,"standard":"NONE",
+             "fast_low":False,"fast_high":False,"provisional_low":False,
+             "provisional_high":False,"max_age":int(max_age),"period":int(period)}
+    if df is None or len(df)==0 or di_side not in ("CALL","PUT"):
+        return empty
     s=fractal_signals(df,period,min_depth,min_wick); n=len(s)
-    fast_col="fast_low" if di_side=="CALL" else "fast_high" if di_side=="PUT" else None
-    hits=np.flatnonzero(s[fast_col].to_numpy()) if fast_col else np.array([],dtype=int)
-    last=int(hits[-1]) if len(hits) else None
-    age=n-1-last if last is not None else None
-    provisional_col="provisional_low" if di_side=="CALL" else "provisional_high" if di_side=="PUT" else None
-    provisional=bool(s.iloc[-1][provisional_col]) if provisional_col else False
-    standard_col="standard_low" if di_side=="CALL" else "standard_high" if di_side=="PUT" else None
-    standard="CONFIRMED" if standard_col and bool(s.iloc[-1][standard_col]) else "NONE"
-    active=last is not None and age<=max(0,int(max_age))
-    return {"status":"CONFIRMED" if active else "PROVISIONAL" if provisional else "NONE",
-      "trigger":bool(active),"direction":di_side if active else "WAIT","age":age,
-      "provisional":provisional,"standard":standard,
+    fast_col="fast_low" if di_side=="CALL" else "fast_high"
+    standard_col="standard_low" if di_side=="CALL" else "standard_high"
+    fast_hits=np.flatnonzero(s[fast_col].to_numpy())
+    standard_hits=np.flatnonzero(s[standard_col].to_numpy())
+    fast_last=int(fast_hits[-1]) if len(fast_hits) else None
+    standard_last=int(standard_hits[-1]) if len(standard_hits) else None
+    fast_age=n-1-fast_last if fast_last is not None else None
+    standard_age=n-1-standard_last if standard_last is not None else None
+    limit=max(0,int(max_age))
+    fast_active=fast_age is not None and fast_age<=limit
+    standard_active=standard_age is not None and standard_age<=limit
+    provisional_col="provisional_low" if di_side=="CALL" else "provisional_high"
+    provisional=bool(s.iloc[-1][provisional_col])
+    active=bool(fast_active or standard_active)
+    ages=[x for x in (fast_age if fast_active else None,
+                      standard_age if standard_active else None) if x is not None]
+    age=min(ages) if ages else None
+    status=("FAST + STANDARD CONFIRMED" if fast_active and standard_active else
+            "FAST CONFIRMED" if fast_active else
+            "STANDARD CONFIRMED" if standard_active else
+            "PROVISIONAL" if provisional else "NONE")
+    return {"status":status,"trigger":active,
+      "direction":di_side if active else "WAIT","age":age,
+      "fast_age":fast_age,"standard_age":standard_age,
+      "fast_trigger":bool(fast_active),"standard_trigger":bool(standard_active),
+      "provisional":provisional,
+      "standard":"CONFIRMED" if standard_active else "NONE",
       "fast_low":bool(s.iloc[-1].fast_low),"fast_high":bool(s.iloc[-1].fast_high),
-      "provisional_low":bool(s.iloc[-1].provisional_low),"provisional_high":bool(s.iloc[-1].provisional_high),
-      "max_age":int(max_age),"period":int(period),
-      "rule":"DI-aligned confirmed fast fractal only; provisional is heads-up only"}
+      "provisional_low":bool(s.iloc[-1].provisional_low),
+      "provisional_high":bool(s.iloc[-1].provisional_high),
+      "max_age":limit,"period":int(period),
+      "rule":"DI-aligned fast or standard confirmed fractal; provisional is heads-up only"}
