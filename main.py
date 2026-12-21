@@ -252,25 +252,30 @@ def on_tick(asset, price, ts):
     selected = str(state["asset"] or "").strip().lstrip("#").lower()
     if not incoming or incoming != selected:
         return
+    # Normalize and reject out-of-order broker ticks before changing price,
+    # candle state, or the clock used by APEX entry timing.
+    try:
+        tick_ts = float(ts) if ts is not None else time.time()
+        if tick_ts > 10_000_000_000:
+            tick_ts /= 1000.0
+    except (TypeError, ValueError):
+        tick_ts = time.time()
+    if latest_broker_tick_ts and tick_ts < latest_broker_tick_ts:
+        logging.getLogger("dmc.feed").debug(
+            "Discarded out-of-order tick ts=%s; latest broker ts=%s",
+            tick_ts, latest_broker_tick_ts)
+        return
     # Freeze the websocket-only feature vector from the final observed tick of
     # the previous candle before incorporating the first tick of the new bar.
     before = builder.snapshot()
     if before:
-        tick_ts = float(ts) if ts is not None else time.time()
-        if tick_ts > 10_000_000_000:
-            tick_ts /= 1000.0
         incoming_bucket = int(tick_ts // TIMEFRAMES[state["timeframe"]]) * TIMEFRAMES[state["timeframe"]]
         if incoming_bucket > int(before[-1].get("ts", 0)):
             _closed_tick_feature_snapshot = tick_tracker.snapshot()
             _closed_tick_feature_ts = int(before[-1].get("ts", 0))
     state["price"] = price
     state["last_tick"] = time.time()
-    try:
-        latest_broker_tick_ts = float(ts) if ts is not None else state["last_tick"]
-        if latest_broker_tick_ts > 10_000_000_000:
-            latest_broker_tick_ts /= 1000.0
-    except (TypeError, ValueError):
-        latest_broker_tick_ts = state["last_tick"]
+    latest_broker_tick_ts = tick_ts
     tick_tracker.update(price, state["last_tick"])
     builder.update(price, ts)
     di_fractal_builder.update(price, ts)
