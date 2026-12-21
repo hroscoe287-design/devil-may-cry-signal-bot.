@@ -122,6 +122,88 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
     alignment = 100.0 * aligned_weight / total_weight if total_weight > 0 and di_side in ("CALL", "PUT") else 0.0
     active_count = len(readings)
 
+    # Separate 100-point continuation assessment. These points estimate
+    # follow-through/duration only; they never select or reverse DI direction.
+    # Missing optional readings are excluded from the denominator so a short
+    # startup history does not artificially crush the score.
+    continuation_parts = []
+
+    def award(name, maximum, available, strength):
+        if not available or di_side not in ("CALL", "PUT"):
+            return
+        value = max(0.0, min(1.0, float(strength or 0.0)))
+        continuation_parts.append({
+            "indicator": name,
+            "points": round(maximum * value, 2),
+            "max_points": float(maximum),
+        })
+
+    # Momentum persistence: the existing DI persistence estimate is a
+    # continuation-strength reading, not a second direction authority.
+    persistence_confidence = _number(values, "di_persistence_confidence")
+    persistence_raw = _number(values, "di_persistence")
+    if persistence_confidence is not None:
+        persistence_strength = persistence_confidence / 100.0 if persistence_confidence > 1.0 else persistence_confidence
+        award("Momentum Persistence", 15, True, persistence_strength)
+    elif persistence_raw is not None:
+        award("Momentum Persistence", 15, True, abs(persistence_raw))
+
+    # Future Sight: six completed-candle readings contribute as one ensemble.
+    if future_sight.get("ready") and active:
+        fs_alignment = max(0.0, min(1.0, (fs_net * (1.0 if di_side == "CALL" else -1.0)) /
+                                      max(1e-9, sum(abs(x) for x in active))))
+        fs_magnitude = sum(abs(x) for x in active) / len(active)
+        award("Future Sight", 15, True, fs_alignment * fs_magnitude)
+
+    spread_strength = _number(values, "di_spread_strength")
+    if spread_strength is not None:
+        award("DI Spread Strength", 15, True, spread_strength / 100.0)
+
+    if bulls is not None and bulls_prev is not None:
+        bulls_side = _side(bulls - bulls_prev, 0.0)
+        award("Bulls Power", 10, True, 1.0 if bulls_side == di_side else 0.0)
+
+    if williams is not None and williams_prev is not None:
+        williams_delta = williams - williams_prev
+        williams_side = _side(williams_delta, 0.15)
+        williams_strength = 1.0 if williams_side == di_side else 0.0
+        # Do not reward an exhausted extreme even if the last tiny slope agrees.
+        if (di_side == "CALL" and williams >= -8.0) or (di_side == "PUT" and williams <= -92.0):
+            williams_strength *= 0.25
+        award("Williams %R", 10, True, williams_strength)
+
+    flow_side = values.get("flow_side")
+    flow_efficiency = _number(values, "flow_efficiency_ratio")
+    if flow_side in ("CALL", "PUT"):
+        award("LOGOS Price Action / Flow", 10, True,
+              (1.0 if flow_side == di_side else 0.0) *
+              (max(0.25, min(1.0, flow_efficiency)) if flow_efficiency is not None else 0.5))
+
+    atr_ratio_for_score = _number(values, "atr_expansion_ratio")
+    if atr_ratio_for_score is not None:
+        # ATR supplies movement runway, not direction. Reward expanding range
+        # moderately; avoid giving full points to a dead/contracting market.
+        atr_runway = max(0.0, min(1.0, (atr_ratio_for_score - 0.75) / 0.55))
+        award("ATR Volatility Runway", 10, True, atr_runway)
+
+    if vortex is not None:
+        vortex_strength = min(1.0, abs(vortex) / 0.20)
+        award("Vortex Continuation", 5, True,
+              vortex_strength if vortex_side == di_side else 0.0)
+
+    candle_side = values.get("supreme_candle_pressure_side")
+    candle_pressure_value = _number(values, "supreme_candle_pressure")
+    if candle_side in ("CALL", "PUT"):
+        candle_strength = min(1.0, abs(candle_pressure_value or 0.0))
+        award("Candle Follow-Through", 10, True,
+              candle_strength if candle_side == di_side else 0.0)
+
+    continuation_available = sum(x["max_points"] for x in continuation_parts)
+    continuation_earned = sum(x["points"] for x in continuation_parts)
+    continuation_score = (100.0 * continuation_earned / continuation_available
+                          if continuation_available > 0 else 0.0)
+    continuation_breakdown = continuation_parts
+
     # Expansion indicates available movement/runway, not direction.
     atr_ratio = _number(values, "atr_expansion_ratio")
     volatility_expanding = bool(values.get("volatility_expanding") or values.get("bbw_expanding"))
@@ -166,7 +248,12 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
     return {
         "expected_duration_candles": expected_bars,
         "recommended_duration_seconds": expected_bars * int(timeframe_seconds) if expected_bars else None,
-        "duration_confidence": round(alignment, 1),
+        "duration_confidence": round(continuation_score, 1),
+        "duration_alignment": round(alignment, 1),
+        "continuation_score": round(continuation_score, 1),
+        "continuation_points_earned": round(continuation_earned, 2),
+        "continuation_points_available": round(continuation_available, 2),
+        "continuation_score_components": continuation_breakdown,
         "duration_aligned_weight": round(aligned_weight, 3),
         "duration_opposing_weight": round(opposing_weight, 3),
         "duration_support": readings,
