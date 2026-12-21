@@ -961,6 +961,17 @@ class DMCSignalEngine:
         # A directional vote qualifies only when it earns at least 25% of its
         # own maximum points in its declared direction.
         side = di_side
+        # APEX remains visible as a diagnostic row for compatibility, but its
+        # 800-point model budget is external to this engine and contributes
+        # zero points here. The Generate route uses DI for direction.
+        votes.append({
+            "indicator": "APEX • ADAPTIVE MARKET MODEL",
+            "direction": "WAIT",
+            "points": 0.0,
+            "max_points": 0,
+            "detail": "DI direction/duration architecture: APEX is diagnostic only; no direction authority or scoring contribution.",
+        })
+
         qualifying_votes = [
             vote for vote in votes
             if vote["direction"] in ("CALL", "PUT")

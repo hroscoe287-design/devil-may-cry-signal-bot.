@@ -19,6 +19,7 @@ from momentum_persistence import MomentumPersistence
 from di_fractal_filter import DIFractalFilter, build_events, label_events
 from feature_lab import DanteFeatureLab
 from apex_runtime import ApexRuntime, expire_generated
+from duration_engine import estimate_continuation_duration
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title=APP_NAME)
@@ -735,7 +736,10 @@ async def _generate_once():
             # used by APEX; do not rely on a stale state.signal from an earlier
             # background refresh or a previous Generate press.
             _refresh_unlocked()
-            return builder.snapshot(), dict(state.get("signal") or {}), dict(state.get("background_diagnostics") or {})
+            fresh_signal = dict(state.get("signal") or {})
+            fresh_signal["indicator_values"] = dict(state.get("indicators") or {})
+            fresh_signal["momentum_persistence"] = dict(state.get("persistence") or {})
+            return builder.snapshot(), fresh_signal, dict(state.get("background_diagnostics") or {})
 
     snapshot, legacy, diagnostics = await asyncio.to_thread(prepare_generation_inputs)
     timeframe_seconds = TIMEFRAMES[state["timeframe"]]
@@ -765,7 +769,7 @@ async def _generate_once():
     diagnostics["real_candles_in_snapshot"] = len(snapshot)
     result = await apex_runtime.generate(snapshot, now_ts, entry_price, state["asset"],
                                          state["timeframe"], legacy_engine=legacy,
-                                         diagnostics=diagnostics, record_signal=(ENGINE_MODE == "apex"))
+                                         diagnostics=diagnostics, record_signal=False)
     apex_result = dict(result)
     # A manual Generate press must never recycle a cached legacy direction when
     # APEX has no newly evaluable closed broker candles. Publish a fresh WAIT
@@ -797,357 +801,160 @@ async def _generate_once():
         return {**wait_result, "engine_mode": ENGINE_MODE,
                 "background_diagnostics": diagnostics,
                 "automatic_execution": False, "mode": "SIGNAL_ONLY"}
-    # APEX evidence-fusion judgment:
-    # APEX combines its own OHLC analysis with every available scored indicator.
-    # Correlated indicators receive moderated weights; WAIT rows contribute no
-    # directional evidence but remain visible in the diagnostics.
-    primary = dict(legacy)
-    primary.pop("win_probability", None)
-    apex_raw_side = apex_result.get("signal") if apex_result.get("signal") in ("CALL", "PUT") else "WAIT"
-    apex_info = apex_result.get("indicators") or {}
+    # DIRECTION / DURATION ARCHITECTURE:
+    # DI is the sole authority for CALL/PUT. Supporting indicators estimate
+    # continuation quality and likely duration; they never vote to reverse DI.
+    values = dict(legacy.get("indicator_values") or {})
+    votes = list(legacy.get("votes") or [])
+    # Exact DI leader rule: whichever DI line is higher sets direction;
+    # do not impose a minimum-gap threshold and never consult ADX main.
     try:
-        apex_raw_strength = max(0.0, min(100.0, float(apex_result.get("score") or 0.0)))
+        plus_di_now = float(values.get("plus_di"))
+        minus_di_now = float(values.get("minus_di"))
+        di_side = "CALL" if plus_di_now > minus_di_now else "PUT" if minus_di_now > plus_di_now else "WAIT"
     except (TypeError, ValueError):
-        apex_raw_strength = 0.0
-    APEX_MIN_DIRECTIONAL_STRENGTH = 35.0  # retained for API/UI diagnostics
+        plus_di_now = minus_di_now = None
+        di_side = "WAIT"
+    primary = dict(legacy)
 
-    strategy_call = float(primary.get("raw_call_score") or 0.0)
-    strategy_put = float(primary.get("raw_put_score") or 0.0)
-    strategy_side = ("CALL" if strategy_call > strategy_put else
-                     "PUT" if strategy_put > strategy_call else "WAIT")
-    votes = list(primary.get("votes") or [])
-
-    # Future Sight is a six-reading predictive ensemble over the latest 30
-    # completed real broker candles. Give it an explicit 180-point vote so its
-    # measured direction and strength enter both the displayed score and APEX
-    # evidence fusion (rather than remaining diagnostics only).
     future_sight = calculate_future_sight(snapshot, timeframe_seconds)
-    fs_keys = (
-        "dominance", "momentum_acceleration", "swing_structure",
-        "wick_rejection", "breakout_pressure", "reversal_continuation",
-    )
-    fs_readings = [max(-1.0, min(1.0, float(future_sight.get(k) or 0.0)))
-                   for k in fs_keys]
+    fs_keys = ("dominance", "momentum_acceleration", "swing_structure",
+               "wick_rejection", "breakout_pressure", "reversal_continuation")
+    fs_readings = [max(-1.0, min(1.0, float(future_sight.get(k) or 0.0))) for k in fs_keys]
     fs_active = [v for v in fs_readings if abs(v) >= 0.12]
-    fs_signed = sum(fs_active)
-    fs_side = ("CALL" if fs_signed > 0 else
-               "PUT" if fs_signed < 0 else "WAIT")
-    fs_consensus = (abs(fs_signed) / max(1e-9, sum(abs(v) for v in fs_active))
-                    if fs_active else 0.0)
-    fs_magnitude = (sum(abs(v) for v in fs_active) / len(fs_active)
-                    if fs_active else 0.0)
+    fs_net = sum(fs_active)
+    fs_side = "CALL" if fs_net > 0 else "PUT" if fs_net < 0 else "WAIT"
     fs_quality = max(0.0, min(1.0, float(future_sight.get("quality") or 0.0)))
-    fs_strength = (0.55 * fs_consensus + 0.45 * fs_magnitude) * (0.60 + 0.40 * fs_quality)
-    fs_max_points = 180.0
-    fs_points = round(fs_max_points * fs_strength, 2) if future_sight.get("ready") and fs_side != "WAIT" else 0.0
-    votes.append({
-        "indicator": "FUTURE SIGHT • SIX-READING PREDICTIVE ENSEMBLE",
-        "direction": fs_side if fs_points > 0 else "WAIT",
-        "points": fs_points, "max_points": fs_max_points,
-        "detail": (
-            f"{fs_points:.1f}/180 predictive influence | {fs_side} | "
-            f"{len(fs_active)}/6 active readings | consensus {fs_consensus:.2f} | "
-            f"magnitude {fs_magnitude:.2f} | quality {fs_quality:.2f} | "
-            f"{future_sight.get('candles_used', 0)}/30 completed real candles"
-        ),
-    })
-    diagnostics["future_sight"] = {
-        **future_sight,
-        "direction": fs_side if fs_points > 0 else "WAIT",
-        "points": fs_points, "max_points": fs_max_points,
-        "strength": round(fs_strength * 100.0, 1),
-        "readings": {k: future_sight.get(k, 0.0) for k in fs_keys},
-    }
+    fs_agreement = (abs(fs_net) / max(1e-9, sum(abs(v) for v in fs_active))) if fs_active else 0.0
+    fs_strength = (0.55 * fs_agreement + 0.45 * (sum(abs(v) for v in fs_active) / len(fs_active) if fs_active else 0.0)) * (0.60 + 0.40 * fs_quality)
+    fs_points = round(180.0 * fs_strength, 2) if future_sight.get("ready") else 0.0
+    diagnostics["future_sight"] = {**future_sight, "direction": fs_side if fs_points else "WAIT",
+        "points": fs_points, "max_points": 180, "strength": round(fs_strength * 100, 1),
+        "readings": {k: future_sight.get(k, 0.0) for k in fs_keys}}
 
-    def _vote_direction(*names):
-        for row in votes:
-            if str(row.get("indicator", "")).strip().upper() in names:
-                side = row.get("direction")
-                if side in ("CALL", "PUT"):
-                    return side
-        return "WAIT"
+    duration_result = estimate_continuation_duration(values, future_sight, di_side, timeframe_seconds)
+    expected_bars = duration_result["expected_duration_candles"]
+    recommended_duration = duration_result["recommended_duration_seconds"]
+    duration_strength = duration_result["duration_confidence"]
+    aligned_weight = duration_result["duration_aligned_weight"]
+    opposing_weight = duration_result["duration_opposing_weight"]
+    continuation = duration_result["duration_support"]
 
-    di_side = _vote_direction("SUPREME DI VOTE", "DI LEADER", "DI DIRECTION")
-    di_dominator_side = _vote_direction("DI DOMINATOR")
-    di_conflict = bool(apex_raw_side in ("CALL", "PUT") and di_side in ("CALL", "PUT")
-                       and apex_raw_side != di_side)
-
-    # Evidence weights are reliability/independence weights, not point budgets.
-    # This prevents a 300- or 800-point display scale from overwhelming all
-    # other evidence merely because its nominal points are larger.
-    def _apex_evidence_weight(name):
-        name = str(name or "").strip().upper()
-        if name == "SUPREME DI VOTE": return 1.50
-        if name == "DI DOMINATOR": return 0.90
-        if name == "DI SPREAD STRENGTH": return 1.10
-        if name == "DIRECTION DOMINATOR": return 1.25
-        if name == "BUYER VS SELLER DOMINANCE AI": return 1.00
-        if name == "AI SUPER X": return 0.80
-        if name == "DI FRACTAL CONTINUATION AI": return 0.70
-        if name == "FRACTAL": return 0.65
-        if name == "VORTEX": return 0.80
-        if name == "WILLIAMS %R": return 0.45
-        if name == "BULLS POWER": return 0.50
-        if name == "ATR" or name == "BOLLINGER BANDWIDTH": return 0.35
-        if name.startswith("LOGOS"): return 0.45
-        if name.startswith("FUTURE SIGHT"): return 1.35
-        if name == "MOMENTUM PERSISTENCE": return 0.50
-        return 0.40
-
-    evidence_call = 0.0
-    evidence_put = 0.0
-    possible_weight = 0.0
-    qualified_votes = []
-    for row in votes:
-        name = row.get("indicator", "")
-        weight = _apex_evidence_weight(name)
-        possible_weight += weight
-        side = row.get("direction")
-        if side not in ("CALL", "PUT"):
-            continue
+    # Independently validate the entry window from the latest completed broker
+    # candle. APEX's own direction/volatility decision must not control DI,
+    # but the broker-clock timing guard still prevents stale entries.
+    closed_rows = []
+    for candle in snapshot:
         try:
-            maximum = float(row.get("max_points") or 0.0)
-            points = float(row.get("points") or 0.0)
+            if float(candle.get("ts", 0)) + timeframe_seconds <= float(now_ts):
+                closed_rows.append(candle)
         except (TypeError, ValueError):
             continue
-        if maximum <= 0:
-            continue
-        quality = max(0.0, min(1.0, points / maximum))
-        if quality <= 0.01:
-            continue
-        contribution = weight * quality
-        if side == "CALL":
-            evidence_call += contribution
-        else:
-            evidence_put += contribution
-        qualified_votes.append({**row, "evidence_weight": weight,
-                                "evidence_quality": round(quality, 4),
-                                "evidence_contribution": round(contribution, 4)})
-
-    # Pair DI Dominator (leader-line pressure/acceleration) with DI Spread
-    # Strength (distance and expansion between +DI/-DI). They describe related
-    # but different parts of the same move, so APEX gives them a small joint
-    # confirmation bonus only when both independently point the same way.
-    # If they disagree, their existing opposing evidence remains in the mix
-    # and the unused pair weight lowers activity rather than forcing a side.
-    def _vote_row(name):
-        return next((row for row in votes
-                     if str(row.get("indicator", "")).strip().upper() == name), None)
-
-    di_dom_row = _vote_row("DI DOMINATOR")
-    di_spread_row = _vote_row("DI SPREAD STRENGTH")
-
-    def _row_quality(row):
-        if not row:
-            return 0.0
-        try:
-            maximum = float(row.get("max_points") or 0.0)
-            points = float(row.get("points") or 0.0)
-            return max(0.0, min(1.0, points / maximum)) if maximum > 0 else 0.0
-        except (TypeError, ValueError):
-            return 0.0
-
-    di_dom_quality = _row_quality(di_dom_row)
-    di_spread_quality = _row_quality(di_spread_row)
-    di_dom_direction = (di_dom_row or {}).get("direction", "WAIT")
-    di_spread_direction = (di_spread_row or {}).get("direction", "WAIT")
-    di_pair_agrees = (di_dom_direction in ("CALL", "PUT")
-                      and di_dom_direction == di_spread_direction)
-    di_pair_weight = 1.35
-    di_pair_quality = min(di_dom_quality, di_spread_quality)
-    di_pair_contribution = 0.0
-    possible_weight += di_pair_weight
-    if di_pair_agrees and di_pair_quality > 0.01:
-        # Agreement is strongest when both engines have high quality; the
-        # weaker member caps the bonus so one loud indicator cannot dominate.
-        di_pair_contribution = di_pair_weight * di_pair_quality
-        if di_dom_direction == "CALL":
-            evidence_call += di_pair_contribution
-        else:
-            evidence_put += di_pair_contribution
-
-    # APEX's own uncalibrated prior is retained as a soft input, never presented
-    # as a win probability. A validated model receives more authority.
-    model_validated = bool(apex_result.get("validated"))
-    prior = apex_info.get("prior_score")
-    apex_internal_side = apex_raw_side
-    apex_internal_quality = min(1.0, apex_raw_strength / 100.0)
-    apex_internal_weight = 1.50 if model_validated else 0.60
-    if apex_internal_side not in ("CALL", "PUT") and prior is not None:
-        try:
-            prior_value = max(-1.0, min(1.0, float(prior)))
-            if abs(prior_value) > 0.01:
-                apex_internal_side = "CALL" if prior_value > 0 else "PUT"
-                apex_internal_quality = abs(prior_value)
-        except (TypeError, ValueError):
-            pass
-    if apex_internal_side in ("CALL", "PUT") and apex_internal_quality > 0:
-        possible_weight += apex_internal_weight
-        internal_contribution = apex_internal_weight * apex_internal_quality
-        if apex_internal_side == "CALL":
-            evidence_call += internal_contribution
-        else:
-            evidence_put += internal_contribution
-
-    evidence_total = evidence_call + evidence_put
-    evidence_net = evidence_call - evidence_put
-    evidence_margin = abs(evidence_net) / max(1e-9, possible_weight)
-    evidence_agreement = (max(evidence_call, evidence_put) / evidence_total * 100.0
-                          if evidence_total > 0 else 0.0)
-    evidence_activity = min(100.0, evidence_total / max(1e-9, possible_weight) * 100.0)
-    evidence_strength = round(0.70 * evidence_agreement + 0.30 * evidence_activity, 1)
-    evidence_count = len(qualified_votes)
-    evidence_side = ("CALL" if evidence_net > 0 else
-                     "PUT" if evidence_net < 0 else "WAIT")
-
-    # APEX can now form a direction from the complete evidence set even when
-    # its uncalibrated standalone prior is weak. It still abstains when evidence
-    # is sparse, nearly balanced, or too low-quality.
-    APEX_MIN_EVIDENCE_VOTES = 5
-    APEX_MIN_EVIDENCE_MARGIN = 0.10
-    APEX_MIN_SIDE_AGREEMENT = 58.0
-    apex_side = (evidence_side if evidence_count >= APEX_MIN_EVIDENCE_VOTES
-                 and evidence_margin >= APEX_MIN_EVIDENCE_MARGIN
-                 and evidence_agreement >= APEX_MIN_SIDE_AGREEMENT else "WAIT")
-    if apex_side == "WAIT" and model_validated and apex_raw_side in ("CALL", "PUT") and apex_raw_strength >= 35.0:
-        apex_side = apex_raw_side
-
-    # Count independent indicator rows for transparent confluence reporting.
-    strategy_votes = [v for v in votes if v.get("direction") in ("CALL", "PUT")
-                      and float(v.get("max_points") or 0) > 0
-                      and float(v.get("points") or 0) >= 0.25 * float(v.get("max_points") or 0)]
-    aligned = sum(1 for v in strategy_votes if v.get("direction") == apex_side) if apex_side != "WAIT" else 0
-    denominator = len(strategy_votes)
-    indicator_confirmation = round(aligned * 100.0 / denominator, 1) if denominator and apex_side != "WAIT" else 0.0
-    strategy_aligned = sum(1 for v in strategy_votes if v.get("direction") == strategy_side) if strategy_side != "WAIT" else 0
-    strategy_confirmation = round(strategy_aligned * 100.0 / denominator, 1) if denominator and strategy_side != "WAIT" else 0.0
-
-    consensus_fallback = bool(
-        apex_side == "WAIT" and strategy_side in ("CALL", "PUT")
-        and denominator >= 5 and strategy_confirmation >= 70.0
-        and (di_side == "WAIT" or di_side == strategy_side)
-    )
-    confirmation_for_display = indicator_confirmation if apex_side != "WAIT" else strategy_confirmation
-    if apex_side != "WAIT":
-        combined_strength = evidence_strength
-    elif consensus_fallback:
-        combined_strength = strategy_confirmation
+    if not closed_rows and len(snapshot) > 1:
+        closed_rows = list(snapshot[:-1])
+    if closed_rows:
+        last_closed_start = float(closed_rows[-1]["ts"])
+        entry_candle_close = last_closed_start + timeframe_seconds
+        entry_deadline = entry_candle_close + 0.5 * timeframe_seconds
+        entry_age = max(0.0, float(now_ts) - entry_candle_close)
+        entry_remaining = max(0.0, entry_deadline - float(now_ts))
+        entry_window = "OPEN" if float(now_ts) < entry_deadline else "LATE"
     else:
-        combined_strength = max(apex_raw_strength, round(evidence_strength, 1))
+        entry_candle_close = entry_deadline = entry_age = entry_remaining = None
+        entry_window = "UNKNOWN"
+    safety_blocks = []
+    if primary.get("fakeout_protection") == "BLOCKED" or primary.get("candle_quality") == "POOR":
+        safety_blocks.append("candle-quality / fakeout protection")
+    if primary.get("volatility_chop_gate") == "BLOCKED":
+        safety_blocks.append("volatility / chop protection")
+    if di_side in ("CALL", "PUT") and entry_window != "OPEN":
+        safety_blocks.append("entry window is not open")
+    # Safety checks may withhold an entry, but they never alter the DI direction.
+    final_signal = di_side if di_side in ("CALL", "PUT") and not safety_blocks else "WAIT"
 
-    apex_strength = combined_strength if apex_side != "WAIT" else apex_raw_strength
-    apex_points = round(8.0 * combined_strength, 2) if apex_side in ("CALL", "PUT") else 0.0
-    apex_max_points = 800.0
-    votes.append({
-        "indicator": "APEX • PRIMARY DECISION MAKER", "direction": apex_side,
-        "points": apex_points, "max_points": apex_max_points,
-        "detail": (f"{combined_strength:.1f}/100 APEX evidence-fusion judgment → {apex_points:.1f}/800 | "
-                   f"weighted CALL {evidence_call:.2f} vs PUT {evidence_put:.2f} | "
-                   f"agreement {evidence_agreement:.1f}% | evidence margin {evidence_margin:.3f} | "
-                   f"{evidence_count} qualified indicator votes | DI leader {di_side} | "
-                   f"DI Dominator {di_dom_direction} ({di_dom_quality:.2f}) + DI Spread {di_spread_direction} ({di_spread_quality:.2f}) | "
-                   f"DI pair {'CONFIRMED' if di_pair_agrees else 'NOT ALIGNED'}; joint contribution {di_pair_contribution:.2f}/{di_pair_weight:.2f} | "
-                   f"{apex_result.get('probability_label', 'APEX')} | "
-                   f"{apex_result.get('reason', 'No standalone APEX readout')}")
-    })
-    raw_call = strategy_call + (apex_points if apex_side == "CALL" else 0.0)
-    raw_put = strategy_put + (apex_points if apex_side == "PUT" else 0.0)
-    total_budget = 2600.0  # includes the dedicated 180-point Future Sight ensemble
-    weighted_score = round(max(raw_call, raw_put) * 100.0 / total_budget, 1)
-    final_side = (apex_side if apex_side in ("CALL", "PUT") else
-                  strategy_side if consensus_fallback else "WAIT")
-    consensus = indicator_confirmation if apex_side != "WAIT" else strategy_confirmation
+    # Direction confidence describes DI leadership only; duration confidence is
+    # separately exposed and is not a win probability.
+    plus_di = values.get("plus_di")
+    minus_di = values.get("minus_di")
+    spread = values.get("di_spread")
+    di_quality = max(0.0, min(100.0, float(legacy.get("di_spread_strength") or 0.0)))
+    di_dom = next((v for v in votes if str(v.get("indicator", "")).upper() == "DI DOMINATOR"), {})
+    di_dom_quality = 0.0
+    try:
+        di_dom_quality = 100.0 * float(di_dom.get("points") or 0) / max(1.0, float(di_dom.get("max_points") or 50))
+    except (TypeError, ValueError):
+        pass
+    direction_score = round(max(di_quality, di_dom_quality), 1) if di_side != "WAIT" else 0.0
+    reason = ("DI LEADER: +DI is above −DI; supporting indicators estimate continuation duration."
+              if di_side == "CALL" else
+              "DI LEADER: −DI is above +DI; supporting indicators estimate continuation duration."
+              if di_side == "PUT" else
+              "WAIT: DI lines do not establish a valid direction from the latest real candles.")
+    if di_side != "WAIT" and primary.get("fakeout_protection") == "BLOCKED":
+        reason += " Candle-quality warning is displayed separately; it does not reverse DI direction."
+    if safety_blocks:
+        reason += " Direction remains " + di_side + "; action is WAIT because " + ", ".join(safety_blocks) + "."
 
-    # Preserve hard data-quality protections; ordinary indicator disagreement
-    # is evidence against a side, not a separate veto that bypasses APEX.
-    blocked = bool(primary.get("fakeout_protection") == "BLOCKED" or primary.get("candle_quality") == "POOR")
-    fs_blocked = False
-    future_sight_conflict_advisory = bool(primary.get("future_sight_conflict_blocked"))
-    carry_blocked = bool(primary.get("di_carry_through_blocked"))
-    signal_threshold = 60.0
-    di_conflict_blocked = False
-    final_signal = (final_side if final_side in ("CALL", "PUT") and combined_strength >= signal_threshold
-                    and not blocked and not fs_blocked and not carry_blocked else "WAIT")
-    if final_signal == "WAIT":
-        if blocked:
-            final_reason = "WAIT: candle-quality/fakeout protection blocked the APEX-led judgment"
-        elif carry_blocked:
-            final_reason = "WAIT: DI carry-through protection blocked the APEX-led judgment"
-        else:
-            final_reason = (f"WAIT: APEX evidence-fusion strength {combined_strength:.1f}/100 "
-                            f"(requires {signal_threshold:.0f}); {evidence_count} qualified votes; "
-                            f"agreement {evidence_agreement:.1f}%; evidence margin {evidence_margin:.3f}")
-    elif consensus_fallback:
-        final_reason = (f"APEX CANDLE ANALYSIS ABSTAINED; CONSENSUS FALLBACK: {final_side} "
-                        f"with {strategy_aligned}/{denominator} qualified strategy votes "
-                        f"({strategy_confirmation:.1f}%). APEX supplied no calibrated probability; "
-                        f"DI leader: {di_side}. Signal remains signal-only.")
-    else:
-        final_reason = (f"APEX EVIDENCE-FUSION JUDGMENT: {final_side} at {combined_strength:.1f}/100; "
-                        f"weighted CALL {evidence_call:.2f} vs PUT {evidence_put:.2f}; "
-                        f"{aligned}/{denominator} qualified indicators confirm ({indicator_confirmation:.1f}%). "
-                        f"DI leader: {di_side}; strategy-only direction: {strategy_side}. "
-                        "This is a directional evidence score, not a win probability.")
+    votes.append({"indicator": "DI DIRECTION AUTHORITY", "direction": di_side,
+        "points": direction_score, "max_points": 100,
+        "detail": "Only +DI versus −DI determines CALL/PUT. ADX main line is excluded."})
+    votes.append({"indicator": "CONTINUATION / DURATION ENGINE", "direction": di_side if duration_strength >= 45 else "WAIT",
+        "points": round(duration_strength, 1), "max_points": 100,
+        "detail": f"{aligned_weight:.2f} aligned continuation weight / {aligned_weight + opposing_weight:.2f} observed; {len(continuation)} supporting readings; estimated {expected_bars or '—'} candles."})
 
     primary.update({
-        "signal": final_signal, "final_direction": final_side,
-        "strategy_direction": strategy_side, "apex_matches_strategy": bool(apex_side == strategy_side and apex_side != "WAIT"),
-        "apex_primary": True, "apex_raw_direction": apex_raw_side,
-        "apex_direction_usable": apex_side in ("CALL", "PUT"),
-        "apex_min_directional_strength": APEX_MIN_DIRECTIONAL_STRENGTH,
-        "di_direction": di_side, "di_dominator_direction": di_dominator_side,
-        "di_conflict": di_conflict, "di_conflict_blocked": di_conflict_blocked,
-        "indicator_confirmation": indicator_confirmation,
-        "apex_confluence_bonus": 0.0, "votes": votes,
-        "raw_call_score": round(raw_call, 1), "raw_put_score": round(raw_put, 1),
-        "call_raw_points": round(raw_call, 1), "put_raw_points": round(raw_put, 1),
-        "raw_score": round(max(raw_call, raw_put), 1), "score_max": int(total_budget),
-        "weighted_score": weighted_score, "raw_weighted_score": weighted_score, "consensus_strength": consensus, "overall_score": combined_strength,
-        "call_score": round(raw_call * 100.0 / total_budget, 1),
-        "put_score": round(raw_put * 100.0 / total_budget, 1),
-        "score": combined_strength, "confidence": combined_strength,
-        "consensus_score": consensus,
-        "score_label": ("DEVIL TRIGGER" if combined_strength >= 90 else "EXCELLENT" if combined_strength >= 80 else
-                        "GREAT" if combined_strength >= 75 else "GOOD" if combined_strength >= 70 else "NOT STRONG"),
-        "agreement_count": aligned, "agreement_total": denominator,
-        "consensus_denominator": denominator, "qualifying_directional_votes": denominator,
-        "active_directional_votes": denominator,
-        "wait_vote_count": sum(1 for v in votes if v.get("direction") == "WAIT"),
-        "vote_method": "APEX_WEIGHTED_EVIDENCE_FUSION_ALL_INDICATORS",
-        "apex_evidence_fusion": {"direction": apex_side, "weighted_call": round(evidence_call, 4),
-            "weighted_put": round(evidence_put, 4), "agreement_pct": round(evidence_agreement, 1),
-            "activity_pct": round(evidence_activity, 1), "evidence_margin": round(evidence_margin, 4),
-            "qualified_indicator_votes": evidence_count, "qualified_votes": qualified_votes,
-            "own_prior_direction": apex_internal_side,
-            "own_prior_quality": round(apex_internal_quality, 4),
-            "model_validated": model_validated},
-        "apex_contribution": {"direction": apex_side, "points": apex_points,
-                              "max_points": 800, "strength": apex_strength,
-                              "calibrated": bool(apex_result.get("calibrated")),
-                              "validated": bool(apex_result.get("validated")),
-                              "matches_strategy": bool(apex_side == strategy_side and apex_side != "WAIT"),
-                              "confluence_bonus": 0.0},
-        "reason": final_reason,
-        "score_basis": ("APEX + indicator confirmation" if apex_side != "WAIT" else
-                        "DIAGNOSTIC ONLY • APEX abstained; no CALL/PUT authorized"),
+        "signal": final_signal, "final_direction": di_side, "strategy_direction": di_side,
+        "di_direction": di_side, "direction_score": direction_score,
+        "score": direction_score, "confidence": direction_score, "overall_score": direction_score,
+        "score_label": ("DEVIL TRIGGER" if direction_score >= 90 else "EXCELLENT" if direction_score >= 80 else
+                        "GREAT" if direction_score >= 75 else "GOOD" if direction_score >= 70 else "NOT STRONG"),
+        "recommended_duration_seconds": recommended_duration,
+        "expected_duration_candles": expected_bars,
+        "duration_confidence": duration_strength,
+        "duration_support": continuation,
+        "duration_aligned_weight": aligned_weight,
+        "duration_opposing_weight": opposing_weight,
+        "duration_active_readings": duration_result["duration_active_readings"],
+        "duration_volatility_expanding": duration_result["duration_volatility_expanding"],
+        "duration_note": duration_result["duration_note"],
+        "future_sight": diagnostics["future_sight"],
+        "future_sight_points": fs_points, "future_sight_max_points": 180,
+        "votes": votes, "reason": reason,
+        "win_probability": None, "probability_label": "NOT A WIN PROBABILITY • DIRECTION / DURATION SCORES ONLY",
+        "calibrated": False, "validated": False,
+        "score_basis": "DI-ONLY DIRECTION • SUPPORTING INDICATORS ESTIMATE DURATION",
+        "di_plus": plus_di, "di_minus": minus_di, "di_spread": spread,
+        "di_dominator_direction": di_dom.get("direction", "WAIT"),
+        "apex_primary": False, "apex_role": "DIAGNOSTIC ONLY",
+        "apex_raw_direction": apex_result.get("signal", "WAIT"),
         "apex_diagnostic": apex_result, "legacy_engine": legacy,
+        "raw_score": direction_score, "score_max": 100,
+        "raw_call_score": direction_score if di_side == "CALL" else 0,
+        "raw_put_score": direction_score if di_side == "PUT" else 0,
+        "call_score": direction_score if di_side == "CALL" else 0,
+        "put_score": direction_score if di_side == "PUT" else 0,
+        "agreement_count": sum(1 for item in continuation if item.get("direction") == di_side),
+        "agreement_total": len(continuation),
+        "vote_method": "DI_DIRECTION_ONLY_WITH_SEPARATE_CONTINUATION_DURATION",
+        "closed_candles": len(closed_rows),
         "generation_id": apex_result.get("generation_id"), "generated_at": apex_result.get("generated_at"),
-        "entry_price": entry_price, "valid_until": apex_result.get("valid_until"),
-        "entry_timestamp": apex_result.get("entry_timestamp"),
-        "entry_candle_open_ts": apex_result.get("entry_candle_open_ts"),
-        "entry_candle_close_ts": apex_result.get("entry_candle_close_ts"),
-        "entry_deadline_ts": apex_result.get("entry_deadline_ts"),
-        "entry_age_seconds": apex_result.get("entry_age_seconds"),
-        "entry_window": apex_result.get("entry_window"),
-        "valid_for_seconds": apex_result.get("valid_for_seconds"),
+        "entry_price": entry_price, "valid_until": entry_deadline,
+        "valid_until_wall": time.time() + entry_remaining if entry_remaining is not None else time.time(),
+        "entry_timestamp": float(now_ts),
+        "entry_candle_open_ts": int(float(now_ts) // timeframe_seconds) * timeframe_seconds,
+        "entry_candle_close_ts": entry_candle_close,
+        "entry_deadline_ts": entry_deadline,
+        "entry_age_seconds": round(entry_age, 2) if entry_age is not None else None,
+        "entry_window": entry_window,
+        "valid_for_seconds": round(entry_remaining, 2) if entry_remaining is not None else None,
         "broker_tick_ts": now_ts, "feed_tick_age_seconds": round(tick_age, 2),
-        "compute_ms": apex_result.get("compute_ms"), "expiry_seconds": apex_result.get("expiry_seconds"),
+        "compute_ms": apex_result.get("compute_ms"), "expiry_seconds": recommended_duration or timeframe_seconds,
         "asset": state["asset"], "timeframe": state["timeframe"],
         "automatic_execution": False, "mode": "SIGNAL_ONLY",
     })
     state["generated"] = dict(primary)
     result = primary
-    return {**result, "engine_mode": ENGINE_MODE, "background_diagnostics": diagnostics,
+    return {**result, "engine_mode": "di_direction_duration", "background_diagnostics": diagnostics,
             "automatic_execution": False, "mode": "SIGNAL_ONLY"}
 
 
@@ -1276,9 +1083,9 @@ button{background:#a51f2a;font-weight:bold;margin-top:10px;cursor:pointer}.gener
 <div class="panel"><div class="status"><span class="chip">SIGNAL-ONLY MODE</span><span class="chip">AUTO-TRADING OFF</span></div>
 <div id="sig" class="signal wait">WAIT</div><div class="metric" style="margin:12px 0;border:1px solid #a51f2a;background:linear-gradient(110deg,#21151a,#171820)"><span class="muted">OVERALL JUDGMENT • SCORE + DIRECTION</span><strong id="overallJudgment" style="font-size:38px;letter-spacing:1px">0 WAIT</strong><span class="muted" id="overallDetail">Generate to score the latest candle history</span></div><div class="metrics"><div class="metric"><span class="muted">SIGNAL SCORE</span><strong id="confidence">0 / 100</strong><div id="scoreLabel" style="font-weight:900;letter-spacing:1.5px;color:#ff5964;margin-top:5px">SHAKY</div></div><div class="metric"><span class="muted">WIN PROBABILITY</span><strong id="winProbability">—%</strong><div class="probfill"><div id="probMeter"></div></div><span class="muted" id="probLabel">Awaiting analysis</span></div></div><div class="meter"><div id="meter" class="fill"></div></div><div class="metrics"><div class="metric"><span class="muted">RECOMMENDED DURATION</span><strong id="duration">—</strong><span class="muted" id="momentumState">Waiting for DI analysis</span></div><div class="metric"><span class="muted">FAKEOUT RISK</span><strong id="fakeoutRisk">—</strong><span class="muted" id="fakeoutWarning">Monitoring DI movement</span></div></div>
 <div class="metric" style="margin:10px 0"><span class="muted">CANDLE QUALITY • BODY / REJECTION WICK</span><strong id="candleQuality">—</strong><span class="muted" id="candleQualityDetail">Waiting for candle analysis</span></div>
-<div class="metric" style="margin:10px 0;border-color:#2f8d66"><span class="muted">JUDGMENT DIRECTION • DI PRIMARY</span><strong id="diAuthority" style="font-size:20px;color:#4fe08b">WAITING</strong><span class="muted" id="diProjection">Measuring crossover strength and continuation</span></div><div class="metric" id="diSeparationCard" style="margin:10px 0;border:1px solid #398c78"><b>DI SPREAD • SEPARATION DISTANCE</b><strong id="diSeparationReadout" style="display:block;font-size:22px;margin:7px 0">WAITING FOR +DI / −DI</strong><div style="margin:8px 0"><div style="display:flex;justify-content:space-between"><b style="color:#4fe08b">+DI • BUY PRESSURE</b><strong id="plusDiValue">—</strong></div><div id="plusDiSquares" style="display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin:6px 0"><span data-plus-square="1" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="2" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="3" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="4" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="5" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="6" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="7" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="8" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="9" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="10" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span></div><span class="muted" id="plusDiTrend">Waiting for +DI slope</span></div><div style="margin:8px 0"><div style="display:flex;justify-content:space-between"><b style="color:#ff5964">−DI • SELL PRESSURE</b><strong id="minusDiValue">—</strong></div><div id="minusDiSquares" style="display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin:6px 0"><span data-minus-square="1" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="2" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="3" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="4" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="5" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="6" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="7" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="8" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="9" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="10" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span></div><span class="muted" id="minusDiTrend">Waiting for −DI slope</span></div><div id="diSeparationSquares" style="display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin:9px 0"><span data-gap-square="1" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="2" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="3" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="4" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="5" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="6" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="7" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="8" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="9" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="10" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span></div><span class="muted" id="diSeparationDetail">Each square = 3 DI points • top-line growth earns DI Dominator points; the leader sets direction.</span></div><div class="metric" id="superXCard" style="margin:12px 0;border:2px solid #9b6cff;background:linear-gradient(110deg,#21182d,#171820)"><span class="muted">AI SUPER X • 300-POINT SELECTED-TIMEFRAME CONTINUATION ENGINE</span><strong id="superXVerdict" style="font-size:24px;color:#ffd36a">WAITING FOR DI CROSS</strong><div style="display:flex;justify-content:space-between;gap:10px;margin-top:8px"><b id="superXScore" style="font-size:28px">— / 100</b><b id="superXPoints">— / 300 pts</b></div><div class="meter"><div id="superXMeter" class="fill" style="background:#9b6cff"></div></div><span class="muted" id="superXDetail">Analyzes DI gap, velocity, acceleration, timeframe persistence, Williams %R and Bulls Power.</span><div class="muted" id="superXDuration" style="margin-top:7px">Expected continuation window: not established</div></div>
+<div class="metric" style="margin:10px 0;border-color:#2f8d66"><span class="muted">JUDGMENT DIRECTION • DI PRIMARY</span><strong id="diAuthority" style="font-size:20px;color:#4fe08b">WAITING</strong><span class="muted" id="diProjection">Measuring crossover strength and continuation</span></div><div class="metric" id="diSeparationCard" style="margin:10px 0;border:1px solid #398c78"><b>DI SPREAD • SEPARATION DISTANCE</b><strong id="diSeparationReadout" style="display:block;font-size:22px;margin:7px 0">WAITING FOR +DI / −DI</strong><div style="margin:8px 0"><div style="display:flex;justify-content:space-between"><b style="color:#4fe08b">+DI • BUY PRESSURE</b><strong id="plusDiValue">—</strong></div><div id="plusDiSquares" style="display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin:6px 0"><span data-plus-square="1" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="2" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="3" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="4" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="5" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="6" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="7" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="8" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="9" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-plus-square="10" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span></div><span class="muted" id="plusDiTrend">Waiting for +DI slope</span></div><div style="margin:8px 0"><div style="display:flex;justify-content:space-between"><b style="color:#ff5964">−DI • SELL PRESSURE</b><strong id="minusDiValue">—</strong></div><div id="minusDiSquares" style="display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin:6px 0"><span data-minus-square="1" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="2" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="3" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="4" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="5" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="6" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="7" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="8" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="9" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-minus-square="10" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span></div><span class="muted" id="minusDiTrend">Waiting for −DI slope</span></div><div id="diSeparationSquares" style="display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin:9px 0"><span data-gap-square="1" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="2" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="3" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="4" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="5" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="6" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="7" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="8" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="9" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span><span data-gap-square="10" style="height:16px;border-radius:4px;border:1px solid #58616c;background:#252a33;display:block"></span></div><span class="muted" id="diSeparationDetail">Each square = 3 DI points • top-line growth earns DI Dominator points; the leader sets direction.</span></div><div class="metric" id="superXCard" style="margin:12px 0;border:2px solid #9b6cff;background:linear-gradient(110deg,#21182d,#171820)"><span class="muted">DURATION ENGINE • SUPPORTING INDICATORS ESTIMATE CONTINUATION</span><strong id="superXVerdict" style="font-size:24px;color:#ffd36a">WAITING FOR DI CROSS</strong><div style="display:flex;justify-content:space-between;gap:10px;margin-top:8px"><b id="superXScore" style="font-size:28px">— / 100</b><b id="superXPoints">— / 300 pts</b></div><div class="meter"><div id="superXMeter" class="fill" style="background:#9b6cff"></div></div><span class="muted" id="superXDetail">Uses Vortex, confirmed fractals, Williams %R, Bulls Power, Future Sight and volatility expansion. It cannot change DI direction.</span><div class="muted" id="superXDuration" style="margin-top:7px">Expected continuation window: not established</div></div>
 <p id="reason" class="muted">Waiting for live market data.</p><button class="generate" id="generate" type="button" onclick="window.danteGenerateSignal()">⚔ GENERATE SIGNAL</button>
-<p class="muted" id="result"></p><div class="metric" style="margin:12px 0;border-color:#b37a31"><b>APEX • LIVE ENTRY WINDOW</b><div class="metrics"><div class="metric"><span class="muted">ENTRY PRICE</span><strong id="apexEntryPrice">—</strong></div><div class="metric"><span class="muted">VALID FOR</span><strong id="apexCountdown">—</strong></div></div><div class="muted" id="apexTiming">Expiry — • entry age — • entry window — • compute — ms</div><div class="muted" id="apexExpiryWarning"></div><button id="trainApex" onclick="trainApex()">TRAIN APEX ON MY CANDLES</button><div class="muted" id="apexTrainingStatus">Model status: loading</div><div class="muted" id="apexDiagnostics">Background diagnostics (age —)</div></div><details style="margin:10px 0;padding:10px;border:1px solid #41434e;border-radius:8px"><summary>legacy engine (diagnostic only)</summary><pre id="legacyDiagnostic" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#a6a8b2;font-size:11px"></pre></details><div class="metric" style="margin:12px 0;border-color:#b37a31"><b>FUTURE SIGHT • LAST 30 COMPLETED CANDLES • SIX VOTES</b><div id="futureSightAnalysis" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to run Future Sight on the latest 30 real broker candles.</span></div></div><div class="metric" style="margin:12px 0;border-color:#7c65b5"><b>DANTE ADVANCED INTELLIGENCE • PATTERN / FAKEOUT / MTF / MEMORY</b><div id="advancedFeatureAnalysis" style="margin-top:10px"><span class="muted">Waiting for real broker candles and the next analysis refresh.</span></div></div><div class="metric" style="margin:12px 0;border-color:#3c8c72"><b>MOMENTUM PERSISTENCE • MPI 0–100</b><div class="muted">DI 14 • ADX smoothing 7 • fractal window 3 • threshold 60 • regime minimum 50% • gate OFF by default</div><div id="persistenceAnalysis" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to calculate MPI from the latest completed real candles.</span></div></div><div class="metric" style="margin-top:12px"><b>GENERATE ANALYSIS CHECKLIST</b><div id="analysisChecklist" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to inspect every scored component against the selected market and timeframe.</span></div></div></div>
+<p class="muted" id="result"></p><div class="metric" style="margin:12px 0;border-color:#b37a31"><b>DANTE • LIVE ENTRY WINDOW</b><div class="metrics"><div class="metric"><span class="muted">ENTRY PRICE</span><strong id="apexEntryPrice">—</strong></div><div class="metric"><span class="muted">VALID FOR</span><strong id="apexCountdown">—</strong></div></div><div class="muted" id="apexTiming">Expiry — • entry age — • entry window — • compute — ms</div><div class="muted" id="apexExpiryWarning"></div><button id="trainApex" onclick="trainApex()">TRAIN APEX ON MY CANDLES</button><div class="muted" id="apexTrainingStatus">Model status: loading</div><div class="muted" id="apexDiagnostics">Background diagnostics (age —)</div></div><details style="margin:10px 0;padding:10px;border:1px solid #41434e;border-radius:8px"><summary>legacy engine (diagnostic only)</summary><pre id="legacyDiagnostic" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#a6a8b2;font-size:11px"></pre></details><div class="metric" style="margin:12px 0;border-color:#b37a31"><b>FUTURE SIGHT • LAST 30 COMPLETED CANDLES • SIX VOTES</b><div id="futureSightAnalysis" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to run Future Sight on the latest 30 real broker candles.</span></div></div><div class="metric" style="margin:12px 0;border-color:#7c65b5"><b>DANTE ADVANCED INTELLIGENCE • PATTERN / FAKEOUT / MTF / MEMORY</b><div id="advancedFeatureAnalysis" style="margin-top:10px"><span class="muted">Waiting for real broker candles and the next analysis refresh.</span></div></div><div class="metric" style="margin:12px 0;border-color:#3c8c72"><b>MOMENTUM PERSISTENCE • MPI 0–100</b><div class="muted">DI 14 • ADX smoothing 7 • fractal window 3 • threshold 60 • regime minimum 50% • gate OFF by default</div><div id="persistenceAnalysis" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to calculate MPI from the latest completed real candles.</span></div></div><div class="metric" style="margin-top:12px"><b>GENERATE ANALYSIS CHECKLIST</b><div id="analysisChecklist" style="margin-top:10px"><span class="muted">Press GENERATE SIGNAL to inspect every scored component against the selected market and timeframe.</span></div></div></div>
 <div class="panel chart-panel"><b>LIVE PRICE CHART • REAL POCKET OPTION CANDLES</b><div class="chart-legend"><span class="legend-sell">▼ RED DOWN = CALL confirmed fractal</span><span class="legend-buy">▲ GREEN UP = PUT confirmed fractal</span></div><div id="priceChart" class="chart"></div><div class="chart-divider"></div><b>DI DIRECTIONAL LINES • +DI / −DI</b><div class="chart-legend"><span class="legend-buy">+DI • bullish pressure</span><span class="legend-sell">−DI • bearish pressure</span></div><div id="diChart" class="chart di-chart"></div><p class="muted" id="chartStatus">Waiting for real broker candles…</p></div>
 <div class="panel"><b>INDICATOR CONFLUENCE</b><div id="indicators" class="grid" style="margin-top:12px"></div><div id="scoreBreakdown" style="margin-top:14px"></div></div>
 <div class="panel"><b>LIVE FEED STATUS</b><p id="status" class="muted">Connecting…</p></div>
@@ -1366,7 +1173,7 @@ async function generate(){
   if(!r||typeof r!=='object'||r.detail)throw new Error(r?.detail||'Invalid APEX response');
   renderApexResponse(r);
   activeGenerated=true;
-  document.getElementById('result').textContent='APEX generation #'+(r.generation_id??'—')+' • '+(r.closed_candles??0)+' closed real candles • '+(r.compute_ms??'—')+' ms • '+(r.engine_mode||'apex').toUpperCase()+' • signal-only';
+  document.getElementById('result').textContent='DANTE generation #'+(r.generation_id??'—')+' • '+(r.closed_candles??0)+' closed real candles • '+(r.compute_ms??'—')+' ms • DI DIRECTION + DURATION • signal-only';
  }catch(e){document.getElementById('result').textContent='Could not generate: '+e.message;}
  finally{generating=false;b.disabled=false;b.textContent='⚔ GENERATE SIGNAL';}
 }
@@ -1383,27 +1190,36 @@ function renderApexResponse(r){
  sig.className='signal '+(signal==='CALL'?'up':signal==='PUT'?'down':'wait');
  document.getElementById('overallJudgment').textContent=score.toFixed(score%1?1:0)+' '+signal;
  document.getElementById('overallJudgment').style.color=sideColor;
- document.getElementById('overallDetail').textContent=(r.asset||'')+' • '+(r.timeframe||'')+' • '+(r.closed_candles??0)+' closed real candles • APEX primary engine';
+ document.getElementById('overallDetail').textContent=(r.asset||'')+' • '+(r.timeframe||'')+' • '+(r.closed_candles??0)+' closed real candles • DI direction + duration engine';
  document.getElementById('confidence').textContent=score.toFixed(score%1?1:0)+' / 100';
- document.getElementById('scoreLabel').textContent=r.validated?'WALK-FORWARD VALIDATED':r.calibrated?'CALIBRATED • NOT VALIDATED':'UNCALIBRATED';
- document.getElementById('scoreLabel').style.color=r.validated?'#4fe08b':r.calibrated?'#ffd36a':'#ff5964';
- const probability=r.win_probability==null?null:Number(r.win_probability);
+ document.getElementById('scoreLabel').textContent=r.score_label||'DI LEADERSHIP';
+ document.getElementById('scoreLabel').style.color=sideColor;
+ const probability=null; // Direction and duration scores are not win probabilities.
  document.getElementById('winProbability').textContent=probability==null||!Number.isFinite(probability)?'—%':probability.toFixed(1)+'%';
  document.getElementById('probMeter').style.width=probability==null? '0%':Math.max(0,Math.min(100,probability))+'%';
  document.getElementById('probLabel').textContent=r.probability_label||'UNCALIBRATED — NO PROBABILITY';
  document.getElementById('probLabel').style.color=r.validated?'#4fe08b':'#ffd36a';
  document.getElementById('meter').style.width=score+'%';
- document.getElementById('duration').textContent=r.expiry_seconds==null?'WAIT':r.expiry_seconds+' sec';
- document.getElementById('momentumState').textContent=(r.indicators?.regime||'APEX')+' • '+(r.entry_window||'ENTRY WINDOW UNKNOWN');
- document.getElementById('fakeoutRisk').textContent='APEX FILTER';
+ document.getElementById('duration').textContent=r.recommended_duration_seconds==null?'WAIT':r.recommended_duration_seconds+' sec';
+ document.getElementById('momentumState').textContent=(r.expected_duration_candles==null?'Duration unavailable':r.expected_duration_candles+' estimated candles')+' • continuation '+(r.duration_confidence??0)+'%';
+ const durationStrength=Number(r.duration_confidence)||0;
+ const durationLabel=durationStrength>=80?'STRONG CONTINUATION':durationStrength>=60?'GOOD CONTINUATION':durationStrength>=40?'MIXED CONTINUATION':'WEAK / INSUFFICIENT';
+ document.getElementById('superXVerdict').textContent=durationLabel;
+ document.getElementById('superXScore').textContent=durationStrength.toFixed(1)+' / 100';
+ document.getElementById('superXPoints').textContent=(r.expected_duration_candles??'—')+' candles';
+ document.getElementById('superXMeter').style.width=durationStrength+'%';
+ const durationSupport=Array.isArray(r.duration_support)?r.duration_support:[];
+ document.getElementById('superXDetail').textContent=durationSupport.length?durationSupport.map(x=>x.indicator+': '+x.direction).join(' • '):'Waiting for supporting continuation readings.';
+ document.getElementById('superXDuration').textContent='Expected continuation: '+(r.expected_duration_candles??'—')+' candles / '+(r.recommended_duration_seconds??'—')+' seconds. Estimate only.';
+ document.getElementById('fakeoutRisk').textContent='CANDLE QUALITY';
  document.getElementById('fakeoutWarning').textContent=r.reason||'No directional edge; APEX abstains.';
  document.getElementById('candleQuality').textContent=r.entry_window||'—';
  document.getElementById('candleQuality').style.color=r.entry_window==='OPEN'?'#4fe08b':'#ffd36a';
  document.getElementById('candleQualityDetail').textContent=(r.entry_age_seconds==null?'Entry age unavailable':'Entry age '+r.entry_age_seconds+' sec')+' • '+(r.closed_candles??0)+' closed candles';
- const legacySide=r.legacy_engine?.di_direction;
- document.getElementById('diAuthority').textContent=legacySide?(legacySide+' • DI DIAGNOSTIC ONLY'):'NO LEGACY DI READOUT';
- document.getElementById('diAuthority').style.color='#aeb4c0';
- document.getElementById('diProjection').textContent='Not an APEX approval or trade signal. APEX decision: '+signal+' • '+(r.reason||'No blocking reason reported.');
+ const legacySide=r.di_direction||r.final_direction||'WAIT';
+ document.getElementById('diAuthority').textContent=legacySide+' • PRIMARY DIRECTION';
+ document.getElementById('diAuthority').style.color=legacySide==='CALL'?'#4fe08b':legacySide==='PUT'?'#ff5964':'#ffd36a';
+ document.getElementById('diProjection').textContent=(r.expected_duration_candles??'—')+' estimated candles • '+(r.duration_confidence??0)+'% continuation alignment • '+(r.reason||'');
  document.getElementById('reason').textContent=r.reason||'';
  document.getElementById('apexEntryPrice').textContent=r.entry_price==null?'—':String(r.entry_price);
  document.getElementById('apexCountdown').textContent=r.valid_for_seconds==null?(r.expiry_seconds==null?'—':r.expiry_seconds+' sec'):r.valid_for_seconds+' sec';
@@ -1412,7 +1228,7 @@ function renderApexResponse(r){
  document.getElementById('apexExpiryWarning').textContent=r.entry_window==='LATE'?'LATE ENTRY — wait for the next completed candle.':r.entry_window==='OPEN'?'Entry window open; verify the live quote before acting.':'Signal-only analysis; no order is placed.';
  const votes=Array.isArray(r.votes)?r.votes:[];
  document.getElementById('indicators').innerHTML=votes.length?votes.map(v=>'<div class="metric"><b>'+escapeChecklist(v.indicator||'APEX vote')+'</b><strong style="font-size:20px;color:'+(v.direction==='CALL'?'#4fe08b':v.direction==='PUT'?'#ff5964':'#ffd36a')+'">'+escapeChecklist(v.direction||'WAIT')+'</strong><span class="muted">'+escapeChecklist(v.points??0)+' / '+escapeChecklist(v.max_points??100)+' • '+escapeChecklist(v.detail||'')+'</span></div>').join(''):'<div class="muted">APEX feature votes will appear after a valid candle evaluation.</div>';
- document.getElementById('scoreBreakdown').textContent='APEX score '+score.toFixed(1)+'/100 • '+(r.calibrated?'calibrated':'uncalibrated')+' • '+(r.validated?'walk-forward validated':'not walk-forward validated')+' • WAIT is retained when edge or data quality is insufficient.';
+ document.getElementById('scoreBreakdown').textContent='DI leadership score '+score.toFixed(1)+'/100 • continuation confidence '+(r.duration_confidence??0)+'/100 • APEX is diagnostic only; neither score is a win probability.';
  const info=r.indicators||{};
  document.getElementById('apexDiagnostics').textContent='Background diagnostics age '+(r.background_diagnostics?.age_seconds??'—')+' sec • regime '+(info.regime||'—')+' • variance ratio '+(info.variance_ratio??'—')+' • volatility percentile '+(info.vol_percentile??'—');
  if(r.background_diagnostics?.advanced_features)renderAdvancedFeatures(r.background_diagnostics.advanced_features);
