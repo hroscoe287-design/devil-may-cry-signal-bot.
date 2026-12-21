@@ -19,6 +19,7 @@ from momentum_persistence import MomentumPersistence
 from di_fractal_filter import DIFractalFilter, build_events, label_events
 from feature_lab import DanteFeatureLab
 from apex_runtime import ApexRuntime, expire_generated
+from duration_engine import estimate_continuation_duration
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title=APP_NAME)
@@ -831,57 +832,13 @@ async def _generate_once():
         "points": fs_points, "max_points": 180, "strength": round(fs_strength * 100, 1),
         "readings": {k: future_sight.get(k, 0.0) for k in fs_keys}}
 
-    def signed_side(value, threshold=0.0):
-        try:
-            v = float(value)
-            return "CALL" if v > threshold else "PUT" if v < -threshold else "WAIT"
-        except (TypeError, ValueError):
-            return "WAIT"
-
-    # Supporting continuation evidence is measured only relative to DI's side.
-    continuation = []
-    vortex_side = signed_side(values.get("vortex_spread"), 0.015)
-    if vortex_side != "WAIT":
-        continuation.append(("Vortex", vortex_side, 1.0))
-    fractal_side = values.get("fractal_last_arrow_side", "WAIT")
-    if fractal_side in ("CALL", "PUT"):
-        continuation.append(("Confirmed fractal structure", fractal_side, 1.0))
-    bulls_side = signed_side(values.get("bulls_power"), 0.0)
-    if bulls_side != "WAIT":
-        continuation.append(("Bulls Power", bulls_side, 0.75))
-    # Williams %R is used as a momentum/continuation read, never as direction authority.
-    try:
-        williams_value = float(values.get("williams_r"))
-        williams_side = "CALL" if williams_value > -45.0 else "PUT" if williams_value < -55.0 else "WAIT"
-    except (TypeError, ValueError):
-        williams_side = "WAIT"
-    if williams_side != "WAIT":
-        continuation.append(("Williams %R momentum", williams_side, 0.5))
-    if fs_points > 0 and fs_side != "WAIT":
-        continuation.append(("Future Sight six-reading ensemble", fs_side, 1.5))
-    # MPI remains visible as a diagnostic; it is not allowed to choose direction or duration here.
-    total_weight = sum(w for _, _, w in continuation)
-    aligned_weight = sum(w for _, side, w in continuation if side == di_side) if di_side != "WAIT" else 0.0
-    opposing_weight = sum(w for _, side, w in continuation if side != di_side) if di_side != "WAIT" else 0.0
-    duration_strength = (100.0 * aligned_weight / total_weight) if total_weight and di_side != "WAIT" else 0.0
-
-    # Volatility/expansion affect the expected runway, never direction.
-    atr_ratio = values.get("atr_expansion_ratio")
-    try:
-        atr_expanding = atr_ratio is not None and float(atr_ratio) >= 1.10
-    except (TypeError, ValueError):
-        atr_expanding = False
-    volatility_expanding = bool(values.get("volatility_expanding") or values.get("bbw_expanding") or atr_expanding)
-    if di_side == "WAIT":
-        expected_bars = 0
-    else:
-        expected_bars = 1 + int(duration_strength >= 45) + int(duration_strength >= 65) + int(duration_strength >= 82)
-        if volatility_expanding and duration_strength >= 60:
-            expected_bars = min(5, expected_bars + 1)
-        if opposing_weight > aligned_weight and expected_bars > 1:
-            expected_bars -= 1
-        expected_bars = max(1, min(5, expected_bars))
-    recommended_duration = expected_bars * timeframe_seconds if expected_bars else None
+    duration_result = estimate_continuation_duration(values, future_sight, di_side, timeframe_seconds)
+    expected_bars = duration_result["expected_duration_candles"]
+    recommended_duration = duration_result["recommended_duration_seconds"]
+    duration_strength = duration_result["duration_confidence"]
+    aligned_weight = duration_result["duration_aligned_weight"]
+    opposing_weight = duration_result["duration_opposing_weight"]
+    continuation = duration_result["duration_support"]
 
     # Independently validate the entry window from the latest completed broker
     # candle. APEX's own direction/volatility decision must not control DI,
@@ -943,7 +900,7 @@ async def _generate_once():
         "detail": "Only +DI versus −DI determines CALL/PUT. ADX main line is excluded."})
     votes.append({"indicator": "CONTINUATION / DURATION ENGINE", "direction": di_side if duration_strength >= 45 else "WAIT",
         "points": round(duration_strength, 1), "max_points": 100,
-        "detail": f"{aligned_weight:.2f} aligned continuation weight / {total_weight:.2f} observed; {len(continuation)} supporting readings; estimated {expected_bars or '—'} candles."})
+        "detail": f"{aligned_weight:.2f} aligned continuation weight / {aligned_weight + opposing_weight:.2f} observed; {len(continuation)} supporting readings; estimated {expected_bars or '—'} candles."})
 
     primary.update({
         "signal": final_signal, "final_direction": di_side, "strategy_direction": di_side,
@@ -953,11 +910,13 @@ async def _generate_once():
                         "GREAT" if direction_score >= 75 else "GOOD" if direction_score >= 70 else "NOT STRONG"),
         "recommended_duration_seconds": recommended_duration,
         "expected_duration_candles": expected_bars,
-        "duration_confidence": round(duration_strength, 1),
-        "duration_support": [{"indicator": n, "direction": s, "weight": w} for n, s, w in continuation],
-        "duration_aligned_weight": round(aligned_weight, 3),
-        "duration_opposing_weight": round(opposing_weight, 3),
-        "duration_note": "Estimated continuation window, not a guarantee or calibrated probability.",
+        "duration_confidence": duration_strength,
+        "duration_support": continuation,
+        "duration_aligned_weight": aligned_weight,
+        "duration_opposing_weight": opposing_weight,
+        "duration_active_readings": duration_result["duration_active_readings"],
+        "duration_volatility_expanding": duration_result["duration_volatility_expanding"],
+        "duration_note": duration_result["duration_note"],
         "future_sight": diagnostics["future_sight"],
         "future_sight_points": fs_points, "future_sight_max_points": 180,
         "votes": votes, "reason": reason,
