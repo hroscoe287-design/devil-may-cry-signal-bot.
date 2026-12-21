@@ -805,8 +805,14 @@ async def _generate_once():
     # continuation quality and likely duration; they never vote to reverse DI.
     values = dict(legacy.get("indicator_values") or {})
     votes = list(legacy.get("votes") or [])
-    di_side = legacy.get("di_direction")
-    if di_side not in ("CALL", "PUT"):
+    # Exact DI leader rule: whichever DI line is higher sets direction;
+    # do not impose a minimum-gap threshold and never consult ADX main.
+    try:
+        plus_di_now = float(values.get("plus_di"))
+        minus_di_now = float(values.get("minus_di"))
+        di_side = "CALL" if plus_di_now > minus_di_now else "PUT" if minus_di_now > plus_di_now else "WAIT"
+    except (TypeError, ValueError):
+        plus_di_now = minus_di_now = None
         di_side = "WAIT"
     primary = dict(legacy)
 
