@@ -176,6 +176,25 @@ class ApexRuntime:
             closed = list(candles[:-1])
         # The expensive pandas/NumPy work runs outside the asyncio event loop.
         out = await asyncio.to_thread(apex_snapshot.evaluate, closed, now_ts=now_ts)
+        # Entry timing must be checked AGAINST THE CLOCK AFTER analysis, not only
+        # against the broker timestamp captured before pandas/indicator work began.
+        # Otherwise a slow calculation can publish a signal whose entry window
+        # expired while the analysis was running.
+        analysis_elapsed = max(0.0, time.perf_counter() - started)
+        effective_broker_now = float(now_ts) + analysis_elapsed
+        entry_deadline_value = out.get("entry_deadline_ts")
+        if out.get("signal") in ("CALL", "PUT") and entry_deadline_value is None:
+            out.update(signal="WAIT", score=0, confidence=0, win_probability=None,
+                       probability_label="NO SYNCHRONIZED ENTRY DEADLINE",
+                       entry_window="UNKNOWN",
+                       reason="WAIT: broker candle timestamp is missing; entry timing cannot be verified.")
+        elif out.get("signal") in ("CALL", "PUT") and effective_broker_now >= float(entry_deadline_value):
+            out.update(signal="WAIT", score=0, confidence=0, win_probability=None,
+                       probability_label="EXPIRED ENTRY WINDOW",
+                       entry_window="LATE",
+                       reason="WAIT: the live-feed entry deadline elapsed during analysis; press Generate for a fresh signal.",
+                       entry_age_seconds=round(max(0.0, effective_broker_now -
+                           (float(entry_deadline_value) - 0.5 * cfg_snapshot.tf_seconds)), 2))
         if out.get("signal") in ("CALL", "PUT") and entry_price is None:
             out.update(signal="WAIT", score=0, confidence=0, win_probability=None,
                        probability_label="NO LIVE ENTRY PRICE",
@@ -185,8 +204,8 @@ class ApexRuntime:
                        probability_label="EXPIRED ENTRY WINDOW",
                        reason="WAIT: APEX analysis finished outside the live-feed entry window; wait for a fresh Generate.")
         generated_at = time.time()
-        remaining = max(0.0, float(out.get("valid_for_seconds", 0.0) or 0.0))
-        entry_deadline = float(out.get("entry_deadline_ts", now_ts))
+        entry_deadline = float(entry_deadline_value) if entry_deadline_value is not None else float(now_ts)
+        remaining = max(0.0, entry_deadline - effective_broker_now)
         out.update({
             "generation_id": gid, "generated_at": generated_at, "broker_now_ts": float(now_ts),
             "entry_price": entry_price, "valid_until": entry_deadline,
