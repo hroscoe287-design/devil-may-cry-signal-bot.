@@ -87,11 +87,11 @@ class ApexRuntime:
 
     def configure(self, asset: str, timeframe: str, tf_seconds: int):
         self.asset, self.timeframe = asset, timeframe
-        # The feature stack needs 61 closed candles at minimum: 60 return observations
-        # for the variance-ratio window, plus the first close used to form them.
-        # Generate excludes the newest/forming candle, so a 62-candle live buffer
-        # still leaves the 61 completed candles required for a valid APEX read.
-        self.cfg = ApexConfig.for_timeframe(int(tf_seconds), expiry_bars=1, payout=self.payout, min_history=61)
+        # The 60-bar variance-ratio window uses four-bar returns, so 64
+        # completed candles are required before every APEX feature is valid.
+        # Keep the warm-up counter honest: do not show 61/61 when the feature
+        # matrix still cannot produce a usable decision.
+        self.cfg = ApexConfig.for_timeframe(int(tf_seconds), expiry_bars=1, payout=self.payout, min_history=64)
         path = self._model_path(asset, timeframe)
         self.model = None
         if os.path.isfile(path):
