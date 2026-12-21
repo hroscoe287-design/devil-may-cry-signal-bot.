@@ -898,13 +898,50 @@ async def _generate_once():
         "FAST FRACTAL CONFIRMATION NOT PRESENT • DI direction remains valid"
         if di_side in ("CALL", "PUT") and not fractal_setup.get("trigger") else ""
     )
-    # Uncalibrated continuation is diagnostic only; it cannot invent/reverse DI.
-    # Only live-entry synchronization and explicit candle/fakeout safety checks
-    # may withhold an otherwise DI-led signal.
+    # Continuation is a decision input, not merely a display field. It may
+    # strengthen or downgrade a DI-led setup, but it can never choose the
+    # opposite direction. Scores below are uncalibrated strength indices, not
+    # probabilities. Low sample sizes remain advisory and never create a veto.
+    research_score = continuation_research.get("score")
+    continuation_quality = None
+    if di_side in ("CALL", "PUT") and duration_result["duration_active_readings"] >= 3:
+        if research_score is not None:
+            continuation_quality = round(
+                0.65 * float(duration_strength) + 0.35 * float(research_score), 1
+            )
+        else:
+            continuation_quality = round(float(duration_strength), 1)
+
+    active_readings = int(duration_result["duration_active_readings"])
+    total_continuation_weight = aligned_weight + opposing_weight
+    opposing_share = (opposing_weight / total_continuation_weight
+                      if total_continuation_weight > 0 else 0.0)
+    # Require several independent live readings and a pronounced majority
+    # against DI before withholding a signal. A missing/uncalibrated research
+    # score alone is never a reason to block.
+    continuation_veto = bool(
+        di_side in ("CALL", "PUT")
+        and active_readings >= 5
+        and opposing_share >= 0.78
+        and duration_strength <= 22.0
+    )
+    continuation_gate_warning = (
+        "CONTINUATION CONFLICT • strong independent evidence opposes the DI move"
+        if continuation_veto else
+        "CONTINUATION WEAK • DI direction remains valid, but staying power is limited"
+        if di_side in ("CALL", "PUT") and active_readings >= 3 and duration_strength < 40.0 else ""
+    )
+    if continuation_veto:
+        safety_blocks.append("strong continuation evidence opposes DI direction")
+
     final_signal = di_side if di_side in ("CALL", "PUT") and not safety_blocks else "WAIT"
 
-    # Direction confidence describes DI leadership only; duration confidence is
-    # separately exposed and is not a win probability.
+    # Direction score is DI-led, then adjusted by continuation quality when
+    # there are enough independent readings. It is not a win probability.
+    continuation_factor = (
+        0.75 + 0.25 * (float(continuation_quality) / 100.0)
+        if continuation_quality is not None else 1.0
+    )
     plus_di = values.get("plus_di")
     minus_di = values.get("minus_di")
     spread = values.get("di_spread")
@@ -915,7 +952,7 @@ async def _generate_once():
         di_dom_quality = 100.0 * float(di_dom.get("points") or 0) / max(1.0, float(di_dom.get("max_points") or 50))
     except (TypeError, ValueError):
         pass
-    direction_score = round(max(di_quality, di_dom_quality), 1) if di_side != "WAIT" else 0.0
+    direction_score = round(max(di_quality, di_dom_quality) * continuation_factor, 1) if di_side != "WAIT" else 0.0
     reason = ("DI LEADER: +DI is above −DI; supporting indicators estimate continuation duration."
               if di_side == "CALL" else
               "DI LEADER: −DI is above +DI; supporting indicators estimate continuation duration."
@@ -925,6 +962,8 @@ async def _generate_once():
         reason += " Candle-quality warning is displayed separately; it does not reverse DI direction."
     if fractal_confirmation_warning:
         reason += " " + fractal_confirmation_warning + "."
+    if continuation_gate_warning:
+        reason += " " + continuation_gate_warning + "."
     if safety_blocks:
         reason += " Direction remains " + di_side + "; action is WAIT because " + ", ".join(safety_blocks) + "."
 
@@ -944,6 +983,17 @@ async def _generate_once():
         "recommended_duration_seconds": recommended_duration,
         "expected_duration_candles": expected_bars,
         "duration_confidence": duration_strength,
+        "continuation_quality": continuation_quality,
+        "continuation_research_score": research_score,
+        "continuation_opposing_share": round(opposing_share, 3),
+        "continuation_veto": continuation_veto,
+        "continuation_gate_warning": continuation_gate_warning,
+        "continuation_decision": (
+            "BLOCKED_STRONG_CONFLICT" if continuation_veto else
+            "SUPPORTIVE" if continuation_quality is not None and continuation_quality >= 65 else
+            "MIXED" if continuation_quality is not None and continuation_quality >= 40 else
+            "WEAK_OR_LOW_SAMPLE"
+        ),
         "duration_support": continuation,
         "duration_aligned_weight": aligned_weight,
         "duration_opposing_weight": opposing_weight,
