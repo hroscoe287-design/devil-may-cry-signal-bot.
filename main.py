@@ -20,6 +20,7 @@ from di_fractal_filter import DIFractalFilter, build_events, label_events
 from feature_lab import DanteFeatureLab
 from apex_runtime import ApexRuntime, expire_generated
 from duration_engine import estimate_continuation_duration
+import research_store
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title=APP_NAME)
@@ -517,6 +518,11 @@ def _persist_live_records(snapshot, gate_reasons=None):
                             (candle_ts, state["asset"], state["timeframe"],
                              float(candle.get("open", 0)), float(candle.get("close", 0)),
                              json.dumps(feature_values, default=str)))
+                        research_store.persist_candle(
+                            state["asset"], state["timeframe"], candle_ts,
+                            float(candle.get("open", 0)), float(candle.get("high", 0)),
+                            float(candle.get("low", 0)), float(candle.get("close", 0)),
+                            feature_values, state.get("signal", {}))
                     _last_persisted_candle = candle_key
             # Resolve previously logged signals only after the i+2 closed
             # candle exists; label is close[i+2] > open[i+1].
@@ -982,6 +988,8 @@ async def generate():
             payload["automatic_execution"] = False
             payload["mode"] = "SIGNAL_ONLY"
             state["generated"] = dict(payload)
+            # Durable research history is independent of the local SQLite cache.
+            await asyncio.to_thread(research_store.persist_generation, payload)
             return payload
         finally:
             generate_in_progress.clear()
