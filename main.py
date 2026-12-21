@@ -843,12 +843,17 @@ async def _generate_once():
     bulls_side = signed_side(values.get("bulls_power"), 0.0)
     if bulls_side != "WAIT":
         continuation.append(("Bulls Power", bulls_side, 0.75))
+    # Williams %R is used as a momentum/continuation read, never as direction authority.
+    try:
+        williams_value = float(values.get("williams_r"))
+        williams_side = "CALL" if williams_value > -45.0 else "PUT" if williams_value < -55.0 else "WAIT"
+    except (TypeError, ValueError):
+        williams_side = "WAIT"
+    if williams_side != "WAIT":
+        continuation.append(("Williams %R momentum", williams_side, 0.5))
     if fs_points > 0 and fs_side != "WAIT":
         continuation.append(("Future Sight six-reading ensemble", fs_side, 1.5))
-    mpi = legacy.get("momentum_persistence") or {}
-    mpi_side = mpi.get("direction")
-    if mpi.get("mpi") is not None and mpi_side in ("CALL", "PUT"):
-        continuation.append(("Momentum Persistence", mpi_side, max(0.25, min(1.0, float(mpi.get("mpi") or 0) / 100.0))))
+    # MPI remains visible as a diagnostic; it is not allowed to choose direction or duration here.
     total_weight = sum(w for _, _, w in continuation)
     aligned_weight = sum(w for _, side, w in continuation if side == di_side) if di_side != "WAIT" else 0.0
     opposing_weight = sum(w for _, side, w in continuation if side != di_side) if di_side != "WAIT" else 0.0
@@ -917,6 +922,8 @@ async def _generate_once():
         "future_sight": diagnostics["future_sight"],
         "future_sight_points": fs_points, "future_sight_max_points": 180,
         "votes": votes, "reason": reason,
+        "win_probability": None, "probability_label": "NOT A WIN PROBABILITY • DIRECTION / DURATION SCORES ONLY",
+        "calibrated": False, "validated": False,
         "score_basis": "DI-ONLY DIRECTION • SUPPORTING INDICATORS ESTIMATE DURATION",
         "di_plus": plus_di, "di_minus": minus_di, "di_spread": spread,
         "di_dominator_direction": di_dom.get("direction", "WAIT"),
@@ -947,7 +954,7 @@ async def _generate_once():
     })
     state["generated"] = dict(primary)
     result = primary
-    return {**result, "engine_mode": ENGINE_MODE, "background_diagnostics": diagnostics,
+    return {**result, "engine_mode": "di_direction_duration", "background_diagnostics": diagnostics,
             "automatic_execution": False, "mode": "SIGNAL_ONLY"}
 
 
@@ -1166,7 +1173,7 @@ async function generate(){
   if(!r||typeof r!=='object'||r.detail)throw new Error(r?.detail||'Invalid APEX response');
   renderApexResponse(r);
   activeGenerated=true;
-  document.getElementById('result').textContent='DANTE generation #'+(r.generation_id??'—')+' • '+(r.closed_candles??0)+' closed real candles • '+(r.compute_ms??'—')+' ms • '+(r.engine_mode||'apex').toUpperCase()+' • signal-only';
+  document.getElementById('result').textContent='DANTE generation #'+(r.generation_id??'—')+' • '+(r.closed_candles??0)+' closed real candles • '+(r.compute_ms??'—')+' ms • DI DIRECTION + DURATION • signal-only';
  }catch(e){document.getElementById('result').textContent='Could not generate: '+e.message;}
  finally{generating=false;b.disabled=false;b.textContent='⚔ GENERATE SIGNAL';}
 }
@@ -1195,7 +1202,7 @@ function renderApexResponse(r){
  document.getElementById('meter').style.width=score+'%';
  document.getElementById('duration').textContent=r.recommended_duration_seconds==null?'WAIT':r.recommended_duration_seconds+' sec';
  document.getElementById('momentumState').textContent=(r.expected_duration_candles==null?'Duration unavailable':r.expected_duration_candles+' estimated candles')+' • continuation '+(r.duration_confidence??0)+'%';
- document.getElementById('fakeoutRisk').textContent='APEX FILTER';
+ document.getElementById('fakeoutRisk').textContent='CANDLE QUALITY';
  document.getElementById('fakeoutWarning').textContent=r.reason||'No directional edge; APEX abstains.';
  document.getElementById('candleQuality').textContent=r.entry_window||'—';
  document.getElementById('candleQuality').style.color=r.entry_window==='OPEN'?'#4fe08b':'#ffd36a';
