@@ -90,7 +90,7 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
             ("PUT" if di_side == "CALL" else "CALL") if directional_gap_acceleration < -0.08 else "WAIT",
             0.55)
     di_persistence = _number(values, "di_persistence")
-    if di_persistence is not None:
+    if di_persistence is not None and di_side in ("CALL", "PUT"):
         add("DI leader persistence", _side(di_persistence, 0.15), 0.85)
 
     # Independent market-pressure readings add continuation evidence only.
