@@ -77,7 +77,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(weights["DIRECTION DOMINATOR"], 200)
         self.assertEqual(weights["AI SUPER X"], 300)
         self.assertEqual(weights["BUYER vs SELLER DOMINANCE AI"], 150)
-        self.assertEqual(sum(weights.values()), 1520)
+        self.assertEqual(sum(weights.values()), 2320)
         self.assertEqual({key for key, value in weights.items() if value > 0},
                          {"SUPREME DI VOTE", "DI Spread Strength", "Vortex", "Fractal",
                           "Williams %R", "Bulls Power", "ATR", "Bollinger Bandwidth",
@@ -107,7 +107,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "FUTURE SIGHT • BREAKOUT PRESSURE",
                           "FUTURE SIGHT • REVERSAL / CONTINUATION", "MOMENTUM PERSISTENCE",
                           "DI FRACTAL CONTINUATION AI", "BUYER vs SELLER DOMINANCE AI", "AI SUPER X"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 1520)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 2320)
         self.assertEqual(sum(v["indicator"] == "DIRECTION DOMINATOR" for v in result["votes"]), 1)
 
 
@@ -197,25 +197,30 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         qualifying_call = sum(1 for v in result["votes"]
                               if v["direction"] == "CALL"
                               and v["points"] >= 0.25 * v["max_points"])
-        self.assertEqual(result["score"], round(qualifying_call * 100 / len(result["votes"]), 1))
-        self.assertEqual(result["consensus_denominator"], len(result["votes"]))
-        self.assertEqual(result["agreement_total"], len(result["votes"]))
+        active_directional = sum(1 for v in result["votes"]
+                                 if v["direction"] in ("CALL", "PUT")
+                                 and v["points"] >= 0.25 * v["max_points"])
+        self.assertEqual(result["score"], round(qualifying_call * 100 / active_directional, 1))
+        self.assertEqual(result["consensus_denominator"], active_directional)
+        self.assertEqual(result["agreement_total"], active_directional)
         self.assertEqual(result["vote_agreement_minimum_points_ratio"], 0.25)
-        self.assertEqual(result["score_max"], 1520)
+        self.assertEqual(result["score_max"], 2320)
         future_votes = [v for v in result["votes"] if v["indicator"].startswith("FUTURE SIGHT")]
         self.assertEqual(len(future_votes), 6)
         self.assertEqual(sum(v["max_points"] for v in future_votes), 180)
         self.assertFalse(result["automatic_execution"])
 
-    def test_wait_votes_remain_in_consensus_denominator(self):
+    def test_wait_votes_are_excluded_from_directional_consensus_denominator(self):
         result = self.evaluate(ema9=2.0, ema21=1.0, di_spread_prev=20.0)
-        self.assertEqual(result["consensus_denominator"], len(result["votes"]))
+        self.assertEqual(result["consensus_denominator"], result["active_directional_votes"])
         self.assertGreater(result["wait_vote_count"], 0)
         qualifying = sum(1 for v in result["votes"]
                          if v["direction"] == "CALL"
                          and v["points"] >= 0.25 * v["max_points"])
-        self.assertEqual(result["score"],
-                         round(100.0 * qualifying / len(result["votes"]), 1))
+        active = sum(1 for v in result["votes"]
+                     if v["direction"] in ("CALL", "PUT")
+                     and v["points"] >= 0.25 * v["max_points"])
+        self.assertEqual(result["score"], round(100.0 * qualifying / active, 1))
 
     def test_bbw_expansion_gets_15_points_and_does_not_choose_direction(self):
         result = self.evaluate()
@@ -398,7 +403,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(result["future_sight_aligned_votes"], 2)
         self.assertEqual(result["future_sight_opposing_votes"], 2)
         self.assertEqual(result["signal"], "WAIT")
-        self.assertEqual(result["score_max"], 1520)
+        self.assertEqual(result["score_max"], 2320)
         self.assertFalse(result["automatic_execution"])
 
     def test_future_sight_conflict_does_not_block_when_aligned_votes_dominate(self):
