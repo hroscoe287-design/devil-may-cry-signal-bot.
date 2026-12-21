@@ -180,11 +180,17 @@ class ApexRuntime:
             out.update(signal="WAIT", score=0, confidence=0, win_probability=None,
                        probability_label="NO LIVE ENTRY PRICE",
                        reason="WAIT: no current real broker tick price; waiting for a live quote")
+        if out.get("signal") in ("CALL", "PUT") and out.get("entry_window") == "LATE":
+            out.update(signal="WAIT", score=0, confidence=0, win_probability=None,
+                       probability_label="EXPIRED ENTRY WINDOW",
+                       reason="WAIT: APEX analysis finished outside the live-feed entry window; wait for a fresh Generate.")
         generated_at = time.time()
+        remaining = max(0.0, float(out.get("valid_for_seconds", 0.0) or 0.0))
+        entry_deadline = float(out.get("entry_deadline_ts", now_ts))
         out.update({
             "generation_id": gid, "generated_at": generated_at, "broker_now_ts": float(now_ts),
-            "entry_price": entry_price, "valid_until": float(now_ts) + cfg_snapshot.tf_seconds,
-            "valid_until_wall": generated_at + cfg_snapshot.tf_seconds,
+            "entry_price": entry_price, "valid_until": entry_deadline,
+            "valid_until_wall": generated_at + remaining,
             "compute_ms": round((time.perf_counter() - started) * 1000.0, 3),
             "asset": asset, "timeframe": timeframe,
             "entry_age_seconds": out.get("entry_age_seconds"),
