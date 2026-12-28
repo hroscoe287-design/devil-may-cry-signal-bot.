@@ -107,7 +107,7 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
                           "FUTURE SIGHT • BREAKOUT PRESSURE",
                           "FUTURE SIGHT • REVERSAL / CONTINUATION", "MOMENTUM PERSISTENCE",
                           "DI FRACTAL CONTINUATION AI", "BUYER vs SELLER DOMINANCE AI", "AI SUPER X", "ZigZag", "APEX • ADAPTIVE MARKET MODEL"})
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 1520)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 1560)
         self.assertEqual(sum(v["indicator"] == "DIRECTION DOMINATOR" for v in result["votes"]), 1)
 
 
