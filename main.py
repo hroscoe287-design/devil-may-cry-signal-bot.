@@ -990,7 +990,7 @@ async def _generate_once():
     # indicators cannot dominate merely by being numerous. WAIT/neutral
     # readings are excluded; explicit opposing readings reduce group support.
     confluence_groups = {
-        "STRUCTURE": (0.20, {"Fractal", "ZigZag", "Williams Alligator", "Bollinger Bands",
+        "STRUCTURE": (0.20, {"ZigZag", "Williams Alligator", "Bollinger Bands",
                               "Aroon Up / Down", "EMA", "LOGOS • MARKET STRUCTURE"}),
         "MOMENTUM / PRESSURE": (0.25, {"Vortex", "Williams %R", "Bulls Power", "OsMA", "MACD",
                                         "FUTURE SIGHT • CANDLE DOMINANCE",
