@@ -50,6 +50,15 @@ class ApexConfig:
 
 def to_frame(candles):
     d = candles.copy() if isinstance(candles, pd.DataFrame) else pd.DataFrame(list(candles or []))
+    # A fresh Generate can legitimately have zero completed candles when the
+    # broker has supplied only the currently-forming bar (or history is still
+    # loading). Treat that as warm-up, not a server error. Apex.evaluate()
+    # will return its normal WAIT response once it sees an empty frame.
+    if d.empty:
+        for col in ("open", "high", "low", "close"):
+            if col not in d:
+                d[col] = pd.Series(dtype="float64")
+        return d
     for col in ("open", "high", "low", "close"):
         if col not in d:
             raise ValueError("candles need open/high/low/close")
