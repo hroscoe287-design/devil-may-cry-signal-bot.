@@ -34,9 +34,10 @@ class DMCSignalEngine:
         "DI FRACTAL CONTINUATION AI": 60,
         "BUYER vs SELLER DOMINANCE AI": 150,
         "AI SUPER X": 300,
+        "ZigZag": 25,
         "APEX • ADAPTIVE MARKET MODEL": 800,
     }
-    TOTAL_POINTS = 2320
+    TOTAL_POINTS = 2345
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -167,6 +168,37 @@ class DMCSignalEngine:
         # even when no confirmed arrow exists.
         fractal_agrees = fractal_side in ("CALL", "PUT") and fractal_side == di_side
         award("Fractal", fractal_side, fractal_points, fractal_detail)
+
+        # ZIGZAG: confirmed swing structure + continuation age. The helper only
+        # emits pivots after right-side candles have closed, so provisional turns
+        # never score. ZigZag is supporting evidence only: DI remains direction.
+        zigzag_structure_side = v.get("zigzag_direction", "WAIT")
+        zigzag_pivots = v.get("zigzag_pivots") or []
+        zigzag_last_type = v.get("zigzag_last_type")
+        zigzag_last_age = v.get("zigzag_last_age")
+        zigzag_status = v.get("zigzag_status", "NO CONFIRMED SWINGS")
+        zigzag_leg_side = ("CALL" if zigzag_last_type == "LOW" else
+                           "PUT" if zigzag_last_type == "HIGH" else "WAIT")
+        zigzag_structure_points = 15.0 if (
+            di_side in ("CALL", "PUT") and zigzag_structure_side == di_side
+        ) else 0.0
+        # A fresh confirmed pivot indicates a developing leg in the opposite
+        # direction of the pivot type. Fade the continuation credit with age.
+        zigzag_continuation_points = 0.0
+        if (di_side in ("CALL", "PUT") and zigzag_leg_side == di_side
+                and zigzag_last_age is not None):
+            zigzag_age = max(0.0, float(zigzag_last_age))
+            zigzag_continuation_points = 10.0 * self._clamp((20.0 - zigzag_age) / 17.0)
+        zigzag_points = min(25.0, zigzag_structure_points + zigzag_continuation_points)
+        zigzag_vote_side = di_side if zigzag_points > 0 else "WAIT"
+        award("ZigZag", zigzag_vote_side, zigzag_points,
+              f"confirmed swing structure {zigzag_status} • structure "
+              f"{zigzag_structure_points:.1f}/15 • last pivot {zigzag_last_type or '—'} "
+              f"age {zigzag_last_age if zigzag_last_age is not None else '—'} candles • "
+              f"last leg {zigzag_leg_side} • continuation "
+              f"{zigzag_continuation_points:.1f}/10 • DI direction {di_side} "
+              f"(ZigZag cannot reverse DI)")
+
 
         # Fractal is an independent 40-point vote; DI disagreement never erases its points.
         jaw, teeth, lips = v.get("jaw"), v.get("teeth"), v.get("lips")
