@@ -319,14 +319,13 @@ class DMCSignalEngine:
         vortex_side_state = "CROSSOVER APPROACHING" if vortex_cross_approaching else "TREND CONFIRMED"
         vortex_raw_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
                            "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
-        # Vortex is a continuation confirmation, not a second direction
-        # authority. It earns points only when its measured spread agrees with DI.
-        # Vortex is an independent directional confirmation. Preserve its own
-        # measured side even when it opposes DI so consensus can see disagreement.
+        # Vortex is independent directional evidence. DI remains the final
+        # direction authority, but Vortex keeps its own side so disagreement is visible.
         vortex_side = vortex_raw_side
         vortex_points = 50 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 7)} | "
+              f"direction {vortex_side} • {vortex_alignment} | "
               f"velocity {v.get('vortex_velocity')} | acceleration {v.get('vortex_acceleration')} | "
               f"projected spread {v.get('vortex_projected_spread')} ({vortex_early_side}) | "
               f"{vortex_side_state} | estimated cross {v.get('vortex_cross_eta_candles')} candles")
