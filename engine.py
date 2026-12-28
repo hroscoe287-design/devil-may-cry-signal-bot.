@@ -6,18 +6,18 @@ class DMCSignalEngine:
         "DI Spread Strength": 85,
         "Fractal": 40,
         "Vortex": 50,
-        "SUPREME INDICATOR": 0,
+        "SUPREME INDICATOR": 15,
         "Williams %R": 40,
         "Bulls Power": 40,
         "ATR": 20,
         "Bollinger Bandwidth": 15,
-        "Williams Alligator": 0,
-        "Bollinger Bands": 0,
-        "Aroon Up / Down": 0,
-        "OsMA": 0,
-        "SUPREME FLOW DETECTOR": 0,
-        "EMA": 0,
-        "MACD": 0,
+        "Williams Alligator": 16,
+        "Bollinger Bands": 15,
+        "Aroon Up / Down": 15,
+        "OsMA": 15,
+        "SUPREME FLOW DETECTOR": 20,
+        "EMA": 10,
+        "MACD": 10,
         "LOGOS • MARKET STRUCTURE": 35,
         "LOGOS • MOMENTUM": 35,
         "LOGOS • VOLATILITY": 25,
@@ -35,9 +35,9 @@ class DMCSignalEngine:
         "BUYER vs SELLER DOMINANCE AI": 150,
         "AI SUPER X": 300,
         "ZigZag": 25,
-        "APEX • ADAPTIVE MARKET MODEL": 800,
+        "APEX • ADAPTIVE MARKET MODEL": 0,
     }
-    TOTAL_POINTS = 2345
+    TOTAL_POINTS = 1661
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -359,16 +359,24 @@ class DMCSignalEngine:
         ema9, ema21 = v.get("ema9"), v.get("ema21")
         ema_side = ("CALL" if ema9 is not None and ema21 is not None and ema9 > ema21 else
                     "PUT" if ema9 is not None and ema21 is not None and ema9 < ema21 else "WAIT")
-        ema_side = ema_side if ema_side == di_side else "WAIT"
-        award("EMA", ema_side, 0,
-              f"EMA 9 {ema9} | EMA 21 {ema21}")
+        ema_gap = abs(float(ema9) - float(ema21)) if ema9 is not None and ema21 is not None else 0.0
+        ema_scale = max(float(v.get("atr") or 0.0) * 0.25, 1e-9)
+        ema_points = 10.0 * self._clamp(ema_gap / ema_scale) if ema_side == di_side and di_side in ("CALL", "PUT") else 0.0
+        award("EMA", ema_side, ema_points,
+              f"EMA 9 {ema9} | EMA 21 {ema21} | separation {ema_gap} | aligned points {ema_points:.1f}/10")
 
-        macd_hist = v.get("macd_hist")
+        macd_hist, macd_hist_prev = v.get("macd_hist"), v.get("macd_hist_prev")
         macd_side = ("CALL" if macd_hist is not None and macd_hist > 0 else
                      "PUT" if macd_hist is not None and macd_hist < 0 else "WAIT")
-        macd_side = macd_side if macd_side == di_side else "WAIT"
-        award("MACD", macd_side, 0,
-              f"MACD histogram {macd_hist}")
+        macd_strengthening = (macd_hist is not None and macd_hist_prev is not None and
+                              ((macd_hist > 0 and macd_hist > macd_hist_prev) or
+                               (macd_hist < 0 and macd_hist < macd_hist_prev)))
+        macd_points = (10.0 if macd_side == di_side and macd_side in ("CALL", "PUT")
+                       else 0.0)
+        if macd_points and not macd_strengthening:
+            macd_points *= 0.5
+        award("MACD", macd_side, macd_points,
+              f"MACD histogram {macd_hist} | previous {macd_hist_prev} | strengthening {macd_strengthening} | {macd_points:.1f}/10")
 
         # SUPREME combines DI-spread momentum, acceleration, DI-spread MACD,
         # Aroon pressure, price ROC, and persistence into one predictor vote.
