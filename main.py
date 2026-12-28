@@ -696,25 +696,33 @@ async def api_state():
     }
 
 async def _generate_once():
-    # Refresh the selected market/timeframe with real broker history on each
-    # manual Generate. Bound the wait so the button cannot hang if the broker
-    # does not answer; existing real candles remain usable after the timeout.
-    history_requested = False
-    history_received = False
-    if feed and generation_history_event is not None:
-        generation_history_event.clear()
+    # Snapshot-first Generate: never wait for a history round-trip. The live
+    # feed continuously updates real candles/ticks; capture its newest buffers
+    # immediately, then ask the broker for a background history refresh so the
+    # next Generate has more context. No synthetic candles and no stale signal.
+    history_requested = bool(
+        feed and feed.connected and feed.authenticated and generation_history_event is not None
+    )
+    history_received = False  # response has not arrived at snapshot time
+    if history_requested:
         try:
-            history_requested = bool(await feed.request_history())
-            if history_requested:
+            history_task = asyncio.create_task(feed.request_history())
+            def _history_refresh_done(task):
                 try:
-                    await asyncio.wait_for(generation_history_event.wait(), timeout=2.0)
-                    history_received = True
-                except asyncio.TimeoutError:
-                    logging.getLogger("dmc.generate").warning(
-                        "Fresh broker history timed out; using the latest validated real-candle cache"
+                    if not task.result():
+                        logging.getLogger("dmc.generate").warning(
+                            "Background broker history refresh was not accepted"
+                        )
+                except Exception:
+                    logging.getLogger("dmc.generate").exception(
+                        "Background broker history refresh failed"
                     )
+            history_task.add_done_callback(_history_refresh_done)
         except Exception:
-            logging.getLogger("dmc.generate").exception("Fresh broker history request failed")
+            history_requested = False
+            logging.getLogger("dmc.generate").exception(
+                "Could not schedule background broker history refresh"
+            )
 
     # Prepare one fresh, canonical real-candle snapshot for BOTH APEX and the
     # legacy indicator stack. The chart/archive builder can contain the broker
