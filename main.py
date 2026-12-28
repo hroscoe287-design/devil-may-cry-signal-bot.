@@ -1014,7 +1014,8 @@ async def _generate_once():
         group_rows = [item for item in votes
                       if item.get("indicator") in member_names
                       and item.get("direction") in ("CALL", "PUT")
-                      and float(item.get("max_points") or 0) > 0]
+                      and float(item.get("max_points") or 0) > 0
+                      and float(item.get("points") or 0) > 0]
         if not group_rows:
             continue
         available_points = sum(float(item.get("max_points") or 0) for item in group_rows)
