@@ -212,8 +212,7 @@ class DMCSignalEngine:
         previous_mouth = v.get("alligator_mouth_prev")
         expanding = previous_mouth is not None and mouth > previous_mouth
         alligator_points = (16 * (5 + (3 if expanding else 0)) / 8) if alligator_side != "WAIT" else 0
-        alligator_side = alligator_side if alligator_side == di_side else "WAIT"
-        award("Williams Alligator", alligator_side, alligator_points if alligator_side != "WAIT" else 0,
+                award("Williams Alligator", alligator_side, alligator_points if alligator_side != "WAIT" else 0,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | expanding {expanding}")
 
         # Bollinger receives one confirmation point for trend position and volatility;
@@ -242,8 +241,7 @@ class DMCSignalEngine:
             bb_side = "WAIT"
         elif bb_side != "WAIT":
             bb_points = 15.0 * (4.0 + (3.0 if bb_expanding else 0.0)) / 7.0
-        bb_side = bb_side if bb_side == di_side else "WAIT"
-        award("Bollinger Bands", bb_side, bb_points if bb_side != "WAIT" else 0,
+                award("Bollinger Bands", bb_side, bb_points if bb_side != "WAIT" else 0,
               f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
               f"position {bb_position} | expanding {bb_expanding} | squeeze {bb_squeeze} | "
               f"failed breakout {bb_false_side or 'none'}")
@@ -319,8 +317,7 @@ class DMCSignalEngine:
         vortex_side_state = "CROSSOVER APPROACHING" if vortex_cross_approaching else "TREND CONFIRMED"
         vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
                        "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
-        vortex_side = vortex_side if vortex_side == di_side else "WAIT"
-        vortex_points = 50 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
+                vortex_points = 50 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 7)} | "
               f"velocity {v.get('vortex_velocity')} | acceleration {v.get('vortex_acceleration')} | "
@@ -334,8 +331,7 @@ class DMCSignalEngine:
                       "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT")
         widening = (aroon_spread is not None and previous_spread is not None and
                     abs(aroon_spread) > abs(previous_spread))
-        aroon_side = aroon_side if aroon_side == di_side else "WAIT"
-        aroon_raw_points = (15 * self._clamp(abs(aroon_spread) / 100.0) *
+                aroon_raw_points = (15 * self._clamp(abs(aroon_spread) / 100.0) *
                             (1.0 if widening else 0.8)) if aroon_side != "WAIT" else 0
 
         hist, previous_hist = v.get("osma_hist"), v.get("osma_hist_prev")
@@ -344,8 +340,7 @@ class DMCSignalEngine:
         strengthening = (hist is not None and previous_hist is not None and
                          ((hist > 0 and hist > previous_hist) or
                           (hist < 0 and hist < previous_hist)))
-        osma_side = osma_side if osma_side == di_side else "WAIT"
-        osma_raw_points = (15 if strengthening else 9) if osma_side != "WAIT" else 0
+                osma_raw_points = (15 if strengthening else 9) if osma_side != "WAIT" else 0
         aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
         aroon_points = aroon_raw_points if aroon_osma_agree else 0
         osma_points = osma_raw_points if aroon_osma_agree else 0
@@ -407,23 +402,23 @@ class DMCSignalEngine:
         # allowing either supporting indicator to reverse the DI direction.
         support_factor = 1.0 if three_way_confluence else 0.5
 
-        williams_side = di_side if williams_aligned else "WAIT"
+        williams_side = williams_raw_side
         williams_max = self.WEIGHTS["Williams %R"]
         williams_base_points = (williams_max if williams_aligned and
                                 (williams_exit or abs(williams - williams_prev) >= 3.0)
                                 else williams_max * 0.5 if williams_aligned else 0.0)
-        williams_points = williams_base_points * support_factor
+        williams_points = williams_base_points * (support_factor if williams_aligned else 0.5)
         award("Williams %R", williams_side, williams_points,
               f"Williams %R({v.get('williams_period', 9)}) {williams} | previous {williams_prev} | "
               f"momentum {williams_raw_side} | {confluence_state} with DI {di_side} and Bulls Power | "
               f"confluence multiplier x{support_factor:.1f}")
 
-        bulls_side = di_side if bulls_aligned else "WAIT"
+        bulls_side = bulls_raw_side
         bulls_strengthening = ((bulls_side == "CALL" and bulls_change is not None and bulls_change > 0) or
                                (bulls_side == "PUT" and bulls_change is not None and bulls_change < 0))
         bulls_max = self.WEIGHTS["Bulls Power"]
-        bulls_base_points = (bulls_max if bulls_aligned and bulls_strengthening else
-                             bulls_max * 0.5 if bulls_aligned else 0.0)
+        bulls_base_points = (bulls_max if bulls_raw_side in ("CALL", "PUT") and bulls_strengthening else
+                             bulls_max * 0.5 if bulls_raw_side in ("CALL", "PUT") else 0.0)
         # Bulls Power is an independent 40-point major confirmation vote.
         # DI still owns direction; Williams %R no longer halves this vote when it
         # disagrees or is unavailable. Strongening pressure earns full credit.
