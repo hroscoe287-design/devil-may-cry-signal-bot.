@@ -696,14 +696,33 @@ async def api_state():
     }
 
 async def _generate_once():
-    # Generate is a fresh computation over the latest immutable snapshot of
-    # real broker candles already collected by the authenticated live feed.
-    # Do not make the button wait for a second history round-trip: broker
-    # history is loaded on startup/market change and ticks keep the buffer live.
-    # This removes the former five-second request/response stall without
-    # inventing candles or reusing a previous generated signal.
-    history_requested = False
-    history_received = False
+    # Snapshot-first Generate: never wait for a history round-trip. The live
+    # feed continuously updates real candles/ticks; capture its newest buffers
+    # immediately, then ask the broker for a background history refresh so the
+    # next Generate has more context. No synthetic candles and no stale signal.
+    history_requested = bool(
+        feed and feed.connected and feed.authenticated and generation_history_event is not None
+    )
+    history_received = False  # response has not arrived at snapshot time
+    if history_requested:
+        try:
+            history_task = asyncio.create_task(feed.request_history())
+            def _history_refresh_done(task):
+                try:
+                    if not task.result():
+                        logging.getLogger("dmc.generate").warning(
+                            "Background broker history refresh was not accepted"
+                        )
+                except Exception:
+                    logging.getLogger("dmc.generate").exception(
+                        "Background broker history refresh failed"
+                    )
+            history_task.add_done_callback(_history_refresh_done)
+        except Exception:
+            history_requested = False
+            logging.getLogger("dmc.generate").exception(
+                "Could not schedule background broker history refresh"
+            )
 
     # Prepare one fresh, canonical real-candle snapshot for BOTH APEX and the
     # legacy indicator stack. The chart/archive builder can contain the broker
@@ -918,13 +937,17 @@ async def _generate_once():
         f"DI CROSSOVER TOO TIGHT • gap {gap_abs:.2f}; need {minimum_primary_gap:.2f}"
         if di_side in ("CALL", "PUT") and not di_gap_qualified else ""
     )
-    # Continuation is a decision input, not merely a display field. It may
-    # strengthen or downgrade a DI-led setup, but it can never choose the
-    # opposite direction. Scores below are uncalibrated strength indices, not
-    # probabilities. Low sample sizes remain advisory and never create a veto.
+    # Continuation is an actual trade-qualification stage. DI still owns
+    # CALL/PUT; independent indicators decide whether that direction has
+    # enough follow-through to justify an entry. These are strength indices,
+    # never calibrated win probabilities.
     research_score = continuation_research.get("score")
+    active_readings = int(duration_result["duration_active_readings"])
+    total_continuation_weight = aligned_weight + opposing_weight
+    opposing_share = (opposing_weight / total_continuation_weight
+                      if total_continuation_weight > 0 else 0.0)
     continuation_quality = None
-    if di_side in ("CALL", "PUT") and duration_result["duration_active_readings"] >= 3:
+    if di_side in ("CALL", "PUT") and active_readings >= 3:
         if research_score is not None:
             continuation_quality = round(
                 0.65 * float(duration_strength) + 0.35 * float(research_score), 1
@@ -932,21 +955,42 @@ async def _generate_once():
         else:
             continuation_quality = round(float(duration_strength), 1)
 
-    active_readings = int(duration_result["duration_active_readings"])
-    total_continuation_weight = aligned_weight + opposing_weight
-    opposing_share = (opposing_weight / total_continuation_weight
-                      if total_continuation_weight > 0 else 0.0)
-    # Continuation is duration intelligence, never a direction veto.
-    # Strong conflict is exposed as a warning for the operator to inspect.
-    continuation_veto = False
+    minimum_continuation_score = max(
+        0.0, min(100.0, float(os.getenv("DANTE_MIN_CONTINUATION_SCORE", "55")))
+    )
+    minimum_continuation_readings = max(
+        1, int(os.getenv("DANTE_MIN_CONTINUATION_READINGS", "3"))
+    )
+    insufficient_continuation = (
+        di_side in ("CALL", "PUT") and active_readings < minimum_continuation_readings
+    )
+    weak_continuation = (
+        di_side in ("CALL", "PUT") and continuation_quality is not None
+        and continuation_quality < minimum_continuation_score
+    )
+    severe_opposition = (
+        di_side in ("CALL", "PUT") and active_readings >= minimum_continuation_readings
+        and opposing_share >= 0.70 and continuation_quality is not None
+        and continuation_quality < 65.0
+    )
+    continuation_veto = bool(
+        insufficient_continuation or weak_continuation or severe_opposition
+    )
     continuation_gate_warning = (
-        "CONTINUATION CONFLICT • primary DI + Fractal setup retained; duration risk is elevated"
-        if di_side in ("CALL", "PUT") and active_readings >= 5 and opposing_share >= 0.78 and duration_strength <= 22.0 else
-        "CONTINUATION WEAK • primary direction may not last through the selected expiry"
-        if di_side in ("CALL", "PUT") and active_readings >= 3 and duration_strength < 40.0 else ""
+        f"CONTINUATION DATA INSUFFICIENT • {active_readings}/{minimum_continuation_readings} independent readings; entry held"
+        if insufficient_continuation else
+        f"CONTINUATION TOO WEAK • {continuation_quality:.1f}/100; minimum {minimum_continuation_score:.1f}; entry held"
+        if weak_continuation and continuation_quality is not None else
+        f"CONTINUATION CONFLICT • {opposing_share:.0%} opposing pressure; entry held"
+        if severe_opposition else
+        "CONTINUATION SUPPORTIVE • direction has sufficient follow-through strength"
+        if continuation_quality is not None and continuation_quality >= minimum_continuation_score else ""
     )
 
-    final_signal = di_side if primary_strategy_valid and not safety_blocks else "WAIT"
+    final_signal = (
+        di_side if primary_strategy_valid and not safety_blocks and not continuation_veto
+        else "WAIT"
+    )
 
     # The 100-point primary score is built ONLY from the original strategy:
     # 50 DI crossover quality + 35 confirmed fractal + 15 DI/fractal confluence.

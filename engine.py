@@ -319,12 +319,14 @@ class DMCSignalEngine:
         vortex_side_state = "CROSSOVER APPROACHING" if vortex_cross_approaching else "TREND CONFIRMED"
         vortex_raw_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
                            "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
-        # Vortex is independent directional evidence. DI remains the final
-        # direction authority, but Vortex keeps its own side so disagreement is visible.
-        vortex_side = vortex_raw_side
-        vortex_alignment = ("ALIGNED WITH DI" if vortex_side == di_side else
-                            "OPPOSES DI" if vortex_side in ("CALL", "PUT") and di_side in ("CALL", "PUT") else
+        # Vortex is an independent confirmation of the DI-led setup. Keep its
+        # raw side visible in the detail, but only award points when it confirms
+        # the DI leader; an opposing Vortex reading is a WAIT vote here and is
+        # retained separately by the continuation-duration diagnostics.
+        vortex_alignment = ("ALIGNED WITH DI" if vortex_raw_side == di_side else
+                            "OPPOSES DI" if vortex_raw_side in ("CALL", "PUT") and di_side in ("CALL", "PUT") else
                             "NO DI LEADER")
+        vortex_side = di_side if vortex_raw_side == di_side else "WAIT"
         vortex_points = 50 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 7)} | "

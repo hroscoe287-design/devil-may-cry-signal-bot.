@@ -72,15 +72,15 @@ def continuation_score(features, direction):
             return x if math.isfinite(x) else d
         except (TypeError,ValueError,AttributeError): return d
     sign=1 if direction=="CALL" else -1
+    # Research score is independent of DI separation/leadership. DI selects
+    # the side; these candle-derived features test whether price action,
+    # efficiency, volatility and available runway support follow-through.
     parts={
-      "di_separation":20*_clip(sign*n("di_gap")/25),
-      "di_gap_growth":12*_clip(sign*n("di_gap_slope")/5),
-      "leader_strengthening":10*_clip(n("di_leader_slope")/3),
-      "trend_efficiency":14*_clip(n("efficiency_ratio")),
-      "directional_body_pressure":10*_clip(sign*n("body_pressure")/1.5),
-      "movement_expansion":8*_clip((n("atr_expansion",1)-.8)/.7),
-      "runway":10*_clip(n("room_call_atr" if direction=="CALL" else "room_put_atr")/2),
-      "variance_behavior":8*_clip((n("variance_ratio")-.5)/1.5)
+      "trend_efficiency":20*_clip(n("efficiency_ratio")),
+      "directional_body_pressure":20*_clip(sign*n("body_pressure")/1.5),
+      "movement_expansion":20*_clip((n("atr_expansion",1)-.8)/.7),
+      "runway":20*_clip(n("room_call_atr" if direction=="CALL" else "room_put_atr")/2),
+      "variance_behavior":20*_clip((n("variance_ratio")-.5)/1.5)
     }
     return {"score":round(sum(parts.values()),1),"label":"UNCALIBRATED",
             "is_probability":False,"direction":direction,

@@ -68,10 +68,8 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
     if bulls is not None and bulls_prev is not None:
         add("Bulls Power momentum slope", _side(bulls - bulls_prev, 0.0), 0.75)
 
-    # DI remains the direction authority, but its *change over time* is
-    # especially useful for estimating whether the move can survive the expiry.
-    # A widening signed gap supports continuation; a shrinking gap warns of
-    # exhaustion. These readings never select or reverse di_side.
+    # DI gap dynamics are diagnostics for runway/exhaustion only. They are
+    # deliberately excluded from independent continuation votes and score.
     di_gap = _number(values, "di_spread")
     di_gap_velocity = _number(values, "di_velocity")
     di_gap_acceleration = _number(values, "di_acceleration")
@@ -79,24 +77,29 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
     directional_gap = (di_gap * di_sign) if di_gap is not None else None
     directional_gap_velocity = (di_gap_velocity * di_sign) if di_gap_velocity is not None else None
     directional_gap_acceleration = (di_gap_acceleration * di_sign) if di_gap_acceleration is not None else None
-    if directional_gap_velocity is not None:
-        add("DI gap expansion / contraction",
-            di_side if directional_gap_velocity > 0.12 else
-            ("PUT" if di_side == "CALL" else "CALL") if directional_gap_velocity < -0.12 else "WAIT",
-            1.15 if directional_gap_velocity > 0.12 else 0.75)
-    if directional_gap_acceleration is not None:
-        add("DI acceleration",
-            di_side if directional_gap_acceleration > 0.08 else
-            ("PUT" if di_side == "CALL" else "CALL") if directional_gap_acceleration < -0.08 else "WAIT",
-            0.55)
-    di_persistence = _number(values, "di_persistence")
-    if di_persistence is not None and di_side in ("CALL", "PUT"):
-        add("DI leader persistence", _side(di_persistence, 0.15), 0.85)
 
-    # Independent market-pressure readings add continuation evidence only.
-    add("Buyer/seller wick pressure", _side(_number(values, "buyer_seller_wick_pressure"), 0.04), 0.45)
-    add("Buyer/seller volume pressure", _side(_number(values, "buyer_seller_volume_pressure"), 0.04), 0.45)
-    add("Buyer/seller force index", _side(_number(values, "buyer_seller_force_index"), 0.05), 0.45)
+    # Aggregate buyer/seller evidence into one independent pressure reading;
+    # do not count three correlated transforms of the same candle data as
+    # three separate confirmations.
+    pressure_values = [
+        (_number(values, "buyer_seller_wick_pressure"), 0.04),
+        (_number(values, "buyer_seller_volume_pressure"), 0.04),
+        (_number(values, "buyer_seller_force_index"), 0.05),
+    ]
+    pressure_values = [v for v, threshold in pressure_values if v is not None]
+    if pressure_values:
+        pressure_mean = sum(pressure_values) / len(pressure_values)
+        add("Buyer/seller pressure ensemble", _side(pressure_mean, 0.04), 0.8)
+
+    # Alligator structure is independent of DI: lips must lead the jaw and
+    # continue moving in the same direction to count as follow-through.
+    lips, jaw = _number(values, "lips"), _number(values, "jaw")
+    lips_prev, jaw_prev = _number(values, "lips_prev"), _number(values, "jaw_prev")
+    if None not in (lips, jaw, lips_prev, jaw_prev):
+        alligator_side = "CALL" if lips > jaw and lips > lips_prev else (
+            "PUT" if lips < jaw and lips < lips_prev else "WAIT"
+        )
+        add("Williams Alligator structure", alligator_side, 0.8)
     add("Market flow", values.get("flow_side"), 0.5)
     add("Candle pressure", values.get("supreme_candle_pressure_side"), 0.5)
 
@@ -138,15 +141,11 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
             "max_points": float(maximum),
         })
 
-    # Momentum persistence: the existing DI persistence estimate is a
-    # continuation-strength reading, not a second direction authority.
-    persistence_confidence = _number(values, "di_persistence_confidence")
-    persistence_raw = _number(values, "di_persistence")
-    if persistence_confidence is not None:
-        persistence_strength = persistence_confidence / 100.0 if persistence_confidence > 1.0 else persistence_confidence
-        award("Momentum Persistence", 15, True, persistence_strength)
-    elif persistence_raw is not None:
-        award("Momentum Persistence", 15, True, abs(persistence_raw))
+    # Confirmed fractal structure is independent confirmation, age-weighted.
+    if fractal_side in ("CALL", "PUT") and fractal_age is not None and 0 <= fractal_age <= 12:
+        fractal_strength = max(0.0, 1.0 - fractal_age / 14.0)
+        award("Confirmed Fractal Structure", 10, True,
+              fractal_strength if fractal_side == di_side else 0.0)
 
     # Future Sight: six completed-candle readings contribute as one ensemble.
     if future_sight.get("ready") and active:
@@ -158,13 +157,12 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
         # Magnitude remains available to the duration/runway logic elsewhere.
         award("Future Sight", 15, True, fs_alignment)
 
-    spread_strength = _number(values, "di_spread_strength")
-    if spread_strength is not None:
-        award("DI Spread Strength", 15, True, spread_strength / 100.0)
-
     if bulls is not None and bulls_prev is not None:
-        bulls_side = _side(bulls - bulls_prev, 0.0)
-        award("Bulls Power", 10, True, 1.0 if bulls_side == di_side else 0.0)
+        bulls_delta = bulls - bulls_prev
+        bulls_side = _side(bulls_delta, 0.0)
+        bulls_strength = min(1.0, abs(bulls_delta) / max(1e-9, abs(bulls) * 0.25 + 1e-6))
+        award("Bulls Power Momentum", 10, True,
+              bulls_strength if bulls_side == di_side else 0.0)
 
     if williams is not None and williams_prev is not None:
         williams_delta = williams - williams_prev
@@ -181,6 +179,20 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
         award("LOGOS Price Action / Flow", 10, True,
               (1.0 if flow_side == di_side else 0.0) *
               (max(0.25, min(1.0, flow_efficiency)) if flow_efficiency is not None else 0.5))
+
+    # Buyer/seller ensemble contributes once, only when real component data exists.
+    if pressure_values:
+        pressure_strength = min(1.0, abs(pressure_mean) / 0.35)
+        pressure_side = _side(pressure_mean, 0.04)
+        award("Buyer/Seller Pressure", 10, True,
+              pressure_strength if pressure_side == di_side else 0.0)
+
+    # Alligator continuation: aligned structure plus a rising/falling lips line.
+    if None not in (lips, jaw, lips_prev, jaw_prev):
+        alligator_strength = min(1.0, abs(lips - jaw) /
+                                 max(1e-9, abs(lips_prev - jaw_prev) + 1e-6))
+        award("Williams Alligator", 10, True,
+              alligator_strength if alligator_side == di_side else 0.0)
 
     atr_ratio_for_score = _number(values, "atr_expansion_ratio")
     if atr_ratio_for_score is not None:
