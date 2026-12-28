@@ -34,10 +34,12 @@ class DMCSignalEngine:
         "DI FRACTAL CONTINUATION AI": 60,
         "BUYER vs SELLER DOMINANCE AI": 150,
         "AI SUPER X": 300,
-        "ZigZag": 0,
+        "ZigZag": 25,
         "APEX • ADAPTIVE MARKET MODEL": 800,
     }
-    TOTAL_POINTS = 2320
+    # 1,545 legacy-engine points (including the restored 25-point ZigZag)
+    # plus the separately evaluated 800-point APEX allocation.
+    TOTAL_POINTS = 2345
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -319,7 +321,9 @@ class DMCSignalEngine:
                            "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
         # Vortex is a continuation confirmation, not a second direction
         # authority. It earns points only when its measured spread agrees with DI.
-        vortex_side = vortex_raw_side if di_side in ("CALL", "PUT") and vortex_raw_side == di_side else "WAIT"
+        # Vortex is an independent directional confirmation. Preserve its own
+        # measured side even when it opposes DI so consensus can see disagreement.
+        vortex_side = vortex_raw_side
         vortex_points = 50 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 7)} | "
@@ -731,14 +735,29 @@ class DMCSignalEngine:
                 control_points += points
             elif component_side in ("CALL", "PUT") and di_side in ("CALL", "PUT"):
                 control_opposes.append(name + " " + component_side)
+        # Derive the consensus direction from independent buyer/seller evidence;
+        # the DI LEAD subscore is diagnostic and cannot vote for DI a second time.
+        independent_buyer_points = sum(
+            points for name, component_side, points, maximum, detail in control_parts
+            if name != "DI LEAD" and component_side == "CALL"
+        )
+        independent_seller_points = sum(
+            points for name, component_side, points, maximum, detail in control_parts
+            if name != "DI LEAD" and component_side == "PUT"
+        )
+        control_vote_side = ("CALL" if independent_buyer_points > independent_seller_points else
+                             "PUT" if independent_seller_points > independent_buyer_points else "WAIT")
+        control_vote_points = max(independent_buyer_points, independent_seller_points)
         control_detail = (
+            f"INDEPENDENT CONTROL LEADER {control_vote_side} • "
+            f"buyers {independent_buyer_points:.1f}/115; sellers {independent_seller_points:.1f}/115 • "
             f"DI-LED • buyers raw {sum(p for n,s,p,m,d in control_parts if s == 'CALL'):.1f}/150; "
             f"sellers raw {sum(p for n,s,p,m,d in control_parts if s == 'PUT'):.1f}/150 • "
             f"{control_points:.1f}/150 aligned with DI • "
             f"opposition: {', '.join(control_opposes) if control_opposes else 'none'} • " +
             " | ".join(f"{n} {s} {p:.1f}/{m:.0f}: {d}" for n,s,p,m,d in control_parts)
         )
-        award("BUYER vs SELLER DOMINANCE AI", di_side, control_points, control_detail)
+        award("BUYER vs SELLER DOMINANCE AI", control_vote_side, control_vote_points, control_detail)
 
         # FUTURE SIGHT: six independent 30-completed-candle price-action votes.
         # Each component contributes up to 30 points; neutral readings do not favor either side.
@@ -1013,9 +1032,24 @@ class DMCSignalEngine:
             "detail": "DI direction/duration architecture: APEX is diagnostic only; no direction authority or scoring contribution.",
         })
 
+        # Consensus counts independent directional evidence plus the primary
+        # DI authority. DI-derived spread/strength, ATR/volatility, LOGOS,
+        # MPI and Super X remain continuation diagnostics; they cannot vote
+        # for DI merely because their points were assigned to the DI side.
+        consensus_indicators = {
+            "SUPREME DI VOTE", "Fractal", "Vortex", "Williams %R", "Bulls Power",
+            "DIRECTION DOMINATOR", "BUYER vs SELLER DOMINANCE AI",
+            "FUTURE SIGHT • CANDLE DOMINANCE",
+            "FUTURE SIGHT • MOMENTUM ACCELERATION",
+            "FUTURE SIGHT • SWING STRUCTURE",
+            "FUTURE SIGHT • WICK REJECTION",
+            "FUTURE SIGHT • BREAKOUT PRESSURE",
+            "FUTURE SIGHT • REVERSAL / CONTINUATION",
+        }
         qualifying_votes = [
             vote for vote in votes
-            if vote["direction"] in ("CALL", "PUT")
+            if vote["indicator"] in consensus_indicators
+            and vote["direction"] in ("CALL", "PUT")
             and vote["max_points"] > 0
             and vote["points"] >= 0.25 * vote["max_points"]
         ]
@@ -1033,7 +1067,7 @@ class DMCSignalEngine:
         # Future Sight conflict check: a directional judgment is not cleared when
         # at least two of its six completed-candle votes oppose the leader and
         # opposition is tied with or exceeds aligned Future Sight votes.
-        fs_votes = [vote for vote in votes if vote["indicator"].startswith("FUTURE SIGHT")]
+        fs_votes = [vote for vote in qualifying_votes if vote["indicator"].startswith("FUTURE SIGHT")]
         fs_aligned = sum(1 for vote in fs_votes if vote["direction"] == side)
         fs_opposing = sum(1 for vote in fs_votes if vote["direction"] in ("CALL", "PUT") and vote["direction"] != side)
         future_sight_conflict_blocked = bool(
@@ -1136,7 +1170,12 @@ class DMCSignalEngine:
             "score_threshold": signal_threshold, "early_prediction": bool(early_prediction and side == supreme_side and side != di_side),
             "directional_margin": vote_margin,
             "call_raw_points": round(call, 1), "put_raw_points": round(put, 1),
-            "vote_method": "25_PERCENT_QUALIFIED_DIRECTIONAL_VOTES_ONLY",
+            "vote_method": "PRIMARY_DI_PLUS_INDEPENDENT_DIRECTIONAL_CONFIRMATIONS",
+            "consensus_vote_indicators": [vote["indicator"] for vote in qualifying_votes],
+            "diagnostic_only_vote_indicators": [
+                vote["indicator"] for vote in votes
+                if vote["indicator"] not in consensus_indicators
+            ],
             "agreement_count": aligned, "agreement_total": active_votes,
             "qualifying_directional_votes": active_votes,
             "consensus_denominator": active_votes,
