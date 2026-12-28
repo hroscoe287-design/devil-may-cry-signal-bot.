@@ -1,3 +1,5 @@
+import pandas as pd
+
 
 def zigzag_structure(df, depth=3, atr_period=7, deviation_atr=0.6, max_age=20):
     """Confirmed, non-repainting swing structure for the selected candle timeframe."""
