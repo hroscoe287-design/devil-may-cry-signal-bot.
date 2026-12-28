@@ -198,6 +198,14 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
         award("Candle Follow-Through", 10, True,
               candle_strength if candle_side == di_side else 0.0)
 
+    # ZigZag swing structure adds continuation points only; it never changes DI direction.
+    zigzag_side = values.get("zigzag_direction")
+    zigzag_age = _number(values, "zigzag_last_age")
+    if zigzag_side in ("CALL", "PUT") and zigzag_age is not None and zigzag_age <= 20:
+        add("ZigZag swing structure", zigzag_side, max(0.2, 1.0 - zigzag_age / 25.0))
+        award("ZigZag Structure", 10, True,
+              (1.0 if zigzag_side == di_side else 0.0) * max(0.2, 1.0 - zigzag_age / 25.0))
+
     continuation_available = sum(x["max_points"] for x in continuation_parts)
     continuation_earned = sum(x["points"] for x in continuation_parts)
     continuation_score = (100.0 * continuation_earned / continuation_available
