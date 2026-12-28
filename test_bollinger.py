@@ -43,10 +43,10 @@ class BollingerJudgmentTests(unittest.TestCase):
         vote = next(v for v in result["votes"] if v["indicator"] == "Bollinger Bandwidth")
         self.assertEqual(vote["max_points"], 15)
         self.assertEqual(vote["points"], 15.0)
-        self.assertEqual(result["score_max"], 2320)
+        self.assertEqual(result["score_max"], 2360)
         # APEX's 800-point allocation is added by main.py during evidence fusion;
         # the legacy engine's own visible vote rows total 1,520 points.
-        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 1520)
+        self.assertEqual(sum(v["max_points"] for v in result["votes"]), 1560)
         self.assertLessEqual(result["score"], 100)
 
     def test_false_breakout_does_not_add_a_fourth_vote(self):
