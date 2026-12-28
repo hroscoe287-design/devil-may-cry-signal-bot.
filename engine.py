@@ -6,18 +6,18 @@ class DMCSignalEngine:
         "DI Spread Strength": 85,
         "Fractal": 40,
         "Vortex": 50,
-        "SUPREME INDICATOR": 15,
+        "SUPREME INDICATOR": 0,
         "Williams %R": 40,
         "Bulls Power": 40,
         "ATR": 20,
         "Bollinger Bandwidth": 15,
-        "Williams Alligator": 16,
-        "Bollinger Bands": 15,
-        "Aroon Up / Down": 15,
-        "OsMA": 15,
-        "SUPREME FLOW DETECTOR": 20,
-        "EMA": 10,
-        "MACD": 10,
+        "Williams Alligator": 0,
+        "Bollinger Bands": 0,
+        "Aroon Up / Down": 0,
+        "OsMA": 0,
+        "SUPREME FLOW DETECTOR": 0,
+        "EMA": 0,
+        "MACD": 0,
         "LOGOS • MARKET STRUCTURE": 35,
         "LOGOS • MOMENTUM": 35,
         "LOGOS • VOLATILITY": 25,
@@ -34,10 +34,10 @@ class DMCSignalEngine:
         "DI FRACTAL CONTINUATION AI": 60,
         "BUYER vs SELLER DOMINANCE AI": 150,
         "AI SUPER X": 300,
-        "ZigZag": 25,
-        "APEX • ADAPTIVE MARKET MODEL": 0,
+        "ZigZag": 0,
+        "APEX • ADAPTIVE MARKET MODEL": 800,
     }
-    TOTAL_POINTS = 1661
+    TOTAL_POINTS = 2320
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -315,8 +315,11 @@ class DMCSignalEngine:
         vortex_early_side = v.get("vortex_projected_side", "WAIT")
         vortex_cross_approaching = bool(v.get("vortex_cross_approaching", False))
         vortex_side_state = "CROSSOVER APPROACHING" if vortex_cross_approaching else "TREND CONFIRMED"
-        vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
-                       "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
+        vortex_raw_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
+                           "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
+        # Vortex is a continuation confirmation, not a second direction
+        # authority. It earns points only when its measured spread agrees with DI.
+        vortex_side = vortex_raw_side if di_side in ("CALL", "PUT") and vortex_raw_side == di_side else "WAIT"
         vortex_points = 50 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 7)} | "
