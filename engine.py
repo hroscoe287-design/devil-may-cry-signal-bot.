@@ -322,6 +322,9 @@ class DMCSignalEngine:
         # Vortex is independent directional evidence. DI remains the final
         # direction authority, but Vortex keeps its own side so disagreement is visible.
         vortex_side = vortex_raw_side
+        vortex_alignment = ("ALIGNED WITH DI" if vortex_side == di_side else
+                            "OPPOSES DI" if vortex_side in ("CALL", "PUT") and di_side in ("CALL", "PUT") else
+                            "NO DI LEADER")
         vortex_points = 50 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 7)} | "
