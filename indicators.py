@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 import time
+from zigzag_indicator import zigzag_structure
 
 def ema(s, n): return s.ewm(span=n, adjust=False).mean()
 
@@ -250,6 +251,7 @@ def calculate_future_sight(candles, timeframe_seconds):
         f"TREND EFFICIENCY {result['trend_efficiency']:.2f}"
     )
     return result
+
 
 def calculate(candles, tf):
     # Preserve the original 1-minute settings and scale periods proportionally
@@ -978,6 +980,7 @@ def calculate(candles, tf):
         "fractal_last_arrow_age": fractal_last_arrow_age,
         "fractal_period": fractal_period,
         "fractal_mapping": {"up_arrow": "PUT", "down_arrow": "CALL"},
+        **zigzag_structure(df),
         "candle_direction": direction, "candle_body_ratio": body_ratio, "candle_quality_timestamp": int(float(df.ts.iloc[closed_idx])),
         "opposing_wick_ratio": wick_ratio, "atr": last(atrv),
         **settings,

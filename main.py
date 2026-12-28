@@ -1011,6 +1011,13 @@ async def _generate_once():
     votes.append({"indicator": "DI + FRACTAL CONFLUENCE", "direction": di_side if primary_strategy_valid else "WAIT",
         "points": round(confluence_component, 2), "max_points": 15,
         "detail": "Original primary strategy agreement; supporting indicators cannot replace it."})
+    zigzag_side = values.get("zigzag_direction", "WAIT")
+    zigzag_age = values.get("zigzag_last_age")
+    zigzag_freshness = max(0.0, 1.0 - float(zigzag_age or 0) / 25.0) if zigzag_age is not None else 0.0
+    zigzag_points = round(15.0 * zigzag_freshness, 1) if zigzag_side == di_side and di_side in ("CALL", "PUT") else 0.0
+    votes.append({"indicator": "ZIGZAG MARKET STRUCTURE", "direction": zigzag_side,
+        "points": zigzag_points, "max_points": 15,
+        "detail": f"{values.get('zigzag_status','No confirmed structure')}; last confirmed swing age {zigzag_age if zigzag_age is not None else '—'} candles. Supporting points only; DI remains direction authority."})
     votes.append({"indicator": "CONTINUATION / DURATION ENGINE", "direction": di_side if duration_strength >= 45 else "WAIT",
         "points": round(duration_strength, 1), "max_points": 100,
         "detail": f"{aligned_weight:.2f} aligned continuation weight / {aligned_weight + opposing_weight:.2f} observed; {len(continuation)} supporting readings; estimated {expected_bars or '—'} candles."})
