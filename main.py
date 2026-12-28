@@ -982,8 +982,73 @@ async def _generate_once():
     confluence_component = 15.0 if primary_strategy_valid else (
         8.0 if di_side in ("CALL", "PUT") and fractal_confirmed else 0.0
     )
-    direction_score = round(max(0.0, min(100.0,
+    primary_strategy_score = round(max(0.0, min(100.0,
         di_component + fractal_component + confluence_component)), 1)
+
+    # Unified indicator confluence: the DI leader still owns CALL/PUT.
+    # Supporting indicators are grouped by independent jobs so correlated
+    # indicators cannot dominate merely by being numerous. WAIT/neutral
+    # readings are excluded; explicit opposing readings reduce group support.
+    confluence_groups = {
+        "STRUCTURE": (0.20, {"Fractal", "ZigZag", "Williams Alligator", "Bollinger Bands",
+                              "Aroon Up / Down", "EMA", "LOGOS • MARKET STRUCTURE"}),
+        "MOMENTUM / PRESSURE": (0.25, {"Vortex", "Williams %R", "Bulls Power", "OsMA", "MACD",
+                                        "FUTURE SIGHT • CANDLE DOMINANCE",
+                                        "FUTURE SIGHT • MOMENTUM ACCELERATION",
+                                        "FUTURE SIGHT • WICK REJECTION",
+                                        "BUYER vs SELLER DOMINANCE AI", "LOGOS • MOMENTUM"}),
+        "VOLATILITY / MARKET QUALITY": (0.15, {"ATR", "Bollinger Bandwidth",
+                                                "SUPREME FLOW DETECTOR", "LOGOS • VOLATILITY"}),
+        "CONTINUATION / DURATION": (0.40, {"SUPREME INDICATOR", "DI DOMINATOR",
+                                            "DIRECTION DOMINATOR",
+                                            "FUTURE SIGHT • SWING STRUCTURE",
+                                            "FUTURE SIGHT • BREAKOUT PRESSURE",
+                                            "FUTURE SIGHT • REVERSAL / CONTINUATION",
+                                            "MOMENTUM PERSISTENCE",
+                                            "DI FRACTAL CONTINUATION AI", "AI SUPER X",
+                                            "LOGOS • PRICE ACTION"}),
+    }
+    indicator_group_scores = {}
+    indicator_group_details = {}
+    for group_name, (group_weight, member_names) in confluence_groups.items():
+        group_rows = [item for item in votes
+                      if item.get("indicator") in member_names
+                      and item.get("direction") in ("CALL", "PUT")
+                      and float(item.get("max_points") or 0) > 0]
+        if not group_rows:
+            continue
+        available_points = sum(float(item.get("max_points") or 0) for item in group_rows)
+        aligned_points = sum(float(item.get("points") or 0) for item in group_rows
+                             if item.get("direction") == di_side)
+        opposing_points = sum(float(item.get("points") or 0) for item in group_rows
+                              if item.get("direction") != di_side)
+        group_score = max(0.0, min(100.0,
+            50.0 + 50.0 * (aligned_points - opposing_points) / max(1e-9, available_points)))
+        indicator_group_scores[group_name] = round(group_score, 1)
+        indicator_group_details[group_name] = {
+            "score": round(group_score, 1), "weight": group_weight,
+            "aligned_points": round(aligned_points, 2),
+            "opposing_points": round(opposing_points, 2),
+            "available_points": round(available_points, 2),
+            "active_readings": len(group_rows),
+        }
+    if indicator_group_scores:
+        active_group_weight = sum(confluence_groups[name][0] for name in indicator_group_scores)
+        indicator_alignment_score = sum(
+            indicator_group_scores[name] * confluence_groups[name][0]
+            for name in indicator_group_scores
+        ) / max(1e-9, active_group_weight)
+    else:
+        indicator_alignment_score = 50.0
+    indicator_alignment_score = round(max(0.0, min(100.0, indicator_alignment_score)), 1)
+
+    # The displayed decision score combines the original DI/fractal setup,
+    # broad indicator agreement, and measured continuation/duration quality.
+    # This is a strength index, not a win probability.
+    direction_score = round(max(0.0, min(100.0,
+        0.50 * primary_strategy_score +
+        0.30 * indicator_alignment_score +
+        0.20 * float(duration_strength))), 1)
     reason = ("DI LEADER: +DI is above −DI; supporting indicators estimate continuation duration."
               if di_side == "CALL" else
               "DI LEADER: −DI is above +DI; supporting indicators estimate continuation duration."
@@ -1026,6 +1091,10 @@ async def _generate_once():
         "signal": final_signal, "final_direction": di_side, "strategy_direction": di_side,
         "di_direction": di_side, "direction_score": direction_score,
         "score": direction_score, "confidence": direction_score, "overall_score": direction_score,
+        "primary_strategy_score": primary_strategy_score,
+        "indicator_alignment_score": indicator_alignment_score,
+        "indicator_alignment_groups": indicator_group_details,
+        "indicator_alignment_method": "GROUPED_CONFLUENCE • DI DIRECTION AUTHORITY • STRUCTURE 20% • MOMENTUM 25% • VOLATILITY 15% • CONTINUATION 40%",
         "score_label": ("DEVIL TRIGGER" if direction_score >= 90 else "EXCELLENT" if direction_score >= 80 else
                         "GREAT" if direction_score >= 75 else "GOOD" if direction_score >= 70 else "NOT STRONG"),
         "recommended_duration_seconds": recommended_duration,
@@ -1073,7 +1142,7 @@ async def _generate_once():
         "votes": votes, "reason": reason,
         "win_probability": None, "probability_label": "NOT A WIN PROBABILITY • DIRECTION / DURATION SCORES ONLY",
         "calibrated": False, "validated": False,
-        "score_basis": "PRIMARY DI CROSSOVER + MEANINGFUL SEPARATION • FRACTAL AND OTHER INDICATORS SUPPORT / ESTIMATE DURATION",
+        "score_basis": "50% PRIMARY DI / FRACTAL SETUP + 30% GROUPED ALL-INDICATOR CONFLUENCE + 20% CONTINUATION / DURATION",
         "di_plus": plus_di, "di_minus": minus_di, "di_spread": spread,
         "di_dominator_direction": di_dom.get("direction", "WAIT"),
         "apex_primary": False, "apex_role": "DIAGNOSTIC ONLY",
