@@ -78,11 +78,9 @@ def continuation_score(features, direction):
     parts={
       "trend_efficiency":20*_clip(n("efficiency_ratio")),
       "directional_body_pressure":20*_clip(sign*n("body_pressure")/1.5),
-      "movement_expansion":15*_clip((n("atr_expansion",1)-.8)/.7),
-      "runway":15*_clip(n("room_call_atr" if direction=="CALL" else "room_put_atr")/2),
-      "variance_behavior":15*_clip((n("variance_ratio")-.5)/1.5),
-      "di_independent_price_structure":15*_clip(sign*n("body_pressure")/1.5) *
-          _clip(n("efficiency_ratio"))
+      "movement_expansion":20*_clip((n("atr_expansion",1)-.8)/.7),
+      "runway":20*_clip(n("room_call_atr" if direction=="CALL" else "room_put_atr")/2),
+      "variance_behavior":20*_clip((n("variance_ratio")-.5)/1.5)
     }
     return {"score":round(sum(parts.values()),1),"label":"UNCALIBRATED",
             "is_probability":False,"direction":direction,
