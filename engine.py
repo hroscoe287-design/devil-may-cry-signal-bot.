@@ -34,12 +34,12 @@ class DMCSignalEngine:
         "DI FRACTAL CONTINUATION AI": 60,
         "BUYER vs SELLER DOMINANCE AI": 150,
         "AI SUPER X": 300,
-        "ZigZag": 25,
+        "ZigZag": 40,
         "APEX • ADAPTIVE MARKET MODEL": 800,
     }
-    # 1,545 legacy-engine points (including the restored 25-point ZigZag)
+    # 1,560 legacy-engine points (including the 40-point ZigZag)
     # plus the separately evaluated 800-point APEX allocation.
-    TOTAL_POINTS = 2345
+    TOTAL_POINTS = 2360
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -181,7 +181,7 @@ class DMCSignalEngine:
         zigzag_status = v.get("zigzag_status", "NO CONFIRMED SWINGS")
         zigzag_leg_side = ("CALL" if zigzag_last_type == "LOW" else
                            "PUT" if zigzag_last_type == "HIGH" else "WAIT")
-        zigzag_structure_points = 15.0 if (
+        zigzag_structure_points = 25.0 if (
             di_side in ("CALL", "PUT") and zigzag_structure_side == di_side
         ) else 0.0
         # A fresh confirmed pivot indicates a developing leg in the opposite
@@ -190,15 +190,15 @@ class DMCSignalEngine:
         if (di_side in ("CALL", "PUT") and zigzag_leg_side == di_side
                 and zigzag_last_age is not None):
             zigzag_age = max(0.0, float(zigzag_last_age))
-            zigzag_continuation_points = 10.0 * self._clamp((20.0 - zigzag_age) / 17.0)
-        zigzag_points = min(25.0, zigzag_structure_points + zigzag_continuation_points)
+            zigzag_continuation_points = 15.0 * self._clamp((20.0 - zigzag_age) / 17.0)
+        zigzag_points = min(40.0, zigzag_structure_points + zigzag_continuation_points)
         zigzag_vote_side = di_side if zigzag_points > 0 else "WAIT"
         award("ZigZag", zigzag_vote_side, zigzag_points,
               f"confirmed swing structure {zigzag_status} • structure "
-              f"{zigzag_structure_points:.1f}/15 • last pivot {zigzag_last_type or '—'} "
+              f"{zigzag_structure_points:.1f}/25 • last pivot {zigzag_last_type or '—'} "
               f"age {zigzag_last_age if zigzag_last_age is not None else '—'} candles • "
               f"last leg {zigzag_leg_side} • continuation "
-              f"{zigzag_continuation_points:.1f}/10 • DI direction {di_side} "
+              f"{zigzag_continuation_points:.1f}/15 • DI direction {di_side} "
               f"(ZigZag cannot reverse DI)")
 
 
