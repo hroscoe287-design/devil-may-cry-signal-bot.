@@ -24,7 +24,7 @@ class DurationEngineTests(unittest.TestCase):
     def test_aligned_readings_extend_estimated_window(self):
         values = {
             "vortex_spread": 0.4, "vortex_velocity": 0.1,
-            "fractal_last_arrow_side": "CALL", "fractal_last_arrow_age": 1,
+            "fractal_last_arrow_side": "CALL", "fractal_last_arrow_age": 0,
             "williams_r": -20, "williams_r_prev": -30,
             "bulls_power": 1.0, "bulls_power_prev": 0.5,
             "buyer_seller_wick_pressure": 0.35,
