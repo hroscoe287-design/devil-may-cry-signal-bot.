@@ -696,14 +696,25 @@ async def api_state():
     }
 
 async def _generate_once():
-    # Generate is a fresh computation over the latest immutable snapshot of
-    # real broker candles already collected by the authenticated live feed.
-    # Do not make the button wait for a second history round-trip: broker
-    # history is loaded on startup/market change and ticks keep the buffer live.
-    # This removes the former five-second request/response stall without
-    # inventing candles or reusing a previous generated signal.
+    # Refresh the selected market/timeframe with real broker history on each
+    # manual Generate. Bound the wait so the button cannot hang if the broker
+    # does not answer; existing real candles remain usable after the timeout.
     history_requested = False
     history_received = False
+    if feed and generation_history_event is not None:
+        generation_history_event.clear()
+        try:
+            history_requested = bool(await feed.request_history())
+            if history_requested:
+                try:
+                    await asyncio.wait_for(generation_history_event.wait(), timeout=2.0)
+                    history_received = True
+                except asyncio.TimeoutError:
+                    logging.getLogger("dmc.generate").warning(
+                        "Fresh broker history timed out; using the latest validated real-candle cache"
+                    )
+        except Exception:
+            logging.getLogger("dmc.generate").exception("Fresh broker history request failed")
 
     # Prepare one fresh, canonical real-candle snapshot for BOTH APEX and the
     # legacy indicator stack. The chart/archive builder can contain the broker
