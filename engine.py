@@ -404,9 +404,9 @@ class DMCSignalEngine:
 
         williams_side = williams_raw_side
         williams_max = self.WEIGHTS["Williams %R"]
-        williams_base_points = (williams_max if williams_aligned and
+        williams_base_points = (williams_max if williams_raw_side in ("CALL", "PUT") and
                                 (williams_exit or abs(williams - williams_prev) >= 3.0)
-                                else williams_max * 0.5 if williams_aligned else 0.0)
+                                else williams_max * 0.5 if williams_raw_side in ("CALL", "PUT") else 0.0)
         williams_points = williams_base_points * (support_factor if williams_aligned else 0.5)
         award("Williams %R", williams_side, williams_points,
               f"Williams %R({v.get('williams_period', 9)}) {williams} | previous {williams_prev} | "
