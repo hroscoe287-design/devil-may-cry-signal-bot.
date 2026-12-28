@@ -153,7 +153,10 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
         fs_alignment = max(0.0, min(1.0, (fs_net * (1.0 if di_side == "CALL" else -1.0)) /
                                       max(1e-9, sum(abs(x) for x in active))))
         fs_magnitude = sum(abs(x) for x in active) / len(active)
-        award("Future Sight", 15, True, fs_alignment * fs_magnitude)
+        # Alignment measures agreement, not raw signal amplitude. When every
+        # active Future Sight reading points with DI, this component is fully aligned.
+        # Magnitude remains available to the duration/runway logic elsewhere.
+        award("Future Sight", 15, True, fs_alignment)
 
     spread_strength = _number(values, "di_spread_strength")
     if spread_strength is not None:

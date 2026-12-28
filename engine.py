@@ -6,18 +6,18 @@ class DMCSignalEngine:
         "DI Spread Strength": 85,
         "Fractal": 40,
         "Vortex": 50,
-        "SUPREME INDICATOR": 15,
+        "SUPREME INDICATOR": 0,
         "Williams %R": 40,
         "Bulls Power": 40,
         "ATR": 20,
         "Bollinger Bandwidth": 15,
-        "Williams Alligator": 16,
-        "Bollinger Bands": 15,
-        "Aroon Up / Down": 15,
-        "OsMA": 15,
-        "SUPREME FLOW DETECTOR": 20,
-        "EMA": 10,
-        "MACD": 10,
+        "Williams Alligator": 0,
+        "Bollinger Bands": 0,
+        "Aroon Up / Down": 0,
+        "OsMA": 0,
+        "SUPREME FLOW DETECTOR": 0,
+        "EMA": 0,
+        "MACD": 0,
         "LOGOS • MARKET STRUCTURE": 35,
         "LOGOS • MOMENTUM": 35,
         "LOGOS • VOLATILITY": 25,
@@ -34,10 +34,10 @@ class DMCSignalEngine:
         "DI FRACTAL CONTINUATION AI": 60,
         "BUYER vs SELLER DOMINANCE AI": 150,
         "AI SUPER X": 300,
-        "ZigZag": 25,
-        "APEX • ADAPTIVE MARKET MODEL": 0,
+        "ZigZag": 0,
+        "APEX • ADAPTIVE MARKET MODEL": 800,
     }
-    TOTAL_POINTS = 1661
+    TOTAL_POINTS = 2320
 
     @staticmethod
     def _clamp(value, low=0.0, high=1.0):
@@ -144,7 +144,7 @@ class DMCSignalEngine:
         velocity_side = "WAIT"
         acceleration_side = "WAIT"
         early_prediction = False
-                # Use the most recent confirmed fractal arrow as a persistent
+        # Use the most recent confirmed fractal arrow as a persistent
         # directional state. Only confirmed pivots can vote; DI alignment is
         # context only and never vetoes an otherwise confirmed fractal.
         last_arrow_side = v.get("fractal_last_arrow_side")
@@ -212,7 +212,7 @@ class DMCSignalEngine:
         previous_mouth = v.get("alligator_mouth_prev")
         expanding = previous_mouth is not None and mouth > previous_mouth
         alligator_points = (16 * (5 + (3 if expanding else 0)) / 8) if alligator_side != "WAIT" else 0
-                award("Williams Alligator", alligator_side, alligator_points if alligator_side != "WAIT" else 0,
+        award("Williams Alligator", alligator_side, alligator_points if alligator_side != "WAIT" else 0,
               f"Jaw {jaw} | Teeth {teeth} | Lips {lips} | expanding {expanding}")
 
         # Bollinger receives one confirmation point for trend position and volatility;
@@ -241,7 +241,7 @@ class DMCSignalEngine:
             bb_side = "WAIT"
         elif bb_side != "WAIT":
             bb_points = 15.0 * (4.0 + (3.0 if bb_expanding else 0.0)) / 7.0
-                award("Bollinger Bands", bb_side, bb_points if bb_side != "WAIT" else 0,
+        award("Bollinger Bands", bb_side, bb_points if bb_side != "WAIT" else 0,
               f"10/1.9 SMA Close | upper {bb_upper} | middle {bb_middle} | lower {bb_lower} | "
               f"position {bb_position} | expanding {bb_expanding} | squeeze {bb_squeeze} | "
               f"failed breakout {bb_false_side or 'none'}")
@@ -315,9 +315,12 @@ class DMCSignalEngine:
         vortex_early_side = v.get("vortex_projected_side", "WAIT")
         vortex_cross_approaching = bool(v.get("vortex_cross_approaching", False))
         vortex_side_state = "CROSSOVER APPROACHING" if vortex_cross_approaching else "TREND CONFIRMED"
-        vortex_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
-                       "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
-                vortex_points = 50 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
+        vortex_raw_side = ("CALL" if vortex_spread is not None and vortex_spread > 0 else
+                           "PUT" if vortex_spread is not None and vortex_spread < 0 else "WAIT")
+        # Vortex is a continuation confirmation, not a second direction
+        # authority. It earns points only when its measured spread agrees with DI.
+        vortex_side = vortex_raw_side if di_side in ("CALL", "PUT") and vortex_raw_side == di_side else "WAIT"
+        vortex_points = 50 * self._clamp(abs(vortex_spread) / 0.50) if vortex_side != "WAIT" else 0
         award("Vortex", vortex_side, vortex_points,
               f"VI+ {vi_plus} | VI- {vi_minus} | spread {vortex_spread} | period {v.get('vortex_period', 7)} | "
               f"velocity {v.get('vortex_velocity')} | acceleration {v.get('vortex_acceleration')} | "
@@ -331,7 +334,7 @@ class DMCSignalEngine:
                       "PUT" if aroon_spread is not None and aroon_spread < 0 else "WAIT")
         widening = (aroon_spread is not None and previous_spread is not None and
                     abs(aroon_spread) > abs(previous_spread))
-                aroon_raw_points = (15 * self._clamp(abs(aroon_spread) / 100.0) *
+        aroon_raw_points = (15 * self._clamp(abs(aroon_spread) / 100.0) *
                             (1.0 if widening else 0.8)) if aroon_side != "WAIT" else 0
 
         hist, previous_hist = v.get("osma_hist"), v.get("osma_hist_prev")
@@ -340,7 +343,7 @@ class DMCSignalEngine:
         strengthening = (hist is not None and previous_hist is not None and
                          ((hist > 0 and hist > previous_hist) or
                           (hist < 0 and hist < previous_hist)))
-                osma_raw_points = (15 if strengthening else 9) if osma_side != "WAIT" else 0
+        osma_raw_points = (15 if strengthening else 9) if osma_side != "WAIT" else 0
         aroon_osma_agree = aroon_side != "WAIT" and aroon_side == osma_side
         aroon_points = aroon_raw_points if aroon_osma_agree else 0
         osma_points = osma_raw_points if aroon_osma_agree else 0
