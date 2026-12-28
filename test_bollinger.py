@@ -45,7 +45,7 @@ class BollingerJudgmentTests(unittest.TestCase):
         self.assertEqual(vote["points"], 15.0)
         self.assertEqual(result["score_max"], 2360)
         # APEX's 800-point allocation is added by main.py during evidence fusion;
-        # the legacy engine's own visible vote rows total 1,520 points.
+        # the legacy engine's own visible vote rows total 1,560 points.
         self.assertEqual(sum(v["max_points"] for v in result["votes"]), 1560)
         self.assertLessEqual(result["score"], 100)
 
