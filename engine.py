@@ -160,8 +160,11 @@ class DMCSignalEngine:
             fractal_age = max(0.0, float(last_arrow_age))
             fractal_period = max(2, int(v.get("fractal_period", 2) or 2))
             # Fade old confirmed pivots; stale arrows remain visible but stop voting.
+            fractal_full_credit_age = 2.0 * fractal_period + 1.0
             fractal_max_age = 6.0 * fractal_period
-            fractal_age_factor = self._clamp((fractal_max_age - fractal_age) / fractal_max_age)
+            fractal_age_factor = (1.0 if fractal_age <= fractal_full_credit_age else
+                                  self._clamp((fractal_max_age - fractal_age) /
+                                              (fractal_max_age - fractal_full_credit_age)))
             fractal_points = 40.0 * fractal_age_factor
             new_arrow = fractal_age <= fractal_period
             fractal_agrees = fractal_side == di_side
