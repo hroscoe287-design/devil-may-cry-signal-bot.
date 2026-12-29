@@ -4,7 +4,8 @@ import argparse, json, math, sys
 import numpy as np
 import pandas as pd
 
-FEATURES = ["spread", "spread_slope", "adx", "adx_slope", "willr_mom", "power_mom", "body", "dist_ema", "atr_pct", "since_cross", "frac_dist"]
+# ADX main-line and slope are intentionally excluded from the learned model.
+FEATURES = ["spread", "spread_slope", "willr_mom", "power_mom", "body", "dist_ema", "atr_pct", "since_cross", "frac_dist"]
 
 def _wilder(s, n): return s.ewm(alpha=1 / n, adjust=False).mean()
 
@@ -31,7 +32,7 @@ def wilson(wins,n,z=1.96):
 
 def build_events(df,di_period=14,fractal_window=3,ema_n=21,willr_n=9,power_n=11,adx_smooth=7):
     o,h,l,c=df["open"],df["high"],df["low"],df["close"]
-    plus,minus,adx=dmi(df,di_period,adx_smooth); atr=_atr(df,14).replace(0,np.nan)
+    plus,minus,_=dmi(df,di_period,adx_smooth); atr=_atr(df,14).replace(0,np.nan)
     cross_up=(plus>minus)&(plus.shift()<=minus.shift())
     cross_dn=(minus>plus)&(minus.shift()<=plus.shift())
     low_piv=(l.shift(2)<l.shift(3))&(l.shift(2)<l.shift(4))&(l.shift(2)<l.shift(1))&(l.shift(2)<l)
@@ -53,7 +54,7 @@ def build_events(df,di_period=14,fractal_window=3,ema_n=21,willr_n=9,power_n=11,
     sc_up,sc_dn=bars_since(cross_up),bars_since(cross_dn); rows=[]
     for direction,trig in ((1,up_trig),(-1,dn_trig)):
         d=direction; spread=(plus-minus)*d
-        f=pd.DataFrame({"dir":d,"spread":spread,"spread_slope":spread-spread.shift(3),"adx":adx,"adx_slope":adx-adx.shift(3),
+        f=pd.DataFrame({"dir":d,"spread":spread,"spread_slope":spread-spread.shift(3),
           "willr_mom":((willr+50)/50)*d,"power_mom":(bulls/atr) if d>0 else (-bears/atr),
           "body":(c-o)/atr*d,"dist_ema":(c-ema_t)/atr*d,"atr_pct":atr_pct,
           "since_cross":sc_up if d>0 else sc_dn,
@@ -106,16 +107,29 @@ class DIFractalFilter:
         self._train(ev[FEATURES].values,ev["y"].values); self.meta={"events":n,"oos_base_win":float(base_te)}; return self
     def evaluate_latest(self,df):
         ev=build_events(df,self.di_period,self.fractal_window,adx_smooth=self.adx_smooth); last=len(df)-1
-        if len(ev)==0 or ev.index[-1]!=last:return {"trigger":False,"direction":None,"p_continue":None,"take":False}
+        if len(ev)==0 or ev.index[-1]!=last:
+            return {"trigger":False,"direction":None,"p_continue":None,"take":False,
+                    "trained":bool(self.w is not None),"status":"NO FRESH CONFIRMED DI + FRACTAL EVENT"}
+        if self.w is None or self.mu is None or self.sd is None or len(self.w) != len(FEATURES) + 1:
+            return {"trigger":False,"direction":None,"p_continue":None,"take":False,
+                    "trained":False,"status":"MODEL REQUIRES RETRAINING • ADX FEATURES REMOVED"}
         row=ev.iloc[-1]; p=float(self._proba(row[FEATURES].values.astype(float)[None,:])[0])
-        return {"trigger":True,"direction":"CALL" if row["dir"]>0 else "PUT","p_continue":round(p,4),"take":p>=self.threshold}
+        return {"trigger":True,"direction":"CALL" if row["dir"]>0 else "PUT","p_continue":round(p,4),
+                "take":p>=self.threshold,"trained":True,"status":"TRAINED • ADX-FREE FEATURE MODEL"}
     def save(self,path):
         json.dump({"di_period":self.di_period,"adx_smooth":self.adx_smooth,"fractal_window":self.fractal_window,"expiry":self.expiry,
-          "payout":self.payout,"threshold":self.threshold,"l2":self.l2,"features":FEATURES,"w":self.w.tolist(),
+          "payout":self.payout,"threshold":self.threshold,"l2":self.l2,"features":FEATURES,
+          "model_version":2,"w":self.w.tolist(),
           "mu":self.mu.tolist(),"sd":self.sd.tolist(),"meta":self.meta},open(path,"w"),indent=2)
     @classmethod
     def load(cls,path):
         j=json.load(open(path)); m=cls(j["di_period"],j["fractal_window"],j["expiry"],j["payout"],j["threshold"],j["l2"],j.get("adx_smooth",7))
+        # Legacy weights include ADX features; never apply them to the new feature vector.
+        if j.get("features") != FEATURES or len(j.get("w", [])) != len(FEATURES) + 1:
+            m.w=m.mu=m.sd=None
+            m.meta={"status":"MODEL REQUIRES RETRAINING • ADX FEATURES REMOVED",
+                    "legacy_features":j.get("features",[])}
+            return m
         m.w,m.mu,m.sd,m.meta=np.array(j["w"]),np.array(j["mu"]),np.array(j["sd"]),j.get("meta",{}); return m
 
 def load_csv(path):
