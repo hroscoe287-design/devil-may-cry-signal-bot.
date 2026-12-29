@@ -696,32 +696,46 @@ async def api_state():
     }
 
 async def _generate_once():
-    # Snapshot-first Generate: never wait for a history round-trip. The live
-    # feed continuously updates real candles/ticks; capture its newest buffers
-    # immediately, then ask the broker for a background history refresh so the
-    # next Generate has more context. No synthetic candles and no stale signal.
+    # Fast bounded snapshot refresh: request current real broker history, allow
+    # a short response window, then freeze one canonical snapshot for every
+    # indicator. Never wait indefinitely or fabricate candles.
     history_requested = bool(
         feed and feed.connected and feed.authenticated and generation_history_event is not None
     )
-    history_received = False  # response has not arrived at snapshot time
+    history_received = False
     if history_requested:
         try:
-            history_task = asyncio.create_task(feed.request_history())
-            def _history_refresh_done(task):
+            # Clear the prior response before issuing this request so an old
+            # event cannot make this Generate believe fresh history arrived.
+            generation_history_event.clear()
+            request_accepted = await asyncio.wait_for(
+                feed.request_history(), timeout=0.50
+            )
+            if request_accepted:
+                response_wait = max(
+                    0.10, min(1.00, float(os.getenv("DANTE_SNAPSHOT_HISTORY_WAIT_SECONDS", "0.65")))
+                )
                 try:
-                    if not task.result():
-                        logging.getLogger("dmc.generate").warning(
-                            "Background broker history refresh was not accepted"
-                        )
-                except Exception:
-                    logging.getLogger("dmc.generate").exception(
-                        "Background broker history refresh failed"
+                    await asyncio.wait_for(
+                        generation_history_event.wait(), timeout=response_wait
                     )
-            history_task.add_done_callback(_history_refresh_done)
+                    history_received = True
+                except asyncio.TimeoutError:
+                    logging.getLogger("dmc.generate").info(
+                        "Snapshot history wait expired after %.2fs; using latest live real-candle buffer",
+                        response_wait,
+                    )
+            else:
+                logging.getLogger("dmc.generate").warning(
+                    "Broker did not accept the fresh snapshot history request"
+                )
+        except asyncio.TimeoutError:
+            logging.getLogger("dmc.generate").warning(
+                "Broker history request send timed out; using latest live real-candle buffer"
+            )
         except Exception:
-            history_requested = False
             logging.getLogger("dmc.generate").exception(
-                "Could not schedule background broker history refresh"
+                "Fresh broker history request failed; using latest live real-candle buffer"
             )
 
     # Prepare one fresh, canonical real-candle snapshot for BOTH APEX and the
