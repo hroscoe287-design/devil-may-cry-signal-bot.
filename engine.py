@@ -1053,10 +1053,13 @@ class DMCSignalEngine:
         qualifying_votes = [
             vote for vote in votes
             if vote["indicator"] in consensus_indicators
+            and vote["indicator"] != "SUPREME DI VOTE"
             and vote["direction"] in ("CALL", "PUT")
             and vote["max_points"] > 0
             and vote["points"] >= 0.25 * vote["max_points"]
         ]
+        # The DI leader is the direction anchor, not independent confirmation.
+        # Excluding it prevents a DI-only setup from inflating its own consensus.
         call_votes = sum(1 for vote in qualifying_votes if vote["direction"] == "CALL")
         put_votes = sum(1 for vote in qualifying_votes if vote["direction"] == "PUT")
         denominator_votes = len(votes)
@@ -1065,6 +1068,10 @@ class DMCSignalEngine:
         raw_score = round(max(call, put), 1)
         weighted_score = round(self._clamp(raw_score, 0, self.TOTAL_POINTS) * 100.0 / self.TOTAL_POINTS, 1)
         score = round(aligned * 100.0 / active_votes, 1) if active_votes > 0 and side != "WAIT" else 0.0
+        minimum_independent_confirmations = 3
+        independent_confirmation_blocked = bool(
+            side in ("CALL", "PUT") and active_votes < minimum_independent_confirmations
+        )
         wait_votes = sum(1 for vote in votes if vote["direction"] == "WAIT")
         vote_margin = round(abs(call - put), 1)
 
@@ -1125,11 +1132,15 @@ class DMCSignalEngine:
             (projected_spread * spread <= 0 or
              abs(projected_spread) < max(1.0, 0.25 * abs(spread)))
         )
-        signal_threshold = 55
+        signal_threshold = 60
         signal = (side if side != "WAIT" and score >= signal_threshold
+                  and not independent_confirmation_blocked
                   and not blocked and not di_carry_through_blocked
                   and not future_sight_conflict_blocked else "WAIT")
-        if signal == "WAIT" and blocked:
+        if signal == "WAIT" and independent_confirmation_blocked:
+            reason = (f"WAIT: only {active_votes}/{minimum_independent_confirmations} independent directional "
+                      "confirmations qualified; DI direction alone cannot trigger a signal")
+        elif signal == "WAIT" and blocked:
             reason = "WAIT: candle-quality/fakeout protection blocked this setup; score remains informational"
         elif signal == "WAIT" and future_sight_conflict_blocked:
             reason = (f"WAIT: Future Sight conflict — {fs_opposing}/6 completed-candle votes oppose "
@@ -1154,6 +1165,8 @@ class DMCSignalEngine:
             "di_spread_state": spread_state,
             "di_spread_strength_warning": (spread_strength_score < 40),
             "future_sight_conflict_blocked": future_sight_conflict_blocked,
+            "independent_confirmation_blocked": independent_confirmation_blocked,
+            "minimum_independent_confirmations": minimum_independent_confirmations,
             "future_sight_aligned_votes": fs_aligned,
             "future_sight_opposing_votes": fs_opposing,
             "conflict_warnings": conflict_warnings,
@@ -1185,6 +1198,7 @@ class DMCSignalEngine:
             "consensus_denominator": active_votes,
             "configured_vote_total": denominator_votes,
             "vote_agreement_minimum_points_ratio": 0.25,
+            "consensus_excludes_primary_di_anchor": True,
             "scored_vote_total": len(votes), "wait_vote_count": wait_votes,
             "call_agreement_count": call_votes, "put_agreement_count": put_votes,
             "active_directional_votes": active_votes,
