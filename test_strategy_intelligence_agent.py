@@ -27,6 +27,33 @@ class StrategyIntelligenceTests(unittest.TestCase):
         ready = agent.analyze(make_candles(40), {"plus_di": 30, "minus_di": 10})
         self.assertNotEqual(ready["status"], "WARMING UP")
 
+    def test_live_forming_candle_is_received_and_used_as_provisional_evidence(self):
+        candles = make_candles(80, direction=1)
+        forming = {"timestamp": 9999999990, "open": 1.2, "high": 1.201,
+                   "low": 1.199, "close": 1.2009}
+        live = {"source": "POCKET OPTION AUTHENTICATED LIVE BROKER FEED",
+                "asset": "EURUSD_otc", "timeframe": "10s",
+                "captured_at": 9999999995, "current_price": 1.2009,
+                "tick_age_seconds": 0.1, "is_forming": True,
+                "forming_candle": forming, "completed_candles": 80}
+        result = StrategyIntelligenceAgent().analyze(
+            candles, {"plus_di": 30, "minus_di": 10}, asset="EURUSD_otc",
+            timeframe="10s", live_context=live)
+        self.assertTrue(result["live_chart_analysis"]["forming_candle_received"])
+        self.assertTrue(result["live_chart_analysis"]["forming_candle_used_as_provisional_evidence"])
+        self.assertTrue(any(x["name"] == "LIVE DEVELOPING CANDLE PRESSURE"
+                            for x in result["indicator_evidence"]))
+
+    def test_stale_live_tick_is_not_used_as_directional_evidence(self):
+        live = {"source": "POCKET OPTION AUTHENTICATED LIVE BROKER FEED",
+                "is_forming": True, "tick_age_seconds": 12,
+                "current_price": 1.2009,
+                "forming_candle": {"open": 1.2, "high": 1.201,
+                                   "low": 1.199, "close": 1.2009}}
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(80), {"plus_di": 30, "minus_di": 10}, live_context=live)
+        self.assertFalse(result["live_chart_analysis"]["forming_candle_used_as_provisional_evidence"])
+
     def test_can_decide_without_di_when_independent_families_align(self):
         # DI is a high-weight input, not an unconditional direction gate.
         # The final agent may decide from multiple independent strategy

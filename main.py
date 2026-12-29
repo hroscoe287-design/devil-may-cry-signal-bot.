@@ -940,13 +940,42 @@ async def _generate_once():
             "weight": min(1.0, max(0.0, float(item.get("weight", item.get("confidence", 0.5)) or 0.0))),
         })
 
+    # Capture the exact live chart state at button-press time. Completed
+    # candles remain the historical training/context window; the active broker
+    # candle and latest broker tick are sent separately as provisional evidence.
+    active_candle = None
+    for candle in reversed(snapshot):
+        try:
+            candle_start = float(candle.get("ts", 0))
+            if candle_start > 10_000_000_000:
+                candle_start /= 1000.0
+            if candle_start + timeframe_seconds > float(now_ts):
+                active_candle = {
+                    "timestamp": candle_start,
+                    "open": float(candle["open"]), "high": float(candle["high"]),
+                    "low": float(candle["low"]), "close": float(candle["close"]),
+                }
+                break
+        except (KeyError, TypeError, ValueError):
+            continue
+    live_context = {
+        "source": "POCKET OPTION AUTHENTICATED LIVE BROKER FEED",
+        "asset": state["asset"], "timeframe": state["timeframe"],
+        "captured_at": float(now_ts), "current_price": float(entry_price),
+        "tick_age_seconds": round(max(0.0, time.time() - float(state.get("last_tick") or time.time())), 3),
+        "is_forming": bool(active_candle),
+        "forming_candle": active_candle,
+        "completed_candles": len(research_rows),
+    }
     strategy_agent_result = strategy_agent.analyze(
         research_frame.to_dict("records"), values,
         asset=state["asset"], timeframe=state["timeframe"],
         indicator_votes=votes,
         extra_evidence=strategy_extra_evidence,
         historical_performance=historical_performance,
+        live_context=live_context,
     )
+    diagnostics["live_chart_snapshot"] = live_context
     diagnostics["strategy_intelligence_agent"] = strategy_agent_result
     # The agent is the final direction voter. DI remains a heavily weighted
     # family, but it is no longer an unconditional override of the full vote.

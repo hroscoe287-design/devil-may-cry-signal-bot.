@@ -72,9 +72,11 @@ class StrategyIntelligenceAgent:
         indicator_votes=None,
         extra_evidence=None,
         historical_performance=None,
+        live_context=None,
     ):
-        """Score one immutable completed-candle snapshot and all Dante votes."""
+        """Score completed history plus a separate provisional live-candle snapshot."""
         indicator_values = indicator_values or {}
+        live_context = live_context or {}
         indicator_votes = indicator_votes or []
         extra_evidence = extra_evidence or []
         historical_performance = historical_performance or {}
@@ -100,6 +102,37 @@ class StrategyIntelligenceAgent:
 
         # First add the causal candle-derived research systems.
         evidence = []
+        # The currently developing Pocket Option candle is a separate,
+        # provisional observation. It is never appended to completed history,
+        # used to confirm pivots, or treated as a settled bar.
+        live_candle = live_context.get("forming_candle") if isinstance(live_context, dict) else None
+        live_tick_age = live_context.get("tick_age_seconds") if isinstance(live_context, dict) else None
+        try:
+            live_fresh = (bool(live_context.get("is_forming"))
+                          and live_context.get("source") == "POCKET OPTION AUTHENTICATED LIVE BROKER FEED"
+                          and live_tick_age is not None and float(live_tick_age) <= 5.0
+                          and isinstance(live_candle, dict))
+            if live_fresh:
+                lo = float(live_candle["low"]); hi = float(live_candle["high"])
+                op = float(live_candle["open"]); cl = float(live_context["current_price"])
+                candle_range = max(hi - lo, 1e-12)
+                body_ratio = min(1.0, abs(cl - op) / candle_range)
+                close_location = max(-1.0, min(1.0, (2.0 * cl - hi - lo) / candle_range))
+                body_side = "CALL" if cl > op else "PUT" if cl < op else "WAIT"
+                # Require body and close-location agreement; a doji or a
+                # wick-heavy candle adds no directional vote.
+                if (body_side in ("CALL", "PUT") and body_ratio >= 0.25
+                        and abs(close_location) >= 0.20
+                        and (close_location > 0) == (body_side == "CALL")):
+                    evidence.append({
+                        "name": "LIVE DEVELOPING CANDLE PRESSURE",
+                        "direction": body_side,
+                        "family": "BUYER / SELLER PRESSURE",
+                        "weight": min(0.65, 0.25 + 0.40 * body_ratio * abs(close_location)),
+                        "source": "LIVE FORMING BROKER CANDLE",
+                    })
+        except (KeyError, TypeError, ValueError, ZeroDivisionError):
+            live_fresh = False
         for name in signals.columns:
             if name in ("REGIME", "DI_GAP", "DI_SPREAD", "EFFICIENCY_RATIO", "VARIANCE_RATIO", "ATR"):
                 continue
@@ -268,6 +301,18 @@ class StrategyIntelligenceAgent:
                                    "applied_adjustment": round(history_factor, 4)},
             "indicator_count": len(evidence),
             "indicator_evidence": evidence,
+            "live_chart_analysis": {
+                "source": live_context.get("source"),
+                "asset": live_context.get("asset"),
+                "timeframe": live_context.get("timeframe"),
+                "captured_at": live_context.get("captured_at"),
+                "current_price": live_context.get("current_price"),
+                "tick_age_seconds": live_context.get("tick_age_seconds"),
+                "forming_candle_received": bool(live_context.get("is_forming") and live_context.get("forming_candle")),
+                "forming_candle_used_as_provisional_evidence": bool(live_fresh),
+                "completed_candles_context": live_context.get("completed_candles"),
+                "note": "Live candle is provisional; it cannot confirm a closed-candle fractal.",
+            },
             "asset": asset,
             "timeframe": timeframe,
             "reason": reason,
