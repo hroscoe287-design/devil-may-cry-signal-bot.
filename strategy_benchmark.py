@@ -26,6 +26,12 @@ STRATEGIES = (
     "CANDLE_PRESSURE",
     "REGIME_ROUTER",
     "FAMILY_ENSEMBLE",
+    "DANTE_SUPREME_DI",
+    "DANTE_SUPER_X",
+    "DANTE_BUYER_SELLER",
+    "DANTE_FUTURE_SIGHT",
+    "DANTE_ZIGZAG_STRUCTURE",
+    "DANTE_CUSTOM_FAMILY",
 )
 
 
@@ -178,6 +184,89 @@ def build_signals(candles, min_di_gap: float = 3.0) -> pd.DataFrame:
                                 np.where((pressure < -.30) & (body_ratio > .25), "PUT", "WAIT")),
                                 index=df.index)
 
+    # Dante custom DI family: leader + expanding spread + rising leading DI line.
+    gap_growth = di_gap - di_gap.shift(3)
+    plus_rising = plus_di.diff(3) > 0
+    minus_rising = minus_di.diff(3) > 0
+    supreme_di = pd.Series(np.where((dante_di == "CALL") & (gap_growth > 0) & plus_rising, "CALL",
+                           np.where((dante_di == "PUT") & (gap_growth > 0) & minus_rising, "PUT", "WAIT")),
+                           index=df.index)
+    leading_line_rising = ((dante_di == "CALL") & plus_rising) | ((dante_di == "PUT") & minus_rising)
+    normalized_push = ((c - c.shift(3)) / atr).replace([np.inf, -np.inf], np.nan)
+    super_x = supreme_di.where(leading_line_rising &
+                               (((supreme_di == "CALL") & (normalized_push > .25) & (candle_pressure == "CALL")) |
+                                ((supreme_di == "PUT") & (normalized_push < -.25) & (candle_pressure == "PUT"))), "WAIT")
+
+    # Buyer/Seller Dominance: independent Bulls Power and Bears Power pressures,
+    # normalized by ATR. ADX main is not used.
+    ema11 = c.ewm(span=11, adjust=False).mean()
+    bull_force = ((h - ema11) / atr).clip(lower=0).rolling(3, min_periods=2).mean()
+    bear_force = ((ema11 - l) / atr).clip(lower=0).rolling(3, min_periods=2).mean()
+    buyer_seller = pd.Series(np.where(bull_force > bear_force + .05, "CALL",
+                             np.where(bear_force > bull_force + .05, "PUT", "WAIT")),
+                             index=df.index)
+
+    # Future Sight: six trailing-window readings, all available at the signal bar.
+    # This intentionally mirrors Dante's candle/acceleration/swing/wick/breakout
+    # concepts while remaining causal for historical walk-forward comparisons.
+    future_sight = []
+    zigzag_structure = []
+    seen_highs, seen_lows = [], []
+    for i in range(len(df)):
+        if bool(high_pivot.iloc[i]):
+            seen_highs.append((i - 2, float(h.iloc[i - 2])))
+        if bool(low_pivot.iloc[i]):
+            seen_lows.append((i - 2, float(l.iloc[i - 2])))
+        if len(seen_highs) >= 2 and len(seen_lows) >= 2:
+            hh = seen_highs[-1][1] > seen_highs[-2][1]
+            hl = seen_lows[-1][1] > seen_lows[-2][1]
+            lh = seen_highs[-1][1] < seen_highs[-2][1]
+            ll = seen_lows[-1][1] < seen_lows[-2][1]
+            zigzag_structure.append("CALL" if hh and hl else "PUT" if lh and ll else "WAIT")
+        else:
+            zigzag_structure.append("WAIT")
+        if i < 29:
+            future_sight.append("WAIT")
+            continue
+        sl = slice(i - 29, i + 1)
+        fo, fh, fl, fc = (x.iloc[sl].to_numpy(float) for x in (o, h, l, c))
+        rr = np.maximum(fh - fl, 1e-12)
+        br = np.clip((fc - fo) / rr, -1, 1)
+        clv = np.clip((2 * fc - fh - fl) / rr, -1, 1)
+        weights = np.linspace(.55, 1.65, 30); weights /= weights.sum()
+        mean_range = max(float(np.median(rr)), 1e-12)
+        dominance = .65 * float(np.sum(br * weights)) + .35 * float(np.sum(clv * weights))
+        r3 = (fc[-1] - fc[-4]) / (3 * mean_range)
+        prior6 = (fc[-7] - fc[-13]) / (6 * mean_range)
+        acceleration = .55 * np.tanh((r3 - prior6) / 1.8) + .45 * np.tanh(((fc[-1]-fc[-7])/(6*mean_range)-prior6)/2.5)
+        ph, pl = [], []
+        for j in range(2, 28):
+            if fh[j] > np.max(fh[j-2:j]) and fh[j] >= np.max(fh[j+1:j+3]): ph.append(float(fh[j]))
+            if fl[j] < np.min(fl[j-2:j]) and fl[j] <= np.min(fl[j+1:j+3]): pl.append(float(fl[j]))
+        structure = .5 * (np.tanh((ph[-1]-ph[-2])/(2*mean_range)) if len(ph)>=2 else 0.0) + \
+                    .5 * (np.tanh((pl[-1]-pl[-2])/(2*mean_range)) if len(pl)>=2 else 0.0)
+        upper_wick = np.maximum(0, fh - np.maximum(fo, fc)) / rr
+        lower_wick = np.maximum(0, np.minimum(fo, fc) - fl) / rr
+        wick = float(np.sum(np.clip((lower_wick-upper_wick)+.25*clv,-1,1)*weights))
+        prior_hi, prior_lo = float(np.max(fh[:24])), float(np.min(fl[:24]))
+        band = max(prior_hi-prior_lo, mean_range)
+        up_break = max(0.0, (fc[-1]-prior_hi)/band)
+        dn_break = max(0.0, (prior_lo-fc[-1])/band)
+        breakout_read = .50*np.tanh(4*(up_break-dn_break)) + .30*np.tanh((fc[-1]-fc[-4])/(3*mean_range)) + .20*(2*np.clip((fc[-1]-prior_lo)/band,0,1)-1)
+        recent_pressure, prior_pressure = float(np.mean(br[-5:])), float(np.mean(br[-10:-5]))
+        reversal = 0.0
+        impulse = recent_pressure-prior_pressure
+        if prior_pressure>.12 and impulse<-.12 and fc[-1]<np.mean(fc[-6:-1]): reversal=-min(1.0,abs(impulse)*2.2)
+        elif prior_pressure<-.12 and impulse>.12 and fc[-1]>np.mean(fc[-6:-1]): reversal=min(1.0,abs(impulse)*2.2)
+        continuation = float(np.tanh(np.sum(br[-12:]*np.linspace(.5,1.5,12))/12*2))
+        reversal_continuation = .60*reversal + .40*continuation
+        readings = np.asarray([dominance, acceleration, structure, wick, breakout_read, reversal_continuation])
+        active_readings = readings[np.abs(readings)>=.12]
+        net = float(active_readings.sum()) if len(active_readings) >= 3 else 0.0
+        future_sight.append("CALL" if net > 0 else "PUT" if net < 0 else "WAIT")
+    future_sight = pd.Series(future_sight, index=df.index)
+    zigzag_structure = pd.Series(zigzag_structure, index=df.index)
+
     # Regime classifier uses efficiency + variance ratio, not ADX main line.
     one_bar_var = c.pct_change().rolling(20, min_periods=20).var()
     four_bar_var = c.pct_change(4).rolling(20, min_periods=20).var()
@@ -215,7 +304,7 @@ def build_signals(candles, min_di_gap: float = 3.0) -> pd.DataFrame:
         else:
             ensemble.append("WAIT")
 
-    return pd.DataFrame({
+    output = pd.DataFrame({
         "DANTE_DI": dante_di,
         "DANTE_DI_FRACTAL": di_fractal,
         "EMA_TREND": ema_trend,
@@ -225,6 +314,11 @@ def build_signals(candles, min_di_gap: float = 3.0) -> pd.DataFrame:
         "CANDLE_PRESSURE": candle_pressure,
         "REGIME_ROUTER": router,
         "FAMILY_ENSEMBLE": ensemble,
+        "DANTE_SUPREME_DI": supreme_di,
+        "DANTE_SUPER_X": super_x,
+        "DANTE_BUYER_SELLER": buyer_seller,
+        "DANTE_FUTURE_SIGHT": future_sight,
+        "DANTE_ZIGZAG_STRUCTURE": zigzag_structure,
         "REGIME": regime,
         "DI_GAP": di_gap,
         "DI_SPREAD": spread,
@@ -232,6 +326,21 @@ def build_signals(candles, min_di_gap: float = 3.0) -> pd.DataFrame:
         "VARIANCE_RATIO": variance_ratio,
         "ATR": atr,
     }, index=df.index)
+    custom_family = []
+    for i in range(len(df)):
+        family_votes = [output["DANTE_SUPREME_DI"].iloc[i],
+                        output["DANTE_FUTURE_SIGHT"].iloc[i],
+                        output["DANTE_BUYER_SELLER"].iloc[i],
+                        output["DANTE_ZIGZAG_STRUCTURE"].iloc[i]]
+        family_votes = [x for x in family_votes if x in ("CALL", "PUT")]
+        if len(family_votes) >= 3:
+            calls, puts = family_votes.count("CALL"), family_votes.count("PUT")
+            winner, count = ("CALL", calls) if calls > puts else ("PUT", puts)
+            custom_family.append(winner if count / len(family_votes) >= .75 else "WAIT")
+        else:
+            custom_family.append("WAIT")
+    output["DANTE_CUSTOM_FAMILY"] = custom_family
+    return output
 
 
 def wilson_interval(wins: int, trades: int, z: float = 1.959963984540054):
