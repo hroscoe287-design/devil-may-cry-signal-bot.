@@ -66,6 +66,16 @@ class StrategyBenchmarkTests(unittest.TestCase):
         self.assertEqual(result["wins"], 0)
         self.assertEqual(result["expected_value_per_unit"], -1.0)
 
+    def test_dante_custom_indicators_are_benchmarked_separately(self):
+        signals = build_signals(candles())
+        custom = {"DANTE_SUPREME_DI", "DANTE_SUPER_X", "DANTE_BUYER_SELLER",
+                  "DANTE_FUTURE_SIGHT", "DANTE_ZIGZAG_STRUCTURE", "DANTE_CUSTOM_FAMILY"}
+        self.assertTrue(custom.issubset(set(signals.columns)))
+        self.assertFalse(any("ADX" in name.upper() for name in signals.columns))
+        for index, side in signals["DANTE_SUPER_X"].items():
+            if side != "WAIT":
+                self.assertEqual(side, signals["DANTE_SUPREME_DI"].iloc[index])
+
     def test_invalid_ohlc_is_rejected(self):
         bad = candles(90)
         bad.loc[10, "high"] = bad.loc[10, "low"] - 1
