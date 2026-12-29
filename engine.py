@@ -169,7 +169,7 @@ class DMCSignalEngine:
             new_arrow = fractal_age <= fractal_period
             fractal_agrees = fractal_side == di_side
             fractal_detail = (
-                f"{'NEW CONFIRMED ARROW — POSSIBLE REVERSAL' if new_arrow else 'LAST CONFIRMED ARROW — AGE-DECAYED'} "
+                f"{'NEW CONFIRMED ARROW — POSSIBLE REVERSAL' if new_arrow else 'LAST CONFIRMED ARROW — PERSISTENT / AGE-DECAYED'} "
                 f"• {fractal_side} • arrow age {last_arrow_age} candles • "
                 f"age factor {fractal_age_factor:.2f} • "
                 f"{'DI ALIGNED' if fractal_agrees else 'DI NOT ALIGNED'} • "
