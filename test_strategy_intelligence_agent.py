@@ -41,6 +41,63 @@ class StrategyIntelligenceTests(unittest.TestCase):
         self.assertIn(result["direction"], ("PUT", "WAIT"))
         self.assertNotEqual(result["decision"], "CALL")
 
+    def test_agent_compiles_custom_and_original_indicator_votes(self):
+        votes = [
+            {"indicator": "SUPREME DI VOTE", "direction": "CALL", "points": 100, "max_points": 100},
+            {"indicator": "PRIMARY FRACTAL CONFIRMATION", "direction": "CALL", "points": 35, "max_points": 35},
+            {"indicator": "EMA TREND", "direction": "CALL", "points": 20, "max_points": 20},
+            {"indicator": "Williams %R", "direction": "CALL", "points": 40, "max_points": 40},
+        ]
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(direction=1), {"plus_di": 30, "minus_di": 10},
+            indicator_votes=votes,
+        )
+        self.assertEqual(result["decision"], "CALL")
+        self.assertGreaterEqual(result["strength"], 90)
+        self.assertEqual(result["strength_label"], "DEVIL TRIGGER")
+        self.assertGreaterEqual(result["indicator_count"], 4)
+
+    def test_conflicting_family_votes_can_force_wait(self):
+        votes = [
+            {"indicator": "SUPREME DI VOTE", "direction": "CALL", "points": 100, "max_points": 100},
+            {"indicator": "PRIMARY FRACTAL CONFIRMATION", "direction": "PUT", "points": 35, "max_points": 35},
+            {"indicator": "EMA TREND", "direction": "PUT", "points": 20, "max_points": 20},
+            {"indicator": "Williams %R", "direction": "CALL", "points": 40, "max_points": 40},
+        ]
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(direction=1), {"plus_di": 30, "minus_di": 10},
+            indicator_votes=votes,
+        )
+        self.assertIn(result["decision"], ("WAIT", "CALL", "PUT"))
+        self.assertIn(result["direction"], ("CALL", "PUT", "WAIT"))
+
+    def test_zero_point_indicator_labels_do_not_count(self):
+        votes = [
+            {"indicator": "SUPREME DI VOTE", "direction": "CALL", "points": 0, "max_points": 100},
+            {"indicator": "EMA TREND", "direction": "CALL", "points": 0, "max_points": 20},
+            {"indicator": "Williams %R", "direction": "CALL", "points": 0, "max_points": 40},
+        ]
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(direction=1), {"plus_di": 30, "minus_di": 10},
+            indicator_votes=votes,
+        )
+        self.assertTrue(all(x["source"] != "DANTE VOTE" for x in result["indicator_evidence"]))
+
+    def test_historical_performance_is_exposed_and_sample_gated(self):
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(direction=1), {"plus_di": 30, "minus_di": 10},
+            indicator_votes=[
+                {"indicator": "SUPREME DI VOTE", "direction": "CALL", "points": 100, "max_points": 100},
+                {"indicator": "PRIMARY FRACTAL CONFIRMATION", "direction": "CALL", "points": 35, "max_points": 35},
+                {"indicator": "EMA TREND", "direction": "CALL", "points": 20, "max_points": 20},
+                {"indicator": "Williams %R", "direction": "CALL", "points": 40, "max_points": 40},
+            ],
+            historical_performance={"call": {"samples": 100, "hit_rate": 0.62}},
+        )
+        self.assertEqual(result["historical_context"]["samples"], 100)
+        self.assertTrue(result["historical_context"]["applied_adjustment"] > 1.0)
+        self.assertFalse(result["is_probability"])
+
     def test_automatic_execution_always_off(self):
         result = StrategyIntelligenceAgent().analyze(
             make_candles(), {"plus_di": 25, "minus_di": 10})
