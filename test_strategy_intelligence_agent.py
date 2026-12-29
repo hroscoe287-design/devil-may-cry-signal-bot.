@@ -23,10 +23,16 @@ class StrategyIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["decision"], "WAIT")
         self.assertEqual(result["status"], "WARMING UP")
 
-    def test_does_not_choose_without_di_values(self):
+    def test_can_decide_without_di_when_independent_families_align(self):
+        # DI is a high-weight input, not an unconditional direction gate.
+        # The final agent may decide from multiple independent strategy
+        # families when DI data is temporarily unavailable.
         result = StrategyIntelligenceAgent().analyze(make_candles(), {})
-        self.assertEqual(result["decision"], "WAIT")
-        self.assertEqual(result["direction"], "WAIT")
+        self.assertEqual(result["decision"], "CALL")
+        self.assertEqual(result["direction"], "CALL")
+        self.assertEqual(result["di_direction"], "WAIT")
+        self.assertFalse(any(x["family"] == "DI / DIRECTIONAL MOVEMENT"
+                             for x in result["indicator_evidence"]))
 
     def test_di_leader_is_not_reversed(self):
         result = StrategyIntelligenceAgent().analyze(
