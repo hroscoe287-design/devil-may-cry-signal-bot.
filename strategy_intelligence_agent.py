@@ -112,6 +112,13 @@ class StrategyIntelligenceAgent:
             if not isinstance(row, dict):
                 continue
             name = str(row.get("indicator") or row.get("name") or "UNKNOWN INDICATOR")
+            upper_name = name.upper()
+            # Volatility/runway and ADX-main diagnostics are not directional
+            # votes. They may inform risk or duration elsewhere, but must not
+            # manufacture CALL/PUT evidence in the final family consensus.
+            if ("ATR" in upper_name or "BANDWIDTH" in upper_name
+                    or upper_name.strip() == "ADX" or "ADX MAIN" in upper_name):
+                continue
             side = _side(row.get("direction") or row.get("side"))
             family = _family(name)
             try:
