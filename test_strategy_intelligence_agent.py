@@ -89,6 +89,19 @@ class StrategyIntelligenceTests(unittest.TestCase):
         )
         self.assertTrue(all(x["source"] != "DANTE VOTE" for x in result["indicator_evidence"]))
 
+    def test_atr_bandwidth_and_adx_main_are_not_directional_votes(self):
+        votes = [
+            {"indicator": "ATR RUNWAY", "direction": "CALL", "points": 20, "max_points": 20},
+            {"indicator": "Bollinger Bandwidth", "direction": "CALL", "points": 15, "max_points": 15},
+            {"indicator": "ADX MAIN", "direction": "CALL", "points": 30, "max_points": 30},
+        ]
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(), {"plus_di": 30, "minus_di": 10},
+            indicator_votes=votes,
+        )
+        self.assertTrue(all(x["source"] != "DANTE VOTE"
+                            for x in result["indicator_evidence"]))
+
     def test_historical_performance_is_exposed_and_sample_gated(self):
         result = StrategyIntelligenceAgent().analyze(
             make_candles(direction=1), {"plus_di": 30, "minus_di": 10},
