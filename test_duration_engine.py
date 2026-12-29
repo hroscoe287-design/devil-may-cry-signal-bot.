@@ -57,5 +57,68 @@ class DurationEngineTests(unittest.TestCase):
         self.assertLess(result["expected_duration_candles"], 5)
 
 
+    def test_correlated_flow_and_pressure_readings_count_as_two_families(self):
+        values = {
+            "vortex_spread": 0.10,
+            "flow_side": "CALL",
+            "buyer_seller_wick_pressure": 0.40,
+            "supreme_candle_pressure_side": "CALL",
+            "supreme_candle_pressure": 0.50,
+        }
+        result = estimate_continuation_duration(values, {}, "CALL", 10)
+        self.assertEqual(result["duration_active_families"], 2)
+        self.assertEqual(result["duration_raw_active_readings"], 4)
+        self.assertEqual(
+            {x["indicator"] for x in result["duration_family_support"]},
+            {"FLOW", "PRICE PRESSURE"},
+        )
+
+    def test_two_oscillators_cannot_count_as_two_independent_families(self):
+        values = {
+            "williams_r": -30.0, "williams_r_prev": -35.0,
+            "bulls_power": 0.8, "bulls_power_prev": 0.5,
+        }
+        result = estimate_continuation_duration(values, {}, "CALL", 10)
+        self.assertEqual(result["duration_active_families"], 1)
+        self.assertEqual(result["duration_family_support"][0]["indicator"], "MOMENTUM")
+
+    def test_fractal_and_zigzag_are_one_structure_family(self):
+        values = {
+            "fractal_last_arrow_side": "CALL", "fractal_last_arrow_age": 2,
+            "zigzag_direction": "CALL", "zigzag_last_age": 3,
+        }
+        result = estimate_continuation_duration(values, {}, "CALL", 10)
+        self.assertEqual(result["duration_active_families"], 1)
+        self.assertEqual(result["duration_family_support"][0]["indicator"], "STRUCTURE")
+
+    def test_conflicting_members_do_not_create_a_false_family_vote(self):
+        values = {
+            "williams_r": -30.0, "williams_r_prev": -35.0,
+            "bulls_power": 0.2, "bulls_power_prev": 0.7,
+        }
+        result = estimate_continuation_duration(values, {}, "CALL", 10)
+        self.assertEqual(result["duration_active_families"], 0)
+
+    def test_atr_or_adx_alone_cannot_create_directional_continuation(self):
+        result = estimate_continuation_duration(
+            {"atr_expansion_ratio": 2.0, "adx": 99.0}, {}, "CALL", 10
+        )
+        self.assertEqual(result["duration_active_families"], 0)
+        self.assertEqual(result["duration_active_readings"], 0)
+        self.assertEqual(result["continuation_score"], 0.0)
+
+    def test_opposing_families_remain_support_only_and_do_not_flip_di(self):
+        values = {
+            "vortex_spread": -0.10, "flow_side": "PUT",
+            "fractal_last_arrow_side": "PUT", "fractal_last_arrow_age": 1,
+            "zigzag_direction": "PUT", "zigzag_last_age": 1,
+        }
+        result = estimate_continuation_duration(values, {}, "CALL", 10)
+        self.assertEqual(result["duration_active_families"], 2)
+        self.assertEqual(result["duration_opposing_weight"], 2.0)
+        self.assertEqual(result["duration_alignment"], 0.0)
+        self.assertNotIn("signal", result)
+
+
 if __name__ == "__main__":
     unittest.main()
