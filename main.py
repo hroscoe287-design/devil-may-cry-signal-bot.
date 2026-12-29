@@ -1030,7 +1030,7 @@ async def _generate_once():
             continuation_quality = round(float(duration_strength), 1)
 
     minimum_continuation_score = max(
-        0.0, min(100.0, float(os.getenv("DANTE_MIN_CONTINUATION_SCORE", "55")))
+        0.0, min(100.0, float(os.getenv("DANTE_MIN_CONTINUATION_SCORE", "52")))
     )
     minimum_continuation_readings = max(
         1, int(os.getenv("DANTE_MIN_CONTINUATION_READINGS", "3"))
