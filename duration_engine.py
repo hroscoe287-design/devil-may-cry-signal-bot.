@@ -119,112 +119,71 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
     if future_sight.get("ready") and active:
         add("Future Sight six-reading ensemble", fs_side, 1.5)
 
-    total_weight = sum(x["weight"] for x in readings)
-    aligned_weight = sum(x["weight"] for x in readings if x["direction"] == di_side) if di_side in ("CALL", "PUT") else 0.0
-    opposing_weight = sum(x["weight"] for x in readings if x["direction"] != di_side) if di_side in ("CALL", "PUT") else 0.0
+        # Collapse correlated indicators into five independent evidence families.
+    # Multiple transforms of the same candle/price stream may strengthen one
+    # family, but can never masquerade as several independent confirmations.
+    family_members = {
+        "STRUCTURE": {"Confirmed fractal structure", "Williams Alligator structure",
+                      "ZigZag swing structure"},
+        "MOMENTUM": {"Williams %R momentum slope", "Bulls Power momentum slope"},
+        "PRICE PRESSURE": {"Buyer/seller pressure ensemble", "Candle pressure"},
+        "FLOW": {"Vortex flow", "Market flow"},
+        "FUTURE SIGHT": {"Future Sight six-reading ensemble"},
+    }
+    family_readings = []
+    for family, members in family_members.items():
+        rows = [row for row in readings if row["indicator"] in members]
+        if not rows:
+            continue
+        signed = sum(row["weight"] * (1.0 if row["direction"] == "CALL" else -1.0)
+                     for row in rows)
+        total = sum(row["weight"] for row in rows)
+        confidence = abs(signed) / max(1e-9, total)
+        side = ("CALL" if signed > 0 else "PUT") if confidence >= 0.15 else "WAIT"
+        if side in ("CALL", "PUT"):
+            family_readings.append({
+                "indicator": family, "direction": side,
+                "weight": round(confidence, 3),
+                "confidence": round(confidence, 3),
+                "members": [row["indicator"] for row in rows],
+            })
+
+    total_weight = sum(x["weight"] for x in family_readings)
+    aligned_weight = sum(x["weight"] for x in family_readings if x["direction"] == di_side) if di_side in ("CALL", "PUT") else 0.0
+    opposing_weight = sum(x["weight"] for x in family_readings if x["direction"] != di_side) if di_side in ("CALL", "PUT") else 0.0
     alignment = 100.0 * aligned_weight / total_weight if total_weight > 0 and di_side in ("CALL", "PUT") else 0.0
-    active_count = len(readings)
+    active_count = len(family_readings)
+    raw_active_count = len(readings)
 
-    # Separate 100-point continuation assessment. These points estimate
-    # follow-through/duration only; they never select or reverse DI direction.
-    # Missing optional readings are excluded from the denominator so a short
-    # startup history does not artificially crush the score.
+    # Score each independent family once. ATR is non-directional runway and
+    # cannot create a directional score when no family has a live side.
+    family_maximum = 15.0
     continuation_parts = []
-
-    def award(name, maximum, available, strength):
-        if not available or di_side not in ("CALL", "PUT"):
-            return
-        value = max(0.0, min(1.0, float(strength or 0.0)))
+    for family in family_readings:
+        aligned = family["direction"] == di_side
         continuation_parts.append({
-            "indicator": name,
-            "points": round(maximum * value, 2),
-            "max_points": float(maximum),
+            "indicator": family["indicator"],
+            "points": round(family_maximum * family["confidence"], 2) if aligned else 0.0,
+            "max_points": family_maximum,
+            "direction": family["direction"],
+            "members": family["members"],
         })
 
-    # Confirmed fractal structure is independent confirmation, age-weighted.
-    if fractal_side in ("CALL", "PUT") and fractal_age is not None and 0 <= fractal_age <= 12:
-        fractal_strength = max(0.0, 1.0 - fractal_age / 14.0)
-        award("Confirmed Fractal Structure", 10, True,
-              fractal_strength if fractal_side == di_side else 0.0)
-
-    # Future Sight: six completed-candle readings contribute as one ensemble.
-    if future_sight.get("ready") and active:
-        fs_alignment = max(0.0, min(1.0, (fs_net * (1.0 if di_side == "CALL" else -1.0)) /
-                                      max(1e-9, sum(abs(x) for x in active))))
-        fs_magnitude = sum(abs(x) for x in active) / len(active)
-        # Alignment measures agreement, not raw signal amplitude. When every
-        # active Future Sight reading points with DI, this component is fully aligned.
-        # Magnitude remains available to the duration/runway logic elsewhere.
-        award("Future Sight", 15, True, fs_alignment)
-
-    if bulls is not None and bulls_prev is not None:
-        bulls_delta = bulls - bulls_prev
-        bulls_side = _side(bulls_delta, 0.0)
-        bulls_strength = min(1.0, abs(bulls_delta) / max(1e-9, abs(bulls) * 0.25 + 1e-6))
-        award("Bulls Power Momentum", 10, True,
-              bulls_strength if bulls_side == di_side else 0.0)
-
-    if williams is not None and williams_prev is not None:
-        williams_delta = williams - williams_prev
-        williams_side = _side(williams_delta, 0.15)
-        williams_strength = 1.0 if williams_side == di_side else 0.0
-        # Do not reward an exhausted extreme even if the last tiny slope agrees.
-        if (di_side == "CALL" and williams >= -8.0) or (di_side == "PUT" and williams <= -92.0):
-            williams_strength *= 0.25
-        award("Williams %R", 10, True, williams_strength)
-
-    flow_side = values.get("flow_side")
-    flow_efficiency = _number(values, "flow_efficiency_ratio")
-    if flow_side in ("CALL", "PUT"):
-        award("LOGOS Price Action / Flow", 10, True,
-              (1.0 if flow_side == di_side else 0.0) *
-              (max(0.25, min(1.0, flow_efficiency)) if flow_efficiency is not None else 0.5))
-
-    # Buyer/seller ensemble contributes once, only when real component data exists.
-    if pressure_values:
-        pressure_strength = min(1.0, abs(pressure_mean) / 0.35)
-        pressure_side = _side(pressure_mean, 0.04)
-        award("Buyer/Seller Pressure", 10, True,
-              pressure_strength if pressure_side == di_side else 0.0)
-
-    # Alligator continuation: aligned structure plus a rising/falling lips line.
-    if None not in (lips, jaw, lips_prev, jaw_prev):
-        alligator_strength = min(1.0, abs(lips - jaw) /
-                                 max(1e-9, abs(lips_prev - jaw_prev) + 1e-6))
-        award("Williams Alligator", 10, True,
-              alligator_strength if alligator_side == di_side else 0.0)
-
     atr_ratio_for_score = _number(values, "atr_expansion_ratio")
-    if atr_ratio_for_score is not None:
-        # ATR supplies movement runway, not direction. Reward expanding range
-        # moderately; avoid giving full points to a dead/contracting market.
+    if atr_ratio_for_score is not None and family_readings:
         atr_runway = max(0.0, min(1.0, (atr_ratio_for_score - 0.75) / 0.55))
-        award("ATR Volatility Runway", 10, True, atr_runway)
-
-    if vortex is not None:
-        vortex_strength = min(1.0, abs(vortex) / 0.20)
-        award("Vortex Continuation", 5, True,
-              vortex_strength if vortex_side == di_side else 0.0)
-
-    candle_side = values.get("supreme_candle_pressure_side")
-    candle_pressure_value = _number(values, "supreme_candle_pressure")
-    if candle_side in ("CALL", "PUT"):
-        candle_strength = min(1.0, abs(candle_pressure_value or 0.0))
-        award("Candle Follow-Through", 10, True,
-              candle_strength if candle_side == di_side else 0.0)
-
-    # ZigZag swing structure adds continuation points only; it never changes DI direction.
-    zigzag_side = values.get("zigzag_direction")
-    zigzag_age = _number(values, "zigzag_last_age")
-    if zigzag_side in ("CALL", "PUT") and zigzag_age is not None and zigzag_age <= 20:
-        add("ZigZag swing structure", zigzag_side, max(0.2, 1.0 - zigzag_age / 25.0))
-        award("ZigZag Structure", 10, True,
-              (1.0 if zigzag_side == di_side else 0.0) * max(0.2, 1.0 - zigzag_age / 25.0))
+        continuation_parts.append({
+            "indicator": "ATR Volatility Runway",
+            "points": round(10.0 * atr_runway, 2),
+            "max_points": 10.0,
+            "direction": "NEUTRAL",
+            "members": ["ATR expansion"],
+        })
 
     continuation_available = sum(x["max_points"] for x in continuation_parts)
     continuation_earned = sum(x["points"] for x in continuation_parts)
     continuation_score = (100.0 * continuation_earned / continuation_available
-                          if continuation_available > 0 else 0.0)
+                          if continuation_available > 0 and family_readings else 0.0)
     continuation_breakdown = continuation_parts
 
     # Expansion indicates available movement/runway, not direction.
@@ -280,7 +239,10 @@ def estimate_continuation_duration(values, future_sight, di_side, timeframe_seco
         "duration_aligned_weight": round(aligned_weight, 3),
         "duration_opposing_weight": round(opposing_weight, 3),
         "duration_support": readings,
+        "duration_family_support": family_readings,
         "duration_active_readings": active_count,
+        "duration_active_families": active_count,
+        "duration_raw_active_readings": raw_active_count,
         "duration_volatility_expanding": volatility_expanding,
         "di_gap": round(directional_gap, 3) if directional_gap is not None else None,
         "di_gap_velocity": round(directional_gap_velocity, 3) if directional_gap_velocity is not None else None,
