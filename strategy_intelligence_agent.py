@@ -78,8 +78,11 @@ class StrategyIntelligenceAgent:
         indicator_votes = indicator_votes or []
         extra_evidence = extra_evidence or []
         historical_performance = historical_performance or {}
-        if not candles or len(candles) < 80:
-            return self._wait("WARMING UP", f"Need at least 80 completed real candles; received {len(candles or [])}.", asset, timeframe)
+        # Forty completed bars cover the longest causal warm-up in this agent
+        # (30-bar Future Sight plus confirmation context). Requiring 80 was an
+        # arbitrary hard stop that discarded usable live snapshots such as 63.
+        if not candles or len(candles) < 40:
+            return self._wait("WARMING UP", f"Need at least 40 completed real candles; received {len(candles or [])}.", asset, timeframe)
         try:
             signals = build_signals(pd.DataFrame(candles), min_di_gap=self.min_di_gap)
         except Exception as exc:

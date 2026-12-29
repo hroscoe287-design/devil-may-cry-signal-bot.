@@ -44,8 +44,10 @@ def to_frame(candles) -> pd.DataFrame:
     for key in required:
         df[key] = pd.to_numeric(df[key], errors="coerce")
     df = df.dropna(subset=required).reset_index(drop=True)
-    if len(df) < 80:
-        raise ValueError(f"Need at least 80 completed real candles; received {len(df)}")
+    # Future Sight uses a 30-bar trailing window; 40 bars provide a
+    # conservative warm-up without blocking valid 40-79 bar live snapshots.
+    if len(df) < 40:
+        raise ValueError(f"Need at least 40 completed real candles; received {len(df)}")
     if (df["high"] < df[["open", "close", "low"]].max(axis=1)).any():
         raise ValueError("Invalid candle: high is below open, close, or low")
     if (df["low"] > df[["open", "close", "high"]].min(axis=1)).any():
