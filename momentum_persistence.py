@@ -5,8 +5,9 @@ import numpy as np
 import pandas as pd
 from di_fractal_filter import _atr, build_events, dmi, label_events, load_csv, wilson
 
-COMPONENTS=["efficiency","adx_rising","di_expansion","close_power","vol_expansion","room"]
-WEIGHTS=dict(efficiency=20,adx_rising=20,di_expansion=20,close_power=15,vol_expansion=10,room=15)
+# ADX main-line strength is excluded; use DI plus independent price/volatility evidence.
+COMPONENTS=["efficiency","di_expansion","close_power","vol_expansion","room"]
+WEIGHTS=dict(efficiency=25,di_expansion=25,close_power=20,vol_expansion=15,room=15)
 
 def _rsi(close,n=14):
     d=close.diff(); up=d.clip(lower=0).ewm(alpha=1/n,adjust=False).mean()
@@ -16,13 +17,11 @@ def _rsi(close,n=14):
 def components(df,d,di_period=14,adx_smooth=7,ema_n=21):
     """Return six continuously normalized directional-strength readings (0..1)."""
     o,h,l,c=df["open"],df["high"],df["low"],df["close"]
-    plus,minus,adx=dmi(df,di_period,adx_smooth)
+    plus,minus,_=dmi(df,di_period,adx_smooth)
     atr14=_atr(df,14).replace(0,np.nan)
     net=(c-c.shift(10))*d
     path=c.diff().abs().rolling(10,min_periods=5).sum().replace(0,np.nan)
     efficiency=(net/path).clip(0,1).div(0.35).clip(0,1)
-    adx_change=adx-adx.shift(3)
-    adx_rising=(adx_change/6.0).clip(0,1)*(1-(adx-35).clip(0,20)/20).clip(0,1)
     spread=(plus-minus)*d
     di_expansion=((spread-spread.shift(3))/3.0).clip(0,1)
     rng=(h-l).replace(0,np.nan)
@@ -36,7 +35,7 @@ def components(df,d,di_period=14,adx_smooth=7,ema_n=21):
     stretch=((c-c.ewm(span=ema_n,adjust=False).mean())/atr14*d).abs()
     room_ema=(1-stretch/3.0).clip(0,1)
     room=(room_rsi+room_ema)/2
-    return pd.DataFrame(dict(efficiency=efficiency,adx_rising=adx_rising,
+    return pd.DataFrame(dict(efficiency=efficiency,
       di_expansion=di_expansion,close_power=close_power,
       vol_expansion=vol_expansion,room=room)).replace([np.inf,-np.inf],np.nan).fillna(0.0)
 
