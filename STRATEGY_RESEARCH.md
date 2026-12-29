@@ -62,6 +62,7 @@ Published references:
 - Candle close-location/pressure.
 - Regime router.
 - Equal-weight independent-family ensemble.
+- Dante Supreme DI (gap expansion + leading DI slope), Super X (continuation confirmation), Buyer/Seller dominance (separate Bulls/Bears pressure), six-reading Future Sight, confirmed ZigZag structure, and a custom family-level ensemble of independent Dante experts.
 
 The harness does not optimize thresholds on the test segment. It uses a chronological out-of-sample tail, next-bar-open entry, close after the chosen expiry-bar horizon, and treats ties as losses. It reports trade count, coverage, win rate, Wilson interval, break-even rate for the configured payout, expected value per unit, drawdown and regime breakdown.
 
