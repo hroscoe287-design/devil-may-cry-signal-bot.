@@ -18,10 +18,14 @@ def make_candles(n=240, direction=1):
 
 
 class StrategyIntelligenceTests(unittest.TestCase):
-    def test_requires_real_candle_history(self):
-        result = StrategyIntelligenceAgent().analyze(make_candles(40), {"plus_di": 30, "minus_di": 10})
-        self.assertEqual(result["decision"], "WAIT")
-        self.assertEqual(result["status"], "WARMING UP")
+    def test_requires_minimum_40_real_completed_candles(self):
+        agent = StrategyIntelligenceAgent()
+        too_few = agent.analyze(make_candles(39), {"plus_di": 30, "minus_di": 10})
+        self.assertEqual(too_few["decision"], "WAIT")
+        self.assertEqual(too_few["status"], "WARMING UP")
+
+        ready = agent.analyze(make_candles(40), {"plus_di": 30, "minus_di": 10})
+        self.assertNotEqual(ready["status"], "WARMING UP")
 
     def test_can_decide_without_di_when_independent_families_align(self):
         # DI is a high-weight input, not an unconditional direction gate.
