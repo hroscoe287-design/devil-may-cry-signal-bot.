@@ -901,12 +901,56 @@ async def _generate_once():
         min_active_families=max(1, int(os.getenv("DANTE_AGENT_MIN_FAMILIES", "2"))),
         min_alignment=max(0.50, min(1.0, float(os.getenv("DANTE_AGENT_MIN_ALIGNMENT", "0.60")))),
     )
+    # Historical outcomes are scoped to the exact broker asset/timeframe.
+    # These are descriptive resolved-signal priors, not a calibrated model.
+    historical_performance = {}
+    try:
+        with _db_lock, sqlite3.connect(SIGNALS_DB) as con:
+            history_rows = con.execute(
+                "SELECT signal,outcome FROM signal_outcomes "
+                "WHERE asset=? AND timeframe=? AND outcome IS NOT NULL "
+                "ORDER BY resolved_at DESC LIMIT 300",
+                (state["asset"], state["timeframe"]),
+            ).fetchall()
+        for side, target in (("CALL", 1), ("PUT", 0)):
+            matched = [int(outcome) for signal, outcome in history_rows
+                       if str(signal or "").upper() == side]
+            if matched:
+                historical_performance[side.lower()] = {
+                    "samples": len(matched),
+                    "hit_rate": sum(1 for outcome in matched if outcome == target) / len(matched),
+                }
+    except Exception:
+        logging.getLogger("dmc.strategy_agent").exception("Could not load resolved signal history")
+
+    strategy_extra_evidence = []
+    for key, reading in zip(fs_keys, fs_readings):
+        if abs(reading) >= 0.12:
+            strategy_extra_evidence.append({
+                "name": "FUTURE SIGHT • " + key.replace("_", " ").upper(),
+                "family": "FUTURE SIGHT / CONTINUATION",
+                "direction": "CALL" if reading > 0 else "PUT",
+                "weight": min(1.0, abs(reading) * fs_quality),
+            })
+    for item in duration_result.get("duration_support", []):
+        strategy_extra_evidence.append({
+            "name": item.get("indicator", "CONTINUATION READING"),
+            "direction": item.get("direction", "WAIT"),
+            "family": "FUTURE SIGHT / CONTINUATION",
+            "weight": min(1.0, max(0.0, float(item.get("weight", item.get("confidence", 0.5)) or 0.0))),
+        })
+
     strategy_agent_result = strategy_agent.analyze(
         research_frame.to_dict("records"), values,
         asset=state["asset"], timeframe=state["timeframe"],
+        indicator_votes=votes,
+        extra_evidence=strategy_extra_evidence,
+        historical_performance=historical_performance,
     )
     diagnostics["strategy_intelligence_agent"] = strategy_agent_result
-    strategy_agent_confirmed = strategy_agent_result.get("decision") == di_side and di_side in ("CALL", "PUT")
+    # The agent is the final direction voter. DI remains a heavily weighted
+    # family, but it is no longer an unconditional override of the full vote.
+    strategy_agent_confirmed = strategy_agent_result.get("decision") in ("CALL", "PUT")
 
     # Independently validate the entry window from the latest completed broker
     # candle. APEX's own direction/volatility decision must not control DI,
@@ -1017,9 +1061,11 @@ async def _generate_once():
         if continuation_quality is not None and continuation_quality >= minimum_continuation_score else ""
     )
 
+    agent_direction = strategy_agent_result.get("decision", "WAIT")
+    agent_continuation_veto = continuation_veto if agent_direction == di_side else False
     final_signal = (
-        di_side if primary_strategy_valid and not safety_blocks and not continuation_veto
-        and strategy_agent_confirmed else "WAIT"
+        agent_direction if strategy_agent_confirmed and not safety_blocks
+        and not agent_continuation_veto else "WAIT"
     )
 
     # The 100-point primary score is built ONLY from the original strategy:
@@ -1120,11 +1166,10 @@ async def _generate_once():
     # The displayed decision score combines the original DI/fractal setup,
     # broad indicator agreement, and measured continuation/duration quality.
     # This is a strength index, not a win probability.
+    # The final overall score belongs to the agent's complete multi-family
+    # calculation; the legacy DI and duration scores remain diagnostics.
     direction_score = round(max(0.0, min(100.0,
-        0.45 * primary_strategy_score +
-        0.25 * indicator_alignment_score +
-        0.15 * float(duration_strength) +
-        0.15 * float(strategy_agent_result.get("strength") or 0.0))), 1)
+        float(strategy_agent_result.get("strength") or 0.0))), 1)
     reason = ("DI LEADER: +DI is above −DI; supporting indicators estimate continuation duration."
               if di_side == "CALL" else
               "DI LEADER: −DI is above +DI; supporting indicators estimate continuation duration."
@@ -1171,7 +1216,7 @@ async def _generate_once():
         "detail": f"{aligned_weight:.2f} aligned continuation weight / {aligned_weight + opposing_weight:.2f} observed; {len(continuation)} supporting readings; estimated {expected_bars or '—'} candles."})
 
     primary.update({
-        "signal": final_signal, "final_direction": di_side, "strategy_direction": di_side,
+        "signal": final_signal, "final_direction": agent_direction, "strategy_direction": agent_direction,
         "di_direction": di_side, "direction_score": direction_score,
         "score": direction_score, "confidence": direction_score, "overall_score": direction_score,
         "primary_strategy_score": primary_strategy_score,
@@ -1180,8 +1225,7 @@ async def _generate_once():
         "strategy_agent_confirmed": strategy_agent_confirmed,
         "indicator_alignment_groups": indicator_group_details,
         "indicator_alignment_method": "GROUPED_CONFLUENCE • DI DIRECTION AUTHORITY • STRUCTURE 20% • MOMENTUM 25% • VOLATILITY 15% • CONTINUATION 40%",
-        "score_label": ("DEVIL TRIGGER" if direction_score >= 90 else "EXCELLENT" if direction_score >= 80 else
-                        "GREAT" if direction_score >= 75 else "GOOD" if direction_score >= 70 else "NOT STRONG"),
+        "score_label": strategy_agent_result.get("strength_label", "NOT STRONG"),
         "recommended_duration_seconds": recommended_duration,
         "expected_duration_candles": expected_bars,
         "duration_confidence": duration_strength,
@@ -1227,20 +1271,24 @@ async def _generate_once():
         "votes": votes, "reason": reason,
         "win_probability": None, "probability_label": "NOT A WIN PROBABILITY • DIRECTION / DURATION SCORES ONLY",
         "calibrated": False, "validated": False,
-        "score_basis": "50% PRIMARY DI / FRACTAL SETUP + 30% GROUPED ALL-INDICATOR CONFLUENCE + 20% CONTINUATION / DURATION",
+        "score_basis": "FINAL AGENT VOTE: 7 INDEPENDENT FAMILIES • EXISTING DANTE/ORIGINAL VOTES • CAUSAL OHLC STRATEGIES • FUTURE SIGHT • RESOLVED ASSET/TIMEFRAME HISTORY",
         "di_plus": plus_di, "di_minus": minus_di, "di_spread": spread,
         "di_dominator_direction": di_dom.get("direction", "WAIT"),
         "apex_primary": False, "apex_role": "DIAGNOSTIC ONLY",
         "apex_raw_direction": apex_result.get("signal", "WAIT"),
         "apex_diagnostic": apex_result, "legacy_engine": legacy,
         "raw_score": direction_score, "score_max": 100,
-        "raw_call_score": direction_score if di_side == "CALL" else 0,
-        "raw_put_score": direction_score if di_side == "PUT" else 0,
-        "call_score": direction_score if di_side == "CALL" else 0,
-        "put_score": direction_score if di_side == "PUT" else 0,
-        "agreement_count": sum(1 for item in continuation if item.get("direction") == di_side),
-        "agreement_total": len(continuation),
-        "vote_method": "DI_DIRECTION_ONLY_WITH_SEPARATE_CONTINUATION_DURATION",
+        "raw_call_score": round(float(strategy_agent_result.get("call_evidence") or 0.0) * 100, 2),
+        "raw_put_score": round(float(strategy_agent_result.get("put_evidence") or 0.0) * 100, 2),
+        "call_score": round(float(strategy_agent_result.get("call_evidence") or 0.0) * 100, 2),
+        "put_score": round(float(strategy_agent_result.get("put_evidence") or 0.0) * 100, 2),
+        "agreement_count": int(strategy_agent_result.get("active_families") or 0),
+        "agreement_total": len(strategy_agent_result.get("families") or {}),
+        "vote_method": "DANTE FINAL MULTI-FAMILY WEIGHTED AGENT • HISTORICAL CONTEXT • DI HIGH-WEIGHT INPUT",
+        "agent_final_decision": agent_direction,
+        "agent_final_strength": direction_score,
+        "agent_final_strength_label": strategy_agent_result.get("strength_label", "NOT STRONG"),
+        "agent_historical_context": strategy_agent_result.get("historical_context", {}),
         "closed_candles": len(closed_rows),
         "generation_id": apex_result.get("generation_id"), "generated_at": apex_result.get("generated_at"),
         "entry_price": entry_price, "valid_until": entry_deadline,
