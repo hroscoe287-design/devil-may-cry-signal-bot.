@@ -272,6 +272,16 @@ class DanteSixHundredSeventyPointTests(unittest.TestCase):
         self.assertEqual(vote["max_points"], 40)
         self.assertIn("PERSISTENT", vote["detail"])
 
+    def test_stale_confirmed_fractal_loses_directional_credit(self):
+        result = self.evaluate(
+            fractal_last_arrow_side="PUT", fractal_last_arrow_age=12,
+            fractal_up_arrow=False, fractal_down_arrow=False,
+        )
+        vote = self.vote(result, "Fractal")
+        self.assertEqual(vote["direction"], "PUT")
+        self.assertEqual(vote["points"], 0)
+        self.assertEqual(vote["max_points"], 40)
+
     def test_provisional_fractal_arrow_gets_zero_credit(self):
         result = self.evaluate(
             fractal_last_arrow_side="WAIT", fractal_last_arrow_age=None,
