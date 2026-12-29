@@ -157,14 +157,20 @@ class DMCSignalEngine:
             fractal_detail = "NO CONFIRMED FRACTAL • provisional arrows receive 0 points"
         else:
             fractal_side = last_arrow_side
-            fractal_points = 40
-            new_arrow = int(last_arrow_age) == int(v.get("fractal_period", 2))
+            fractal_age = max(0.0, float(last_arrow_age))
+            fractal_period = max(2, int(v.get("fractal_period", 2) or 2))
+            # Fade old confirmed pivots; stale arrows remain visible but stop voting.
+            fractal_max_age = 6.0 * fractal_period
+            fractal_age_factor = self._clamp((fractal_max_age - fractal_age) / fractal_max_age)
+            fractal_points = 40.0 * fractal_age_factor
+            new_arrow = fractal_age <= fractal_period
             fractal_agrees = fractal_side == di_side
             fractal_detail = (
-                f"{'NEW CONFIRMED ARROW — POSSIBLE REVERSAL' if new_arrow else 'LAST CONFIRMED ARROW — PERSISTENT'} "
+                f"{'NEW CONFIRMED ARROW — POSSIBLE REVERSAL' if new_arrow else 'LAST CONFIRMED ARROW — AGE-DECAYED'} "
                 f"• {fractal_side} • arrow age {last_arrow_age} candles • "
+                f"age factor {fractal_age_factor:.2f} • "
                 f"{'DI ALIGNED' if fractal_agrees else 'DI NOT ALIGNED'} • "
-                "red downward arrow=CALL, green upward arrow=PUT • 40/40"
+                f"red downward arrow=CALL, green upward arrow=PUT • {fractal_points:.1f}/40"
             )
         # Always initialize this flag: downstream setup-stage and response fields use it
         # even when no confirmed arrow exists.
@@ -702,9 +708,8 @@ class DMCSignalEngine:
         control_atr = max(float(v.get("atr") or 0.0), 1e-9)
         di_control = self._clamp(abs(float(spread or 0.0)) / 25.0)
         bulls_now, bears_now = v.get("bulls_power"), v.get("bears_power")
-        power_raw = ((float(bulls_now) if bulls_now is not None else 0.0) +
-                     (float(bears_now) if bears_now is not None else 0.0)) / 2.0
-        power_control = control_unit(power_raw, control_atr * 0.35)
+        bull_force_control = control_unit(bulls_now, control_atr * 0.35) if bulls_now is not None else None
+        bear_force_control = control_unit(bears_now, control_atr * 0.35) if bears_now is not None else None
         candle_control = self._clamp(float(v.get("supreme_candle_pressure") or 0.0), -1.0, 1.0)
         wick_control = self._clamp(float(v.get("buyer_seller_wick_pressure") or 0.0), -1.0, 1.0)
         volume_control = v.get("buyer_seller_volume_pressure")
@@ -713,8 +718,12 @@ class DMCSignalEngine:
         force_control = self._clamp(float(force_control), -1.0, 1.0) if force_control is not None else None
         control_parts = [
             ("DI LEAD", di_side, 35.0 * di_control, 35.0, f"DI spread {spread}"),
-            ("BULLS / BEARS POWER", signed_side(power_control), 30.0 * abs(power_control), 30.0,
-             f"Bulls Power {bulls_now} | Bears Power {bears_now}"),
+            ("BULLS POWER", signed_side(bull_force_control) if bull_force_control is not None else "WAIT",
+             15.0 * abs(bull_force_control) if bull_force_control is not None else 0.0, 15.0,
+             f"Bulls Power {bulls_now}"),
+            ("BEARS POWER", signed_side(bear_force_control) if bear_force_control is not None else "WAIT",
+             15.0 * abs(bear_force_control) if bear_force_control is not None else 0.0, 15.0,
+             f"Bears Power {bears_now}"),
             ("CANDLE BODY PRESSURE", signed_side(candle_control), 30.0 * abs(candle_control), 30.0,
              f"closed-candle pressure {candle_control:+.3f}"),
             ("WICK REJECTION", signed_side(wick_control), 20.0 * abs(wick_control), 20.0,
