@@ -23,6 +23,7 @@ from duration_engine import estimate_continuation_duration
 import continuation_engine
 import fast_fractal
 import research_store
+from strategy_intelligence_agent import StrategyIntelligenceAgent
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title=APP_NAME)
@@ -892,6 +893,65 @@ async def _generate_once():
     else:
         continuation_research = {"score":None,"label":"LOW SAMPLE","is_probability":False,"components":{}}
 
+    # Independent strategy-family agent: evaluates the same completed real
+    # candle snapshot, groups correlated systems, and may confirm or abstain.
+    # It cannot reverse the +DI/-DI leader and never consults the ADX main line.
+    strategy_agent = StrategyIntelligenceAgent(
+        min_di_gap=max(0.0, float(os.getenv("DANTE_MIN_PRIMARY_DI_GAP", "3.0"))),
+        min_active_families=max(1, int(os.getenv("DANTE_AGENT_MIN_FAMILIES", "2"))),
+        min_alignment=max(0.50, min(1.0, float(os.getenv("DANTE_AGENT_MIN_ALIGNMENT", "0.60")))),
+    )
+    # Historical outcomes are scoped to the exact broker asset/timeframe.
+    # These are descriptive resolved-signal priors, not a calibrated model.
+    historical_performance = {}
+    try:
+        with _db_lock, sqlite3.connect(SIGNALS_DB) as con:
+            history_rows = con.execute(
+                "SELECT signal,outcome FROM signal_outcomes "
+                "WHERE asset=? AND timeframe=? AND outcome IS NOT NULL "
+                "ORDER BY resolved_at DESC LIMIT 300",
+                (state["asset"], state["timeframe"]),
+            ).fetchall()
+        for side, target in (("CALL", 1), ("PUT", 0)):
+            matched = [int(outcome) for signal, outcome in history_rows
+                       if str(signal or "").upper() == side]
+            if matched:
+                historical_performance[side.lower()] = {
+                    "samples": len(matched),
+                    "hit_rate": sum(1 for outcome in matched if outcome == target) / len(matched),
+                }
+    except Exception:
+        logging.getLogger("dmc.strategy_agent").exception("Could not load resolved signal history")
+
+    strategy_extra_evidence = []
+    for key, reading in zip(fs_keys, fs_readings):
+        if abs(reading) >= 0.12:
+            strategy_extra_evidence.append({
+                "name": "FUTURE SIGHT • " + key.replace("_", " ").upper(),
+                "family": "FUTURE SIGHT / CONTINUATION",
+                "direction": "CALL" if reading > 0 else "PUT",
+                "weight": min(1.0, abs(reading) * fs_quality),
+            })
+    for item in duration_result.get("duration_support", []):
+        strategy_extra_evidence.append({
+            "name": item.get("indicator", "CONTINUATION READING"),
+            "direction": item.get("direction", "WAIT"),
+            "family": "FUTURE SIGHT / CONTINUATION",
+            "weight": min(1.0, max(0.0, float(item.get("weight", item.get("confidence", 0.5)) or 0.0))),
+        })
+
+    strategy_agent_result = strategy_agent.analyze(
+        research_frame.to_dict("records"), values,
+        asset=state["asset"], timeframe=state["timeframe"],
+        indicator_votes=votes,
+        extra_evidence=strategy_extra_evidence,
+        historical_performance=historical_performance,
+    )
+    diagnostics["strategy_intelligence_agent"] = strategy_agent_result
+    # The agent is the final direction voter. DI remains a heavily weighted
+    # family, but it is no longer an unconditional override of the full vote.
+    strategy_agent_confirmed = strategy_agent_result.get("decision") in ("CALL", "PUT")
+
     # Independently validate the entry window from the latest completed broker
     # candle. APEX's own direction/volatility decision must not control DI,
     # but the broker-clock timing guard still prevents stale entries.
@@ -941,7 +1001,7 @@ async def _generate_once():
 
     safety_blocks = []
     # Broker-clock synchronization is a hard operational safety check.
-    if di_side in ("CALL", "PUT") and entry_window != "OPEN":
+    if entry_window != "OPEN":
         safety_blocks.append("entry window is not open")
     fractal_confirmation_warning = (
         "FRACTAL NOT CONFIRMED • DI setup retained; fractal support points unavailable"
@@ -1001,9 +1061,11 @@ async def _generate_once():
         if continuation_quality is not None and continuation_quality >= minimum_continuation_score else ""
     )
 
+    agent_direction = strategy_agent_result.get("decision", "WAIT")
+    agent_continuation_veto = continuation_veto if agent_direction == di_side else False
     final_signal = (
-        di_side if primary_strategy_valid and not safety_blocks and not continuation_veto
-        else "WAIT"
+        agent_direction if strategy_agent_confirmed and not safety_blocks
+        and not agent_continuation_veto else "WAIT"
     )
 
     # The 100-point primary score is built ONLY from the original strategy:
@@ -1104,17 +1166,17 @@ async def _generate_once():
     # The displayed decision score combines the original DI/fractal setup,
     # broad indicator agreement, and measured continuation/duration quality.
     # This is a strength index, not a win probability.
+    # The final overall score belongs to the agent's complete multi-family
+    # calculation; the legacy DI and duration scores remain diagnostics.
     direction_score = round(max(0.0, min(100.0,
-        0.50 * primary_strategy_score +
-        0.30 * indicator_alignment_score +
-        0.20 * float(duration_strength))), 1)
-    reason = ("DI LEADER: +DI is above −DI; supporting indicators estimate continuation duration."
-              if di_side == "CALL" else
-              "DI LEADER: −DI is above +DI; supporting indicators estimate continuation duration."
-              if di_side == "PUT" else
-              "WAIT: DI lines do not establish a valid direction from the latest real candles.")
+        float(strategy_agent_result.get("strength") or 0.0))), 1)
+    # The agent's explanation is the user-facing decision rationale. DI remains
+    # a diagnostic/high-weight input and must not be presented as the sole authority.
+    reason = str(strategy_agent_result.get("reason") or "WAIT: strategy evidence is insufficient.")
+    if di_side in ("CALL", "PUT"):
+        reason += f" DI diagnostic: {di_side} leader, gap {gap_abs:.2f}; DI is not the sole decision authority."
     if di_side != "WAIT" and primary.get("fakeout_protection") == "BLOCKED":
-        reason += " Candle-quality warning is displayed separately; it does not reverse DI direction."
+        reason += " Candle-quality warning is displayed separately."
     if fractal_confirmation_warning:
         reason += " " + fractal_confirmation_warning + "."
     if di_gap_warning:
@@ -1125,7 +1187,14 @@ async def _generate_once():
         reason += " WAIT: DI separation is below the minimum meaningful gap."
     if safety_blocks:
         reason += " Action is WAIT because " + ", ".join(safety_blocks) + "."
+    if not strategy_agent_confirmed and di_side in ("CALL", "PUT"):
+        reason += " STRATEGY INTELLIGENCE AGENT: " + str(strategy_agent_result.get("reason", "independent confirmation unavailable"))
 
+    votes.append({"indicator": "DANTE STRATEGY INTELLIGENCE AGENT",
+        "direction": strategy_agent_result.get("direction", "WAIT"),
+        "points": round(float(strategy_agent_result.get("strength") or 0.0), 2),
+        "max_points": 100,
+        "detail": str(strategy_agent_result.get("reason", "No independent strategy-family confirmation."))})
     votes.append({"indicator": "PRIMARY DI CROSSOVER", "direction": di_side,
         "points": round(di_component, 2), "max_points": 50,
         "detail": f"DI gap {gap_abs:.2f}; gap growth {gap_growth:.2f}; DI spread quality {di_quality:.1f}/100. ADX main line excluded."})
@@ -1147,15 +1216,16 @@ async def _generate_once():
         "detail": f"{aligned_weight:.2f} aligned continuation weight / {aligned_weight + opposing_weight:.2f} observed; {len(continuation)} supporting readings; estimated {expected_bars or '—'} candles."})
 
     primary.update({
-        "signal": final_signal, "final_direction": di_side, "strategy_direction": di_side,
+        "signal": final_signal, "final_direction": agent_direction, "strategy_direction": agent_direction,
         "di_direction": di_side, "direction_score": direction_score,
         "score": direction_score, "confidence": direction_score, "overall_score": direction_score,
         "primary_strategy_score": primary_strategy_score,
         "indicator_alignment_score": indicator_alignment_score,
+        "strategy_intelligence_agent": strategy_agent_result,
+        "strategy_agent_confirmed": strategy_agent_confirmed,
         "indicator_alignment_groups": indicator_group_details,
         "indicator_alignment_method": "GROUPED_CONFLUENCE • DI DIRECTION AUTHORITY • STRUCTURE 20% • MOMENTUM 25% • VOLATILITY 15% • CONTINUATION 40%",
-        "score_label": ("DEVIL TRIGGER" if direction_score >= 90 else "EXCELLENT" if direction_score >= 80 else
-                        "GREAT" if direction_score >= 75 else "GOOD" if direction_score >= 70 else "NOT STRONG"),
+        "score_label": strategy_agent_result.get("strength_label", "NOT STRONG"),
         "recommended_duration_seconds": recommended_duration,
         "expected_duration_candles": expected_bars,
         "duration_confidence": duration_strength,
@@ -1201,20 +1271,24 @@ async def _generate_once():
         "votes": votes, "reason": reason,
         "win_probability": None, "probability_label": "NOT A WIN PROBABILITY • DIRECTION / DURATION SCORES ONLY",
         "calibrated": False, "validated": False,
-        "score_basis": "50% PRIMARY DI / FRACTAL SETUP + 30% GROUPED ALL-INDICATOR CONFLUENCE + 20% CONTINUATION / DURATION",
+        "score_basis": "FINAL AGENT VOTE: 7 INDEPENDENT FAMILIES • EXISTING DANTE/ORIGINAL VOTES • CAUSAL OHLC STRATEGIES • FUTURE SIGHT • RESOLVED ASSET/TIMEFRAME HISTORY",
         "di_plus": plus_di, "di_minus": minus_di, "di_spread": spread,
         "di_dominator_direction": di_dom.get("direction", "WAIT"),
         "apex_primary": False, "apex_role": "DIAGNOSTIC ONLY",
         "apex_raw_direction": apex_result.get("signal", "WAIT"),
         "apex_diagnostic": apex_result, "legacy_engine": legacy,
         "raw_score": direction_score, "score_max": 100,
-        "raw_call_score": direction_score if di_side == "CALL" else 0,
-        "raw_put_score": direction_score if di_side == "PUT" else 0,
-        "call_score": direction_score if di_side == "CALL" else 0,
-        "put_score": direction_score if di_side == "PUT" else 0,
-        "agreement_count": sum(1 for item in continuation if item.get("direction") == di_side),
-        "agreement_total": len(continuation),
-        "vote_method": "DI_DIRECTION_ONLY_WITH_SEPARATE_CONTINUATION_DURATION",
+        "raw_call_score": round(float(strategy_agent_result.get("call_evidence") or 0.0) * 100, 2),
+        "raw_put_score": round(float(strategy_agent_result.get("put_evidence") or 0.0) * 100, 2),
+        "call_score": round(float(strategy_agent_result.get("call_evidence") or 0.0) * 100, 2),
+        "put_score": round(float(strategy_agent_result.get("put_evidence") or 0.0) * 100, 2),
+        "agreement_count": int(strategy_agent_result.get("active_families") or 0),
+        "agreement_total": len(strategy_agent_result.get("families") or {}),
+        "vote_method": "DANTE FINAL MULTI-FAMILY WEIGHTED AGENT • HISTORICAL CONTEXT • DI HIGH-WEIGHT INPUT",
+        "agent_final_decision": agent_direction,
+        "agent_final_strength": direction_score,
+        "agent_final_strength_label": strategy_agent_result.get("strength_label", "NOT STRONG"),
+        "agent_historical_context": strategy_agent_result.get("historical_context", {}),
         "closed_candles": len(closed_rows),
         "generation_id": apex_result.get("generation_id"), "generated_at": apex_result.get("generated_at"),
         "entry_price": entry_price, "valid_until": entry_deadline,
@@ -1509,7 +1583,7 @@ function renderApexResponse(r){
  document.getElementById('apexExpiryWarning').textContent=r.entry_window==='LATE'?'LATE ENTRY — wait for the next completed candle.':r.entry_window==='OPEN'?'Entry window open; verify the live quote before acting.':'Signal-only analysis; no order is placed.';
  const votes=Array.isArray(r.votes)?r.votes:[];
  document.getElementById('indicators').innerHTML=votes.length?votes.map(v=>'<div class="metric"><b>'+escapeChecklist(v.indicator||'APEX vote')+'</b><strong style="font-size:20px;color:'+(v.direction==='CALL'?'#4fe08b':v.direction==='PUT'?'#ff5964':'#ffd36a')+'">'+escapeChecklist(v.direction||'WAIT')+'</strong><span class="muted">'+escapeChecklist(v.points??0)+' / '+escapeChecklist(v.max_points??100)+' • '+escapeChecklist(v.detail||'')+'</span></div>').join(''):'<div class="muted">APEX feature votes will appear after a valid candle evaluation.</div>';
- document.getElementById('scoreBreakdown').textContent='DI leadership score '+score.toFixed(1)+'/100 • continuation confidence '+(r.duration_confidence??0)+'/100 • APEX is diagnostic only; neither score is a win probability.';
+ document.getElementById('scoreBreakdown').textContent='Final Strategy Intelligence Agent strength '+score.toFixed(1)+'/100 • continuation confidence '+(r.duration_confidence??0)+'/100 • APEX is diagnostic only; neither score is a win probability.';
  const info=r.indicators||{};
  document.getElementById('apexDiagnostics').textContent='Background diagnostics age '+(r.background_diagnostics?.age_seconds??'—')+' sec • regime '+(info.regime||'—')+' • variance ratio '+(info.variance_ratio??'—')+' • volatility percentile '+(info.vol_percentile??'—');
  if(r.background_diagnostics?.advanced_features)renderAdvancedFeatures(r.background_diagnostics.advanced_features);
@@ -1590,7 +1664,7 @@ function renderAnalysisChecklist(r){
 }
 function renderSignal(s){
  const raw=s.signal||"WAIT";const sig=raw==="CALL"?"UP":raw==="PUT"?"DOWN":raw;const el=document.getElementById("sig");el.textContent=sig;el.className="signal "+(sig==="UP"?"up":sig==="DOWN"?"down":"wait");
- const c=s.score??s.confidence??0;document.getElementById('confidence').textContent=c+' / 100 • '+(s.asset||'')+' • '+(s.timeframe||'');const overallSide=s.di_direction||s.signal||'WAIT';const overall=document.getElementById('overallJudgment');overall.textContent=c+' '+overallSide;overall.style.color=overallSide==='CALL'?'#4fe08b':overallSide==='PUT'?'#ff5964':'#ffd36a';const dd=s.direction_dominator||{};document.getElementById('overallDetail').textContent=(s.raw_score??0)+' / '+(s.score_max??1520)+' raw points • '+(s.signal==='WAIT'?'ACTION: WAIT — '+(s.fakeout_protection==='BLOCKED'?'candle safety block':'score below threshold'):'ACTION: '+s.signal+' signal cleared score and candle checks')+' • DI DOMINATOR +50 • DIRECTION DOMINATOR '+(dd.signal||'WAIT')+' '+(dd.score??0)+'/200 (CALL '+(dd.call_points??0)+' / PUT '+(dd.put_points??0)+')';
+ const c=s.score??s.confidence??0;document.getElementById('confidence').textContent=c+' / 100 • '+(s.asset||'')+' • '+(s.timeframe||'');const overallSide=s.agent_final_decision||s.strategy_direction||s.signal||'WAIT';const overall=document.getElementById('overallJudgment');overall.textContent=c+' '+overallSide;overall.style.color=overallSide==='CALL'?'#4fe08b':overallSide==='PUT'?'#ff5964':'#ffd36a';const dd=s.direction_dominator||{};document.getElementById('overallDetail').textContent=(s.raw_score??0)+' / '+(s.score_max??1520)+' raw points • '+(s.signal==='WAIT'?'ACTION: WAIT — '+(s.fakeout_protection==='BLOCKED'?'candle safety block':'score below threshold'):'ACTION: '+s.signal+' signal cleared score and candle checks')+' • DI DOMINATOR +50 • DIRECTION DOMINATOR '+(dd.signal||'WAIT')+' '+(dd.score??0)+'/200 (CALL '+(dd.call_points??0)+' / PUT '+(dd.put_points??0)+')';
  const rank=s.score_label||(c>=90?'DEVIL TRIGGER':c>=80?'EXCELLENT':c>=75?'GREAT':c>=70?'GOOD':'SHAKY');
  const rankEl=document.getElementById('scoreLabel');rankEl.textContent=(s.agreement_label?s.agreement_label+' • ':'')+rank;
  rankEl.style.color=(s.agreement_count>=7)?'#22c55e':(s.agreement_count===6)?'#60a5fa':(s.agreement_count===5)?'#eab308':'#ff5964';
@@ -1613,7 +1687,7 @@ function renderSignal(s){
  const direction=(s.di_direction||'WAIT').replaceAll('CALL','BUY').replaceAll('PUT','SELL');
  const spread=s.di_spread==null?'':' • DI spread '+Number(s.di_spread).toFixed(2);
  const cross=s.projected_crossing_candles==null?'':' • estimated cross in '+s.projected_crossing_candles+' candles if current DI velocity persists';
- document.getElementById('diProjection').textContent=stage+' • '+direction+spread+' • '+projection+cross+' • DI chooses direction; other indicators confirm';
+ document.getElementById('diProjection').textContent=stage+' • '+direction+spread+' • '+projection+cross+' • DI is a high-weight input; the Strategy Intelligence Agent makes the final direction decision';
  const diGap=Number(s.di_spread);const gapValid=s.di_spread!=null&&Number.isFinite(diGap);const gapAbs=gapValid?Math.abs(diGap):0;const priorGap=Number(s.di_spread_prev);const priorValid=s.di_spread_prev!=null&&Number.isFinite(priorGap);const priorAbs=priorValid?Math.abs(priorGap):null;const gapChange=priorValid?gapAbs-priorAbs:null;const gapSquares=Math.min(10,Math.floor(gapAbs/3));const gapSide=gapValid?(diGap>0?'CALL':diGap<0?'PUT':'TIED'):'WAIT';const gapGrowing=gapChange!==null&&gapChange>0.05;const gapShrinking=gapChange!==null&&gapChange< -0.05;const gapTrend=gapGrowing?'GROWING':gapShrinking?'SHRINKING':gapChange===null?'TREND WAITING':'HOLDING STEADY';const diValues=s.indicators||{};const plus=Number(diValues.plus_di),minus=Number(diValues.minus_di),plusPrev=Number(diValues.plus_di_prev),minusPrev=Number(diValues.minus_di_prev);const plusValid=diValues.plus_di!=null&&Number.isFinite(plus),minusValid=diValues.minus_di!=null&&Number.isFinite(minus);const plusDelta=plusValid&&diValues.plus_di_prev!=null&&Number.isFinite(plusPrev)?plus-plusPrev:null;const minusDelta=minusValid&&diValues.minus_di_prev!=null&&Number.isFinite(minusPrev)?minus-minusPrev:null;const paintLine=(selector,value,delta,color)=>{const count=value==null?0:Math.min(10,Math.floor(Math.max(0,value)/3));document.querySelectorAll(selector).forEach(el=>{const n=Number(el.getAttribute(selector.slice(1,-1)));const lit=n<=count;el.style.background=lit?color:'#252a33';el.style.borderColor=color;el.style.opacity=lit?'1':'0.55';});};const plusGapProxy=!plusValid&&gapValid&&gapSide==='CALL'?gapAbs:null;const minusGapProxy=!minusValid&&gapValid&&gapSide==='PUT'?gapAbs:null;const plusBarValue=plusValid?plus:plusGapProxy;const minusBarValue=minusValid?minus:minusGapProxy;paintLine('[data-plus-square]',plusBarValue,plusDelta,'#258b59');paintLine('[data-minus-square]',minusBarValue,minusDelta,'#b63848');document.getElementById('plusDiValue').textContent=plusValid?plus.toFixed(2):'—';document.getElementById('minusDiValue').textContent=minusValid?minus.toFixed(2):'—';const lineTrend=(delta)=>delta===null?'slope unavailable':delta>0.05?'GROWING +'+delta.toFixed(2):delta< -0.05?'FALLING '+delta.toFixed(2):'HOLDING STEADY';document.getElementById('plusDiTrend').textContent=(plusBarValue!==null?Math.min(10,Math.floor(plusBarValue/3))+'/10 squares • ':'')+(plusGapProxy!==null?'gap-control proxy • raw +DI unavailable':lineTrend(plusDelta));document.getElementById('minusDiTrend').textContent=(minusBarValue!==null?Math.min(10,Math.floor(minusBarValue/3))+'/10 squares • ':'')+(minusGapProxy!==null?'gap-control proxy • raw −DI unavailable':lineTrend(minusDelta));const gapReadout=document.getElementById('diSeparationReadout');gapReadout.textContent=gapValid?(gapSide+' • '+gapAbs.toFixed(2)+' DI GAP • '+gapTrend):'WAITING FOR DI DATA';gapReadout.style.color=gapSide==='CALL'?'#4fe08b':gapSide==='PUT'?'#ff6873':'#ffd36a';document.querySelectorAll('[data-gap-square]').forEach(el=>{const n=Number(el.dataset.gapSquare);el.style.background=n<=gapSquares?(gapSide==='CALL'?'#258b59':gapSide==='PUT'?'#b63848':'#8a7335'):'#252a33';el.style.borderColor=n<=gapSquares?(gapGrowing?'#ffffff':gapSide==='CALL'?'#4fe08b':gapSide==='PUT'?'#ff6873':'#ffd36a'):'#58616c';el.style.opacity=gapShrinking&&n<=gapSquares?'0.55':'1';});const gapTier=gapAbs>=27?'VERY WIDE':gapAbs>=21?'STRONG':gapAbs>=15?'GOOD':gapAbs>=9?'BUILDING':'NARROW';const gapChangeText=gapChange===null?'change unavailable':(gapChange>0?'+':'')+gapChange.toFixed(2)+' DI since prior candle';const gapControl=gapSide==='CALL'?'+DI BUY PRESSURE IN CONTROL':gapSide==='PUT'?'−DI SELL PRESSURE IN CONTROL':'NO DI SIDE IN CONTROL';const gapControlColor=gapSide==='CALL'?'#4fe08b':gapSide==='PUT'?'#ff5964':'#ffd36a';const gapCard=document.getElementById('diSeparationCard');gapCard.style.borderColor=gapControlColor;gapCard.style.boxShadow='inset 0 0 0 1px '+gapControlColor+'33';document.getElementById('diSeparationDetail').innerHTML='<b style="color:'+gapControlColor+'">CONTROL: '+gapControl+'</b><br>Gap: '+gapTier+' • '+gapSquares+'/10 squares • '+gapTrend+' ('+gapChangeText+') • Green = CALL control (+DI above −DI); red = PUT control (−DI above +DI). Individual line growth feeds DI Dominator.';
 const sx=s.wide_x_momentum||{};const sxColor=sx.strength_label==='STRONG'?'#4fe08b':sx.strength_label==='MODERATE'?'#ffd36a':'#ff6873';
  const sxVerdict=document.getElementById('superXVerdict');sxVerdict.textContent=sx.verdict||'WAITING FOR DI CROSS';sxVerdict.style.color=sxColor;

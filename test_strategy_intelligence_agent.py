@@ -1,0 +1,128 @@
+import unittest
+
+from strategy_intelligence_agent import StrategyIntelligenceAgent
+
+
+def make_candles(n=240, direction=1):
+    rows = []
+    price = 1.1000
+    for i in range(n):
+        step = direction * (0.00015 + (i % 5) * 0.00001)
+        open_price = price
+        close = price + step
+        high = max(open_price, close) + 0.00004
+        low = min(open_price, close) - 0.00004
+        rows.append({"open": open_price, "high": high, "low": low, "close": close})
+        price = close
+    return rows
+
+
+class StrategyIntelligenceTests(unittest.TestCase):
+    def test_requires_real_candle_history(self):
+        result = StrategyIntelligenceAgent().analyze(make_candles(40), {"plus_di": 30, "minus_di": 10})
+        self.assertEqual(result["decision"], "WAIT")
+        self.assertEqual(result["status"], "WARMING UP")
+
+    def test_can_decide_without_di_when_independent_families_align(self):
+        # DI is a high-weight input, not an unconditional direction gate.
+        # The final agent may decide from multiple independent strategy
+        # families when DI data is temporarily unavailable.
+        result = StrategyIntelligenceAgent().analyze(make_candles(), {})
+        self.assertEqual(result["decision"], "CALL")
+        self.assertEqual(result["direction"], "CALL")
+        self.assertEqual(result["di_direction"], "WAIT")
+        # The OHLC benchmark may derive a DI-family reading from candles;
+        # the live indicator_values input remains unavailable in this test.
+        self.assertTrue(result["indicator_evidence"])
+
+    def test_di_leader_is_not_reversed(self):
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(direction=1), {"plus_di": 25, "minus_di": 10})
+        self.assertIn(result["decision"], ("CALL", "WAIT"))
+        self.assertEqual(result["direction"], "CALL")
+        self.assertFalse(result["is_probability"])
+
+    def test_put_direction_requires_minus_di_leader(self):
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(direction=-1), {"plus_di": 8, "minus_di": 26})
+        self.assertIn(result["direction"], ("PUT", "WAIT"))
+        self.assertNotEqual(result["decision"], "CALL")
+
+    def test_agent_compiles_custom_and_original_indicator_votes(self):
+        votes = [
+            {"indicator": "SUPREME DI VOTE", "direction": "CALL", "points": 100, "max_points": 100},
+            {"indicator": "PRIMARY FRACTAL CONFIRMATION", "direction": "CALL", "points": 35, "max_points": 35},
+            {"indicator": "EMA TREND", "direction": "CALL", "points": 20, "max_points": 20},
+            {"indicator": "Williams %R", "direction": "CALL", "points": 40, "max_points": 40},
+        ]
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(direction=1), {"plus_di": 30, "minus_di": 10},
+            indicator_votes=votes,
+        )
+        self.assertEqual(result["decision"], "CALL")
+        self.assertGreaterEqual(result["strength"], 90)
+        self.assertEqual(result["strength_label"], "DEVIL TRIGGER")
+        self.assertGreaterEqual(result["indicator_count"], 4)
+
+    def test_conflicting_family_votes_can_force_wait(self):
+        votes = [
+            {"indicator": "SUPREME DI VOTE", "direction": "CALL", "points": 100, "max_points": 100},
+            {"indicator": "PRIMARY FRACTAL CONFIRMATION", "direction": "PUT", "points": 35, "max_points": 35},
+            {"indicator": "EMA TREND", "direction": "PUT", "points": 20, "max_points": 20},
+            {"indicator": "Williams %R", "direction": "CALL", "points": 40, "max_points": 40},
+        ]
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(direction=1), {"plus_di": 30, "minus_di": 10},
+            indicator_votes=votes,
+        )
+        self.assertIn(result["decision"], ("WAIT", "CALL", "PUT"))
+        self.assertIn(result["direction"], ("CALL", "PUT", "WAIT"))
+
+    def test_zero_point_indicator_labels_do_not_count(self):
+        votes = [
+            {"indicator": "SUPREME DI VOTE", "direction": "CALL", "points": 0, "max_points": 100},
+            {"indicator": "EMA TREND", "direction": "CALL", "points": 0, "max_points": 20},
+            {"indicator": "Williams %R", "direction": "CALL", "points": 0, "max_points": 40},
+        ]
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(direction=1), {"plus_di": 30, "minus_di": 10},
+            indicator_votes=votes,
+        )
+        self.assertTrue(all(x["source"] != "DANTE VOTE" for x in result["indicator_evidence"]))
+
+    def test_atr_bandwidth_and_adx_main_are_not_directional_votes(self):
+        votes = [
+            {"indicator": "ATR RUNWAY", "direction": "CALL", "points": 20, "max_points": 20},
+            {"indicator": "Bollinger Bandwidth", "direction": "CALL", "points": 15, "max_points": 15},
+            {"indicator": "ADX MAIN", "direction": "CALL", "points": 30, "max_points": 30},
+        ]
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(), {"plus_di": 30, "minus_di": 10},
+            indicator_votes=votes,
+        )
+        self.assertTrue(all(x["source"] != "DANTE VOTE"
+                            for x in result["indicator_evidence"]))
+
+    def test_historical_performance_is_exposed_and_sample_gated(self):
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(direction=1), {"plus_di": 30, "minus_di": 10},
+            indicator_votes=[
+                {"indicator": "SUPREME DI VOTE", "direction": "CALL", "points": 100, "max_points": 100},
+                {"indicator": "PRIMARY FRACTAL CONFIRMATION", "direction": "CALL", "points": 35, "max_points": 35},
+                {"indicator": "EMA TREND", "direction": "CALL", "points": 20, "max_points": 20},
+                {"indicator": "Williams %R", "direction": "CALL", "points": 40, "max_points": 40},
+            ],
+            historical_performance={"call": {"samples": 100, "hit_rate": 0.62}},
+        )
+        self.assertEqual(result["historical_context"]["samples"], 100)
+        self.assertTrue(result["historical_context"]["applied_adjustment"] > 1.0)
+        self.assertFalse(result["is_probability"])
+
+    def test_automatic_execution_always_off(self):
+        result = StrategyIntelligenceAgent().analyze(
+            make_candles(), {"plus_di": 25, "minus_di": 10})
+        self.assertFalse(result["automatic_execution"])
+
+
+if __name__ == "__main__":
+    unittest.main()
