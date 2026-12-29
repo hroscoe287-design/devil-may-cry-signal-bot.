@@ -1001,7 +1001,7 @@ async def _generate_once():
 
     safety_blocks = []
     # Broker-clock synchronization is a hard operational safety check.
-    if di_side in ("CALL", "PUT") and entry_window != "OPEN":
+    if entry_window != "OPEN":
         safety_blocks.append("entry window is not open")
     fractal_confirmation_warning = (
         "FRACTAL NOT CONFIRMED • DI setup retained; fractal support points unavailable"
@@ -1170,13 +1170,13 @@ async def _generate_once():
     # calculation; the legacy DI and duration scores remain diagnostics.
     direction_score = round(max(0.0, min(100.0,
         float(strategy_agent_result.get("strength") or 0.0))), 1)
-    reason = ("DI LEADER: +DI is above −DI; supporting indicators estimate continuation duration."
-              if di_side == "CALL" else
-              "DI LEADER: −DI is above +DI; supporting indicators estimate continuation duration."
-              if di_side == "PUT" else
-              "WAIT: DI lines do not establish a valid direction from the latest real candles.")
+    # The agent's explanation is the user-facing decision rationale. DI remains
+    # a diagnostic/high-weight input and must not be presented as the sole authority.
+    reason = str(strategy_agent_result.get("reason") or "WAIT: strategy evidence is insufficient.")
+    if di_side in ("CALL", "PUT"):
+        reason += f" DI diagnostic: {di_side} leader, gap {gap_abs:.2f}; DI is not the sole decision authority."
     if di_side != "WAIT" and primary.get("fakeout_protection") == "BLOCKED":
-        reason += " Candle-quality warning is displayed separately; it does not reverse DI direction."
+        reason += " Candle-quality warning is displayed separately."
     if fractal_confirmation_warning:
         reason += " " + fractal_confirmation_warning + "."
     if di_gap_warning:
