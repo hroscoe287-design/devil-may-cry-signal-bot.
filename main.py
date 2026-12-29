@@ -23,6 +23,7 @@ from duration_engine import estimate_continuation_duration
 import continuation_engine
 import fast_fractal
 import research_store
+from strategy_intelligence_agent import StrategyIntelligenceAgent
 
 logging.basicConfig(level=logging.INFO)
 app = FastAPI(title=APP_NAME)
@@ -892,6 +893,21 @@ async def _generate_once():
     else:
         continuation_research = {"score":None,"label":"LOW SAMPLE","is_probability":False,"components":{}}
 
+    # Independent strategy-family agent: evaluates the same completed real
+    # candle snapshot, groups correlated systems, and may confirm or abstain.
+    # It cannot reverse the +DI/-DI leader and never consults the ADX main line.
+    strategy_agent = StrategyIntelligenceAgent(
+        min_di_gap=max(0.0, float(os.getenv("DANTE_MIN_PRIMARY_DI_GAP", "3.0"))),
+        min_active_families=max(1, int(os.getenv("DANTE_AGENT_MIN_FAMILIES", "2"))),
+        min_alignment=max(0.50, min(1.0, float(os.getenv("DANTE_AGENT_MIN_ALIGNMENT", "0.60")))),
+    )
+    strategy_agent_result = strategy_agent.analyze(
+        research_frame.to_dict("records"), values,
+        asset=state["asset"], timeframe=state["timeframe"],
+    )
+    diagnostics["strategy_intelligence_agent"] = strategy_agent_result
+    strategy_agent_confirmed = strategy_agent_result.get("decision") == di_side and di_side in ("CALL", "PUT")
+
     # Independently validate the entry window from the latest completed broker
     # candle. APEX's own direction/volatility decision must not control DI,
     # but the broker-clock timing guard still prevents stale entries.
@@ -1003,7 +1019,7 @@ async def _generate_once():
 
     final_signal = (
         di_side if primary_strategy_valid and not safety_blocks and not continuation_veto
-        else "WAIT"
+        and strategy_agent_confirmed else "WAIT"
     )
 
     # The 100-point primary score is built ONLY from the original strategy:
@@ -1105,9 +1121,10 @@ async def _generate_once():
     # broad indicator agreement, and measured continuation/duration quality.
     # This is a strength index, not a win probability.
     direction_score = round(max(0.0, min(100.0,
-        0.50 * primary_strategy_score +
-        0.30 * indicator_alignment_score +
-        0.20 * float(duration_strength))), 1)
+        0.45 * primary_strategy_score +
+        0.25 * indicator_alignment_score +
+        0.15 * float(duration_strength) +
+        0.15 * float(strategy_agent_result.get("strength") or 0.0))), 1)
     reason = ("DI LEADER: +DI is above −DI; supporting indicators estimate continuation duration."
               if di_side == "CALL" else
               "DI LEADER: −DI is above +DI; supporting indicators estimate continuation duration."
@@ -1125,7 +1142,14 @@ async def _generate_once():
         reason += " WAIT: DI separation is below the minimum meaningful gap."
     if safety_blocks:
         reason += " Action is WAIT because " + ", ".join(safety_blocks) + "."
+    if not strategy_agent_confirmed and di_side in ("CALL", "PUT"):
+        reason += " STRATEGY INTELLIGENCE AGENT: " + str(strategy_agent_result.get("reason", "independent confirmation unavailable"))
 
+    votes.append({"indicator": "DANTE STRATEGY INTELLIGENCE AGENT",
+        "direction": strategy_agent_result.get("direction", "WAIT"),
+        "points": round(float(strategy_agent_result.get("strength") or 0.0), 2),
+        "max_points": 100,
+        "detail": str(strategy_agent_result.get("reason", "No independent strategy-family confirmation."))})
     votes.append({"indicator": "PRIMARY DI CROSSOVER", "direction": di_side,
         "points": round(di_component, 2), "max_points": 50,
         "detail": f"DI gap {gap_abs:.2f}; gap growth {gap_growth:.2f}; DI spread quality {di_quality:.1f}/100. ADX main line excluded."})
@@ -1152,6 +1176,8 @@ async def _generate_once():
         "score": direction_score, "confidence": direction_score, "overall_score": direction_score,
         "primary_strategy_score": primary_strategy_score,
         "indicator_alignment_score": indicator_alignment_score,
+        "strategy_intelligence_agent": strategy_agent_result,
+        "strategy_agent_confirmed": strategy_agent_confirmed,
         "indicator_alignment_groups": indicator_group_details,
         "indicator_alignment_method": "GROUPED_CONFLUENCE • DI DIRECTION AUTHORITY • STRUCTURE 20% • MOMENTUM 25% • VOLATILITY 15% • CONTINUATION 40%",
         "score_label": ("DEVIL TRIGGER" if direction_score >= 90 else "EXCELLENT" if direction_score >= 80 else
