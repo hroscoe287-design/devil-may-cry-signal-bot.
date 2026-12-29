@@ -1561,7 +1561,7 @@ function renderAdvancedFeatures(data){
 }
 function renderPersistence(p){
  const host=document.getElementById('persistenceAnalysis');if(!host)return;
- const names=[['Efficiency','efficiency'],['ADX rising','adx_rising'],['DI expansion','di_expansion'],['Close power','close_power'],['Vol expansion','vol_expansion'],['Room to run','room']];
+ const names=[['Efficiency','efficiency'],['DI expansion','di_expansion'],['Close power','close_power'],['Vol expansion','vol_expansion'],['Room to run','room']];
  const score=p.mpi==null?0:Math.max(0,Math.min(100,Number(p.mpi)||0));
  const mpi=score.toFixed(1);
  const label=score>=90?'DEVIL TRIGGER':score>=80?'EXCELLENT':score>=75?'GREAT':score>=70?'GOOD':'NOT STRONG';
