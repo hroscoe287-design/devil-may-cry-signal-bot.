@@ -21,11 +21,13 @@ from maddie_strategy import analyze_maddie_strategy
 
 FAMILY_WEIGHTS = {
     "DI / DIRECTIONAL MOVEMENT": 0.22,
-    "MARKET STRUCTURE": 0.14,
-    "TREND FOLLOWING": 0.13,
-    "MOMENTUM": 0.14,
+    # Maddie's dual-ZigZag / swing-structure work is a major independent
+    # family input, while the DI leader remains the final direction authority.
+    "MARKET STRUCTURE": 0.20,
+    "TREND FOLLOWING": 0.11,
+    "MOMENTUM": 0.12,
     "BUYER / SELLER PRESSURE": 0.12,
-    "BREAKOUT / VOLATILITY": 0.10,
+    "BREAKOUT / VOLATILITY": 0.08,
     "FUTURE SIGHT / CONTINUATION": 0.15,
 }
 
