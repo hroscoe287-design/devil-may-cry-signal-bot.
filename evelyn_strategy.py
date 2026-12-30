@@ -172,6 +172,39 @@ def _candle_confirmation(df: pd.DataFrame, zone_side: str) -> tuple[str, str | N
     return "WAIT", None
 
 
+
+def _support_resistance_reaction(df, atr):
+    if len(df) < 20 or not np.isfinite(atr.iloc[-1]) or atr.iloc[-1] <= 0: return 'WAIT', None
+    h,l,o,c=(df[k].to_numpy(float) for k in ('high','low','open','close'))
+    resistance,support=float(np.max(h[-21:-1])),float(np.min(l[-21:-1]))
+    tol,span=.18*float(atr.iloc[-1]),max(h[-1]-l[-1],1e-12)
+    lower=min(o[-1],c[-1])-l[-1]; upper=h[-1]-max(o[-1],c[-1])
+    if l[-1]<=support+tol and c[-1]>support and c[-1]>o[-1] and lower>=.25*span: return 'CALL',{'type':'SUPPORT BOUNCE','level':round(support,8)}
+    if h[-1]>=resistance-tol and c[-1]<resistance and c[-1]<o[-1] and upper>=.25*span: return 'PUT',{'type':'RESISTANCE REJECTION','level':round(resistance,8)}
+    if c[-2]>resistance and l[-1]<=resistance+tol and c[-1]>resistance and c[-1]>o[-1]: return 'CALL',{'type':'RESISTANCE BREAKOUT RETEST','level':round(resistance,8)}
+    if c[-2]<support and h[-1]>=support-tol and c[-1]<support and c[-1]<o[-1]: return 'PUT',{'type':'SUPPORT BREAKDOWN RETEST','level':round(support,8)}
+    return 'WAIT',None
+
+def _chart_pattern(df, atr):
+    if len(df)<35 or not np.isfinite(atr.iloc[-1]) or atr.iloc[-1]<=0: return 'WAIT',None
+    h,l,c=(df[k].to_numpy(float) for k in ('high','low','close')); highs=[]; lows=[]
+    for i in range(max(2,len(df)-45),len(df)-2):
+        if h[i]>max(h[i-2:i]) and h[i]>max(h[i+1:i+3]): highs.append((i,h[i]))
+        if l[i]<min(l[i-2:i]) and l[i]<min(l[i+1:i+3]): lows.append((i,l[i]))
+    tol=.35*float(atr.iloc[-1])
+    if len(highs)>=2:
+        a,b=highs[-2],highs[-1]
+        if b[0]-a[0]>=5 and abs(b[1]-a[1])<=tol:
+            neck=float(np.min(l[a[0]:b[0]+1]))
+            if c[-1]<neck: return 'PUT',{'type':'DOUBLE TOP','neckline':round(neck,8)}
+    if len(lows)>=2:
+        a,b=lows[-2],lows[-1]
+        if b[0]-a[0]>=5 and abs(b[1]-a[1])<=tol:
+            neck=float(np.max(h[a[0]:b[0]+1]))
+            if c[-1]>neck: return 'CALL',{'type':'DOUBLE BOTTOM','neckline':round(neck,8)}
+    return 'WAIT',None
+
+
 def analyze_evelyn_strategy(candles) -> dict:
     """Return independent setup evidence plus transparent indicator diagnostics."""
     empty = {
@@ -218,6 +251,8 @@ def analyze_evelyn_strategy(candles) -> dict:
         structure_side = _market_structure(df)
         zone_side, zone_detail = _supply_demand_retest(df, atr)
         candle_side, candle_pattern = _candle_confirmation(df, zone_side)
+        support_resistance_side, support_resistance_detail = _support_resistance_reaction(df, atr)
+        chart_pattern_side, chart_pattern_detail = _chart_pattern(df, atr)
 
         # Trend confirmation requires BOTH the SMA50 context and MACD histogram.
         trend_side = "WAIT"
@@ -255,6 +290,10 @@ def analyze_evelyn_strategy(candles) -> dict:
              "Prior compact base + ATR-normalized impulse + current closed-candle retest/rejection."),
             ("EVELYN CANDLE CONFIRMATION", candle_side, "BUYER / SELLER PRESSURE", 0.62,
              candle_pattern or "No qualifying reversal candle at a nearby zone/structure level."),
+            ("EVELYN SUPPORT RESISTANCE", support_resistance_side, "MARKET STRUCTURE", 0.60,
+             "Confirmed support/resistance bounce, rejection or breakout retest."),
+            ("EVELYN CHART PATTERN", chart_pattern_side, "MARKET STRUCTURE", 0.58,
+             "Double top/bottom requires confirmed swing tests and neckline close."),
             ("EVELYN SMA50 MACD TREND", trend_side, "TREND FOLLOWING", 0.66,
              "Price and SMA50 slope must agree with MACD histogram direction and acceleration."),
             ("EVELYN RSI14 RANGE REVERSAL", rsi_side, "MOMENTUM", 0.56,
@@ -291,6 +330,8 @@ def analyze_evelyn_strategy(candles) -> dict:
             "market_structure": structure_side,
             "supply_demand": {"direction": zone_side, "zone": zone_detail},
             "candle_confirmation": {"direction": candle_side, "pattern": candle_pattern},
+            "support_resistance": {"direction": support_resistance_side, "detail": support_resistance_detail},
+            "chart_pattern": {"direction": chart_pattern_side, "detail": chart_pattern_detail},
             "trend_confirmation": trend_side,
             "rsi_reversal": rsi_side,
             "bollinger_breakout": bollinger_side,
