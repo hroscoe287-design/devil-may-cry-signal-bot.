@@ -17,6 +17,7 @@ import pandas as pd
 from strategy_benchmark import build_signals
 from evelyn_strategy import analyze_evelyn_strategy
 from maddie_strategy import analyze_maddie_strategy
+from fractal_di_reversal import analyze_fractal_di_reversal
 
 
 FAMILY_WEIGHTS = {
@@ -106,6 +107,22 @@ class StrategyIntelligenceAgent:
 
         # First add the causal candle-derived research systems.
         evidence = []
+        # Confirmed period-3 fractal + matching DI crossover + a closed,
+        # above-average reversal candle. This is evidence inside the existing
+        # MARKET STRUCTURE family cap, not a forced direction override.
+        reversal_candle_strategy = analyze_fractal_di_reversal(
+            candles, di_period=14, fractal_period=3,
+            average_body_period=30, cross_lookback=3,
+        )
+        if reversal_candle_strategy.get("trigger"):
+            evidence.append({
+                "name": "FRACTAL + DI + STRONG REVERSAL CANDLE",
+                "direction": reversal_candle_strategy["direction"],
+                "family": "MARKET STRUCTURE",
+                "weight": 0.85,
+                "source": "CONFIRMED FRACTAL / DI CROSS / CLOSED-CANDLE BODY",
+                "detail": reversal_candle_strategy.get("reason", ""),
+            })
         # Evelyn Morgan playbook adaptation: separate causal detectors for
         # market structure, supply/demand retests, candle confirmation, trend,
         # range RSI reversals and volatility breakouts. This adds evidence only
@@ -345,6 +362,7 @@ class StrategyIntelligenceAgent:
             "indicator_evidence": evidence,
             "evelyn_strategy": evelyn_strategy,
             "maddie_strategy": maddie_strategy,
+            "reversal_candle_strategy": reversal_candle_strategy,
             "live_chart_analysis": {
                 "source": live_context.get("source"),
                 "asset": live_context.get("asset"),
@@ -373,6 +391,6 @@ class StrategyIntelligenceAgent:
             "is_probability": False, "win_probability": None, "calibrated": False,
             "call_evidence": 0.0, "put_evidence": 0.0, "family_alignment": 0.0,
             "active_families": 0, "families": {}, "indicator_count": 0,
-            "indicator_evidence": [], "evelyn_strategy": {"status": "NOT RUN"}, "maddie_strategy": {"status": "NOT RUN"}, "asset": asset, "timeframe": timeframe,
+            "indicator_evidence": [], "evelyn_strategy": {"status": "NOT RUN"}, "maddie_strategy": {"status": "NOT RUN"}, "reversal_candle_strategy": {"status": "NOT RUN"}, "asset": asset, "timeframe": timeframe,
             "reason": reason, "automatic_execution": False, "mode": "SIGNAL_ONLY",
         }
