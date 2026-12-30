@@ -218,12 +218,16 @@ def analyze_evelyn_strategy(candles) -> dict:
         "note": "Uses completed real OHLC candles only; live forming candle is excluded.",
     }
     try:
-        df = pd.DataFrame(candles).copy()
+        df = pd.DataFrame(candles).copy(deep=True)
         required = ["open", "high", "low", "close"]
         if any(key not in df.columns for key in required):
             return {**empty, "status": "INVALID OHLC INPUT"}
-        for key in required:
-            df[key] = pd.to_numeric(df[key], errors="coerce")
+        # Convert all OHLC columns in one operation so this remains safe under
+        # pandas Copy-on-Write and does not rely on chained assignment.
+        df = df.assign(**{
+            key: pd.to_numeric(df[key], errors="coerce")
+            for key in required
+        })
         df = df.dropna(subset=required).reset_index(drop=True)
         if len(df) < 55:
             return {**empty, "candles_used": len(df)}
