@@ -36,13 +36,17 @@ STRATEGIES = (
 
 
 def to_frame(candles) -> pd.DataFrame:
-    df = pd.DataFrame(candles).copy()
+    df = pd.DataFrame(candles).copy(deep=True)
     required = ["open", "high", "low", "close"]
     missing = [key for key in required if key not in df.columns]
     if missing:
         raise ValueError("Missing OHLC columns: " + ", ".join(missing))
-    for key in required:
-        df[key] = pd.to_numeric(df[key], errors="coerce")
+    # Build converted columns in one assignment to avoid chained-assignment
+    # behavior and remain compatible with pandas Copy-on-Write.
+    df = df.assign(**{
+        key: pd.to_numeric(df[key], errors="coerce")
+        for key in required
+    })
     df = df.dropna(subset=required).reset_index(drop=True)
     # Future Sight uses a 30-bar trailing window; 40 bars provide a
     # conservative warm-up without blocking valid 40-79 bar live snapshots.
@@ -136,16 +140,22 @@ def build_signals(candles, min_di_gap: float = 3.0) -> pd.DataFrame:
                  & (l.shift(2) < l.shift(1)) & (l.shift(2) < l))
     high_pivot = ((h.shift(2) > h.shift(3)) & (h.shift(2) > h.shift(4))
                   & (h.shift(2) > h.shift(1)) & (h.shift(2) > h))
-    low_event_age = pd.Series(np.nan, index=df.index)
-    high_event_age = pd.Series(np.nan, index=df.index)
+    # Use NumPy buffers for sequential state updates; scalar writes through
+    # Series.iloc can trigger pandas chained-assignment warnings.
+    low_age_values = np.full(len(df), np.nan, dtype=float)
+    high_age_values = np.full(len(df), np.nan, dtype=float)
     last_low = last_high = None
+    low_pivot_values = low_pivot.to_numpy(dtype=bool)
+    high_pivot_values = high_pivot.to_numpy(dtype=bool)
     for i in range(len(df)):
-        if bool(low_pivot.iloc[i]):
+        if low_pivot_values[i]:
             last_low = i
-        if bool(high_pivot.iloc[i]):
+        if high_pivot_values[i]:
             last_high = i
-        low_event_age.iloc[i] = i - last_low if last_low is not None else np.nan
-        high_event_age.iloc[i] = i - last_high if last_high is not None else np.nan
+        low_age_values[i] = i - last_low if last_low is not None else np.nan
+        high_age_values[i] = i - last_high if last_high is not None else np.nan
+    low_event_age = pd.Series(low_age_values, index=df.index)
+    high_event_age = pd.Series(high_age_values, index=df.index)
     # Dante's established mapping: confirmed lower-fractal/down arrow = CALL;
     # confirmed upper-fractal/up arrow = PUT. Fractals support, not reverse, DI.
     matching_fractal = ((dante_di == "CALL") & (low_event_age <= 4)
