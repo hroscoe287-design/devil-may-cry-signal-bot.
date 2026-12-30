@@ -982,13 +982,11 @@ async def _generate_once():
     diagnostics["strategy_intelligence_agent"] = strategy_agent_result
     # The agent is the final direction voter. DI remains a heavily weighted
     # family, but it is no longer an unconditional override of the full vote.
-    # The agent may rank the evidence, but it must never publish a direction
-    # opposite to the live +DI/-DI leader. A thin DI gap is also not a valid
-    # primary setup. This prevents a strong-looking but counter-DI family vote
-    # (including a fast ZigZag reversal) from becoming a live entry.
+    # The agent may rank evidence, but it must never publish a direction
+    # opposite to the live +DI/-DI leader. The gap qualification is applied
+    # below once the primary DI setup has been measured.
     agent_direction = strategy_agent_result.get("decision", "WAIT")
     agent_matches_di = di_side in ("CALL", "PUT") and agent_direction == di_side
-    strategy_agent_confirmed = bool(agent_matches_di and primary_strategy_valid)
 
     # Independently validate the entry window from the latest completed broker
     # candle. APEX's own direction/volatility decision must not control DI,
@@ -1036,6 +1034,7 @@ async def _generate_once():
     # Fractals are supporting confirmation/scoring only, never a mandatory gate:
     # waiting for a confirmed pivot was suppressing valid DI-led continuation.
     primary_strategy_valid = di_side in ("CALL", "PUT") and di_gap_qualified
+    strategy_agent_confirmed = bool(agent_matches_di and primary_strategy_valid)
 
     safety_blocks = []
     # Broker-clock synchronization is a hard operational safety check.
