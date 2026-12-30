@@ -218,16 +218,24 @@ class StrategyIntelligenceAgent:
         call_score = put_score = active_weight = 0.0
         active_families = []
         for family, result in family_results.items():
-            side = result["direction"]
-            if side not in ("CALL", "PUT"):
+            # Count BOTH sides of every active family's evidence. The previous
+            # net-only allocation discarded the losing side inside a mixed
+            # family, allowing a family with a tiny CALL edge to appear as
+            # 100% aligned even while its live candle evidence strongly said PUT.
+            call_weight = float(result.get("call_weight", 0.0))
+            put_weight = float(result.get("put_weight", 0.0))
+            family_total = call_weight + put_weight
+            if family_total <= 0:
                 continue
-            weight = FAMILY_WEIGHTS[family] * result["confidence"]
             active_weight += FAMILY_WEIGHTS[family]
             active_families.append(family)
-            if side == "CALL":
-                call_score += weight
-            else:
-                put_score += weight
+            call_share = call_weight / family_total
+            put_share = put_weight / family_total
+            result["call_share"] = round(call_share, 3)
+            result["put_share"] = round(put_share, 3)
+            result["conflict"] = bool(call_weight > 0 and put_weight > 0)
+            call_score += FAMILY_WEIGHTS[family] * call_share
+            put_score += FAMILY_WEIGHTS[family] * put_share
 
         total_directional = call_score + put_score
         if total_directional <= 0:
