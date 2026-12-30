@@ -16,6 +16,7 @@ import pandas as pd
 
 from strategy_benchmark import build_signals
 from evelyn_strategy import analyze_evelyn_strategy
+from maddie_strategy import analyze_maddie_strategy
 
 
 FAMILY_WEIGHTS = {
@@ -116,6 +117,21 @@ class StrategyIntelligenceAgent:
                     "family": row.get("family"),
                     "weight": max(0.0, min(1.0, float(row.get("weight", 0.5)))),
                     "source": row.get("source", "EVELYN PLAYBOOK RULE ADAPTATION"),
+                    "detail": row.get("detail", ""),
+                })
+        # Maddie.HFX strategy is run on every final-agent analysis pass.
+        # Both screenshot-provided ZigZag parameter sets, market structure,
+        # shoulder patterns, and marked-zone reactions feed the existing
+        # MARKET STRUCTURE family cap rather than creating duplicate family weight.
+        maddie_strategy = analyze_maddie_strategy(candles)
+        for row in maddie_strategy.get("evidence", []):
+            if isinstance(row, dict) and row.get("direction") in ("CALL", "PUT"):
+                evidence.append({
+                    "name": str(row.get("name", "MADDIE HFX STRATEGY")),
+                    "direction": row["direction"],
+                    "family": "MARKET STRUCTURE",
+                    "weight": max(0.0, min(1.0, float(row.get("weight", 0.5)))),
+                    "source": row.get("source", "MADDIE.HFX STRATEGY ADAPTATION"),
                     "detail": row.get("detail", ""),
                 })
         # The currently developing Pocket Option candle is a separate,
@@ -326,6 +342,7 @@ class StrategyIntelligenceAgent:
             "indicator_count": len(evidence),
             "indicator_evidence": evidence,
             "evelyn_strategy": evelyn_strategy,
+            "maddie_strategy": maddie_strategy,
             "live_chart_analysis": {
                 "source": live_context.get("source"),
                 "asset": live_context.get("asset"),
@@ -354,6 +371,6 @@ class StrategyIntelligenceAgent:
             "is_probability": False, "win_probability": None, "calibrated": False,
             "call_evidence": 0.0, "put_evidence": 0.0, "family_alignment": 0.0,
             "active_families": 0, "families": {}, "indicator_count": 0,
-            "indicator_evidence": [], "evelyn_strategy": {"status": "NOT RUN"}, "asset": asset, "timeframe": timeframe,
+            "indicator_evidence": [], "evelyn_strategy": {"status": "NOT RUN"}, "maddie_strategy": {"status": "NOT RUN"}, "asset": asset, "timeframe": timeframe,
             "reason": reason, "automatic_execution": False, "mode": "SIGNAL_ONLY",
         }
