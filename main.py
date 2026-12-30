@@ -897,12 +897,12 @@ async def _generate_once():
     # candle snapshot, groups correlated systems, and may confirm or abstain.
     # It cannot reverse the +DI/-DI leader and never consults the ADX main line.
     strategy_agent = StrategyIntelligenceAgent(
-        min_di_gap=max(0.0, float(os.getenv("DANTE_MIN_PRIMARY_DI_GAP", "3.0"))),
+        min_di_gap=max(3.0, float(os.getenv("DANTE_MIN_PRIMARY_DI_GAP", "3.0"))),
         # Avoid weak two-family confirmations by default. Operators may tune
         # these thresholds explicitly, but the final agent must establish broad
         # independent agreement before it can approve a signal.
-        min_active_families=max(1, int(os.getenv("DANTE_AGENT_MIN_FAMILIES", "3"))),
-        min_alignment=max(0.50, min(1.0, float(os.getenv("DANTE_AGENT_MIN_ALIGNMENT", "0.68")))),
+        min_active_families=max(3, int(os.getenv("DANTE_AGENT_MIN_FAMILIES", "3"))),
+        min_alignment=max(0.68, min(1.0, float(os.getenv("DANTE_AGENT_MIN_ALIGNMENT", "0.68")))),
     )
     # Historical outcomes are scoped to the exact broker asset/timeframe.
     # These are descriptive resolved-signal priors, not a calibrated model.
