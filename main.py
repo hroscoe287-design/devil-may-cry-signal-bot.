@@ -898,8 +898,11 @@ async def _generate_once():
     # It cannot reverse the +DI/-DI leader and never consults the ADX main line.
     strategy_agent = StrategyIntelligenceAgent(
         min_di_gap=max(0.0, float(os.getenv("DANTE_MIN_PRIMARY_DI_GAP", "3.0"))),
-        min_active_families=max(1, int(os.getenv("DANTE_AGENT_MIN_FAMILIES", "2"))),
-        min_alignment=max(0.50, min(1.0, float(os.getenv("DANTE_AGENT_MIN_ALIGNMENT", "0.60")))),
+        # Avoid weak two-family confirmations by default. Operators may tune
+        # these thresholds explicitly, but the final agent must establish broad
+        # independent agreement before it can approve a signal.
+        min_active_families=max(1, int(os.getenv("DANTE_AGENT_MIN_FAMILIES", "3"))),
+        min_alignment=max(0.50, min(1.0, float(os.getenv("DANTE_AGENT_MIN_ALIGNMENT", "0.68")))),
     )
     # Historical outcomes are scoped to the exact broker asset/timeframe.
     # These are descriptive resolved-signal priors, not a calibrated model.
@@ -979,7 +982,13 @@ async def _generate_once():
     diagnostics["strategy_intelligence_agent"] = strategy_agent_result
     # The agent is the final direction voter. DI remains a heavily weighted
     # family, but it is no longer an unconditional override of the full vote.
-    strategy_agent_confirmed = strategy_agent_result.get("decision") in ("CALL", "PUT")
+    # The agent may rank the evidence, but it must never publish a direction
+    # opposite to the live +DI/-DI leader. A thin DI gap is also not a valid
+    # primary setup. This prevents a strong-looking but counter-DI family vote
+    # (including a fast ZigZag reversal) from becoming a live entry.
+    agent_direction = strategy_agent_result.get("decision", "WAIT")
+    agent_matches_di = di_side in ("CALL", "PUT") and agent_direction == di_side
+    strategy_agent_confirmed = bool(agent_matches_di and primary_strategy_valid)
 
     # Independently validate the entry window from the latest completed broker
     # candle. APEX's own direction/volatility decision must not control DI,
@@ -1090,10 +1099,11 @@ async def _generate_once():
         if continuation_quality is not None and continuation_quality >= minimum_continuation_score else ""
     )
 
-    agent_direction = strategy_agent_result.get("decision", "WAIT")
-    agent_continuation_veto = continuation_veto if agent_direction == di_side else False
+    # Continuation is a qualification check for the DI-approved direction,
+    # not a loophole that permits a counter-DI signal.
+    agent_continuation_veto = continuation_veto if agent_matches_di else False
     final_signal = (
-        agent_direction if strategy_agent_confirmed and not safety_blocks
+        di_side if strategy_agent_confirmed and not safety_blocks
         and not agent_continuation_veto else "WAIT"
     )
 
@@ -1245,7 +1255,18 @@ async def _generate_once():
         "detail": f"{aligned_weight:.2f} aligned continuation weight / {aligned_weight + opposing_weight:.2f} observed; {len(continuation)} supporting readings; estimated {expected_bars or '—'} candles."})
 
     primary.update({
-        "signal": final_signal, "final_direction": agent_direction, "strategy_direction": agent_direction,
+        "signal": final_signal, "final_direction": final_signal, "strategy_direction": final_signal,
+        "agent_candidate_direction": agent_direction,
+        "agent_direction_matches_di": bool(agent_matches_di),
+        "agent_approval_reason": (
+            "APPROVED: agent agrees with DI leader and primary gap is qualified"
+            if strategy_agent_confirmed else
+            f"BLOCKED: agent candidate {agent_direction} does not match DI leader {di_side}"
+            if di_side in ("CALL", "PUT") and agent_direction in ("CALL", "PUT") and not agent_matches_di else
+            f"BLOCKED: DI gap {gap_abs:.2f} is below minimum {minimum_primary_gap:.2f}"
+            if di_side in ("CALL", "PUT") and not di_gap_qualified else
+            "BLOCKED: no qualified DI direction"
+        ),
         "di_direction": di_side, "direction_score": direction_score,
         "score": direction_score, "confidence": direction_score, "overall_score": direction_score,
         "primary_strategy_score": primary_strategy_score,
@@ -1314,7 +1335,8 @@ async def _generate_once():
         "agreement_count": int(strategy_agent_result.get("active_families") or 0),
         "agreement_total": len(strategy_agent_result.get("families") or {}),
         "vote_method": "DANTE FINAL MULTI-FAMILY WEIGHTED AGENT • HISTORICAL CONTEXT • DI HIGH-WEIGHT INPUT",
-        "agent_final_decision": agent_direction,
+        "agent_final_decision": final_signal,
+        "agent_candidate_decision": agent_direction,
         "agent_final_strength": direction_score,
         "agent_final_strength_label": strategy_agent_result.get("strength_label", "NOT STRONG"),
         "agent_historical_context": strategy_agent_result.get("historical_context", {}),
