@@ -161,21 +161,21 @@ def analyze_maddie_strategy(candles) -> dict:
             evidence.append({
                 "name": "MADDIE HFX DUAL ZIGZAG STRUCTURE",
                 "direction": dual_side, "family": "MARKET STRUCTURE",
-                "weight": 0.72, "source": "MADDIE.HFX SCREENSHOT SETTINGS",
+                "weight": 0.90, "source": "MADDIE.HFX SCREENSHOT SETTINGS",
                 "detail": f"Primary {primary_cfg} = {primary_status}; secondary {secondary_cfg} = {secondary_status}. Both confirmed structures agree.",
             })
         if pattern_side in ("CALL", "PUT"):
             evidence.append({
                 "name": "MADDIE HFX HEAD AND SHOULDERS",
                 "direction": pattern_side, "family": "MARKET STRUCTURE",
-                "weight": 0.78, "source": "MADDIE.HFX SCREENSHOT PATTERN",
+                "weight": 0.90, "source": "MADDIE.HFX SCREENSHOT PATTERN",
                 "detail": f"{pattern['type']} confirmed by a completed-candle neckline close at {pattern['neckline']:.8f}.",
             })
         if zones["reaction"] in ("CALL", "PUT"):
             evidence.append({
                 "name": "MADDIE HFX MARKED ZONE REACTION",
                 "direction": zones["reaction"], "family": "MARKET STRUCTURE",
-                "weight": 0.62, "source": "MADDIE.HFX SCREENSHOT CAPTION",
+                "weight": 0.75, "source": "MADDIE.HFX SCREENSHOT CAPTION",
                 "detail": f"Confirmed support/resistance zone retest and rejection; zones={zones}.",
             })
         return {
