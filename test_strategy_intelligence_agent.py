@@ -164,6 +164,10 @@ class StrategyIntelligenceTests(unittest.TestCase):
         self.assertIn("NOT CONFIRMED", ev["settings"]["sma"]["provenance"])
         self.assertIn("DOES NOT SPECIFY", ev["settings"]["macd"]["provenance"])
         self.assertIn("DOES NOT SPECIFY", ev["settings"]["bollinger"]["provenance"])
+        self.assertIn("support_resistance", ev)
+        self.assertIn("chart_pattern", ev)
+        self.assertIn("EVELYN SUPPORT RESISTANCE", [x["name"] for x in ev.get("evidence", [])])
+        self.assertIn("EVELYN CHART PATTERN", [x["name"] for x in ev.get("evidence", [])])
 
     def test_evelyn_evidence_uses_existing_strategy_families(self):
         result = StrategyIntelligenceAgent().analyze(make_candles(), {"plus_di": 25, "minus_di": 10})
