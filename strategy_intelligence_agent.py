@@ -63,7 +63,7 @@ def _family(name: Any) -> str | None:
 class StrategyIntelligenceAgent:
     min_di_gap: float = 3.0
     min_active_families: int = 3
-    min_alignment: float = 0.62
+    min_alignment: float = 0.68
     min_family_confidence: float = 0.12
     min_history_samples: int = 30
 
