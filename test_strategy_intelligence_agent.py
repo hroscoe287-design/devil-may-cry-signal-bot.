@@ -154,6 +154,36 @@ class StrategyIntelligenceTests(unittest.TestCase):
             make_candles(), {"plus_di": 25, "minus_di": 10})
         self.assertFalse(result["automatic_execution"])
 
+    def test_evelyn_playbook_settings_are_provenance_labeled(self):
+        result = StrategyIntelligenceAgent().analyze(make_candles(), {"plus_di": 25, "minus_di": 10})
+        ev = result["evelyn_strategy"]
+        self.assertEqual(ev["status"], "ANALYZED")
+        self.assertEqual(ev["settings"]["rsi"]["period"], 14)
+        self.assertEqual(ev["settings"]["rsi"]["oversold"], 30)
+        self.assertIn("EXPLICIT", ev["settings"]["rsi"]["provenance"])
+        self.assertIn("NOT CONFIRMED", ev["settings"]["sma"]["provenance"])
+        self.assertIn("DOES NOT SPECIFY", ev["settings"]["macd"]["provenance"])
+        self.assertIn("DOES NOT SPECIFY", ev["settings"]["bollinger"]["provenance"])
+
+    def test_evelyn_evidence_uses_existing_strategy_families(self):
+        result = StrategyIntelligenceAgent().analyze(make_candles(), {"plus_di": 25, "minus_di": 10})
+        ev = result["evelyn_strategy"]
+        self.assertIn(ev["status"], ("ANALYZED", "ANALYSIS ERROR"))
+        for row in ev.get("evidence", []):
+            self.assertIn(row["family"], (
+                "MARKET STRUCTURE", "BUYER / SELLER PRESSURE",
+                "TREND FOLLOWING", "MOMENTUM", "BREAKOUT / VOLATILITY",
+            ))
+        self.assertFalse(result["automatic_execution"])
+        self.assertEqual(result["mode"], "SIGNAL_ONLY")
+
+    def test_evelyn_analysis_needs_completed_history_for_sma50(self):
+        from evelyn_strategy import analyze_evelyn_strategy
+        result = analyze_evelyn_strategy(make_candles(54))
+        self.assertEqual(result["status"], "INSUFFICIENT CLOSED CANDLES")
+        self.assertEqual(result["candles_used"], 54)
+
+
 
 if __name__ == "__main__":
     unittest.main()

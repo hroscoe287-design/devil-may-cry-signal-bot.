@@ -15,6 +15,7 @@ from typing import Any
 import pandas as pd
 
 from strategy_benchmark import build_signals
+from evelyn_strategy import analyze_evelyn_strategy
 
 
 FAMILY_WEIGHTS = {
@@ -29,10 +30,10 @@ FAMILY_WEIGHTS = {
 
 NAME_GROUPS = {
     "DI / DIRECTIONAL MOVEMENT": ("DI", "DIRECTION DOMINATOR", "SUPREME DI", "SUPER X"),
-    "MARKET STRUCTURE": ("FRACTAL", "ZIGZAG", "ALLIGATOR", "MARKET STRUCTURE", "SWING"),
+    "MARKET STRUCTURE": ("FRACTAL", "ZIGZAG", "ALLIGATOR", "MARKET STRUCTURE", "SUPPLY DEMAND", "SWING"),
     "TREND FOLLOWING": ("EMA", "MACD", "SUPERTREND", "AROON", "TREND"),
-    "MOMENTUM": ("WILLIAMS", "OSMA", "VORTEX", "MOMENTUM", "BULLS POWER", "BEARS POWER", "MPI"),
-    "BUYER / SELLER PRESSURE": ("BUYER", "SELLER", "CANDLE PRESSURE", "BULLS", "BEARS", "FLOW"),
+    "MOMENTUM": ("WILLIAMS", "OSMA", "VORTEX", "MOMENTUM", "RSI", "BULLS POWER", "BEARS POWER", "MPI"),
+    "BUYER / SELLER PRESSURE": ("BUYER", "SELLER", "CANDLE PRESSURE", "CANDLE CONFIRMATION", "BULLS", "BEARS", "FLOW"),
     "BREAKOUT / VOLATILITY": ("ATR", "BOLLINGER", "BREAKOUT", "BANDWIDTH", "VOLATILITY"),
     "FUTURE SIGHT / CONTINUATION": ("FUTURE SIGHT", "CONTINUATION", "PERSISTENCE", "LOGOS", "APEX"),
 }
@@ -102,6 +103,21 @@ class StrategyIntelligenceAgent:
 
         # First add the causal candle-derived research systems.
         evidence = []
+        # Evelyn Morgan playbook adaptation: separate causal detectors for
+        # market structure, supply/demand retests, candle confirmation, trend,
+        # range RSI reversals and volatility breakouts. This adds evidence only
+        # inside the existing family caps; it does not create extra family weight.
+        evelyn_strategy = analyze_evelyn_strategy(candles)
+        for row in evelyn_strategy.get("evidence", []):
+            if isinstance(row, dict) and row.get("direction") in ("CALL", "PUT"):
+                evidence.append({
+                    "name": str(row.get("name", "EVELYN STRATEGY")),
+                    "direction": row["direction"],
+                    "family": row.get("family"),
+                    "weight": max(0.0, min(1.0, float(row.get("weight", 0.5)))),
+                    "source": row.get("source", "EVELYN PLAYBOOK RULE ADAPTATION"),
+                    "detail": row.get("detail", ""),
+                })
         # The currently developing Pocket Option candle is a separate,
         # provisional observation. It is never appended to completed history,
         # used to confirm pivots, or treated as a settled bar.
@@ -309,6 +325,7 @@ class StrategyIntelligenceAgent:
                                    "applied_adjustment": round(history_factor, 4)},
             "indicator_count": len(evidence),
             "indicator_evidence": evidence,
+            "evelyn_strategy": evelyn_strategy,
             "live_chart_analysis": {
                 "source": live_context.get("source"),
                 "asset": live_context.get("asset"),
@@ -337,6 +354,6 @@ class StrategyIntelligenceAgent:
             "is_probability": False, "win_probability": None, "calibrated": False,
             "call_evidence": 0.0, "put_evidence": 0.0, "family_alignment": 0.0,
             "active_families": 0, "families": {}, "indicator_count": 0,
-            "indicator_evidence": [], "asset": asset, "timeframe": timeframe,
+            "indicator_evidence": [], "evelyn_strategy": {"status": "NOT RUN"}, "asset": asset, "timeframe": timeframe,
             "reason": reason, "automatic_execution": False, "mode": "SIGNAL_ONLY",
         }
